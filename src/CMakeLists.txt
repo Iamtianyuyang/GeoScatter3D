@@ -10,6 +10,7 @@ add_subdirectory(app)
 add_subdirectory(camera)
 add_subdirectory(control)
 add_subdirectory(command)
+add_subdirectory(mcp)
 add_subdirectory(ui)
 add_subdirectory(ffi)
 
@@ -46,3 +47,23 @@ target_link_libraries(gs3d_groundtruth PRIVATE
     gs3d_platform
 )
 copy_runtime_assets(gs3d_groundtruth)
+
+# ---------------------------------------------------------------------------
+# MCP stdio facade：把引擎控制面暴露成 MCP server（agent host 直接 spawn）
+#
+# 只链接 gs3d_mcp_core（纯逻辑）+ 系统 socket；不链接引擎，避免为了暴露
+# 控制面把 Vulkan 拖进一个命令行工具。
+# ---------------------------------------------------------------------------
+add_executable(gs3d_mcp
+    ${PROJECT_SOURCE_DIR}/tools/gs3d_mcp.cpp
+)
+target_include_directories(gs3d_mcp PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+    ${NLOHMANN_JSON_INCLUDE_DIR}
+)
+target_link_libraries(gs3d_mcp PRIVATE
+    gs3d_mcp_core
+)
+if(WIN32)
+    target_link_libraries(gs3d_mcp PRIVATE ws2_32)
+endif()

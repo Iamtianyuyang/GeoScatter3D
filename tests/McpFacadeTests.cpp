@@ -1,0 +1,202 @@
+#include "mcp/McpFacade.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+using gs3d::mcp::Backend;
+using gs3d::mcp::BackendError;
+using gs3d::mcp::build_tools;
+using gs3d::mcp::handle_line;
+using gs3d::mcp::ServerInfo;
+
+namespace {
+
+/// 假的引擎控制面：只实现 actions.list / actions.describe / actions.invoke。
+class FakeControlPlaneBackend final : public Backend {
+public:
+    std::vector<std::string> calls;
+
+    nlohmann::json call(
+        const std::string& method, const nlohmann::json& params
+    ) override {
+        calls.push_back(method);
+        if (method == "actions.list") {
+            return {
+                {"ok", true},
+                {"actions",
+                 nlohmann::json::array({
+                     {{"name", "camera.input"},
+                      {"summary", "增量相机输入"},
+                      {"affinity", "render"}},
+                     {{"name", "camera.reset"},
+                      {"summary", "相机复位"},
+                      {"affinity", "render"}},
+                 })},
+            };
+        }
+        if (method == "actions.describe") {
+            const std::string name = params.value("action", std::string{});
+            if (name != "camera.input" && name != "camera.reset") {
+                throw BackendError{-32602, "unknown action: " + name};
+            }
+            return {
+                {"ok", true},
+                {"action",
+                 {{"name", name},
+                  {"summary", "测试动作"},
+                  {"params_schema",
+                   {{"type", "object"},
+                    {"properties", {{"scrollY", {{"type", "number"}}}}}}},
+                  {"result_schema", {{"type", "object"}}}}},
+            };
+        }
+        if (method == "actions.invoke") {
+            const std::string name = params.value("action", std::string{});
+            if (name == "camera.reset") {
+                return {{"ok", true}, {"state", {{"applied", true}}}};
+            }
+            return {{"ok", false},
+                    {"code", "unknown_action"},
+                    {"error", "unknown action: " + name}};
+        }
+        throw BackendError{-32601, "method not found: " + method};
+    }
+};
+
+} // namespace
+
+TEST_CASE("MCP tools/list mirrors the action registry names and schemas") {
+    FakeControlPlaneBackend backend;
+    const nlohmann::json tools = build_tools(backend);
+
+    REQUIRE(tools.is_array());
+    REQUIRE(tools.size() == 2);
+    // 顺序与 actions.list 一致，便于客户端做 diff 断言。
+    CHECK(tools[0]["name"] == "camera.input");
+    CHECK(tools[1]["name"] == "camera.reset");
+    CHECK(tools[0]["description"] == "增量相机输入");
+    // inputSchema 必须原样来自 params_schema（不做二次翻译）。
+    CHECK(tools[0]["inputSchema"]["properties"]["scrollY"]["type"] == "number");
+    CHECK(tools[0]["inputSchema"]["type"] == "object");
+}
+
+TEST_CASE("MCP initialize reports tools capability and protocol version") {
+    FakeControlPlaneBackend backend;
+    const auto response = handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})",
+        backend, ServerInfo{}
+    );
+    REQUIRE(response.has_value());
+    const nlohmann::json& body = *response;
+    CHECK(body["id"] == 1);
+    CHECK(body["result"]["protocolVersion"] == "2024-11-05");
+    REQUIRE(body["result"]["capabilities"].contains("tools"));
+    CHECK(body["result"]["serverInfo"]["name"] == "gs3d");
+}
+
+TEST_CASE("MCP notifications produce no response") {
+    FakeControlPlaneBackend backend;
+    const auto response = handle_line(
+        R"({"jsonrpc":"2.0","method":"notifications/initialized"})",
+        backend, ServerInfo{}
+    );
+    CHECK_FALSE(response.has_value());
+}
+
+TEST_CASE("MCP tools/call maps ok and failure without rewriting semantics") {
+    FakeControlPlaneBackend backend;
+
+    const auto ok = handle_line(
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"camera.reset","arguments":{}}})",
+        backend, ServerInfo{}
+    );
+    REQUIRE(ok.has_value());
+    CHECK((*ok)["result"]["isError"] == false);
+    REQUIRE((*ok)["result"]["content"].size() == 1);
+    CHECK((*ok)["result"]["content"][0]["type"] == "text");
+    // 原生信封被原样带回（含 ok/state），MCP 不重写成功语义。
+    const nlohmann::json payload =
+        nlohmann::json::parse((*ok)["result"]["content"][0]["text"].get<std::string>());
+    CHECK(payload["ok"] == true);
+    CHECK(payload["state"]["applied"] == true);
+
+    const auto failed = handle_line(
+        R"({"jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"camera.ghost","arguments":{}}})",
+        backend, ServerInfo{}
+    );
+    REQUIRE(failed.has_value());
+    CHECK((*failed)["result"]["isError"] == true);
+    const nlohmann::json failed_payload = nlohmann::json::parse(
+        (*failed)["result"]["content"][0]["text"].get<std::string>());
+    CHECK(failed_payload["ok"] == false);
+    CHECK(failed_payload["code"] == "unknown_action");
+}
+
+TEST_CASE("MCP tools/call forwards arguments verbatim as action params") {
+    struct RecordingBackend final : Backend {
+        nlohmann::json last_params = nullptr;
+        nlohmann::json call(
+            const std::string&, const nlohmann::json& params
+        ) override {
+            last_params = params;
+            return {{"ok", true}};
+        }
+    } backend;
+
+    const auto response = handle_line(
+        R"({"jsonrpc":"2.0","id":4,"method":"tools/call",
+            "params":{"name":"camera.input","arguments":{"scrollY":2.5}}})",
+        backend, ServerInfo{}
+    );
+    REQUIRE(response.has_value());
+    CHECK(backend.last_params["action"] == "camera.input");
+    CHECK(backend.last_params["params"]["scrollY"] == 2.5);
+}
+
+TEST_CASE("MCP rejects malformed input with JSON-RPC error codes") {
+    FakeControlPlaneBackend backend;
+
+    const auto broken = handle_line("{not json", backend, ServerInfo{});
+    REQUIRE(broken.has_value());
+    CHECK((*broken)["error"]["code"] == -32700);
+
+    const auto unknown = handle_line(
+        R"({"jsonrpc":"2.0","id":5,"method":"tools/unknown"})",
+        backend, ServerInfo{}
+    );
+    REQUIRE(unknown.has_value());
+    CHECK((*unknown)["error"]["code"] == -32601);
+
+    const auto missing_name = handle_line(
+        R"({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{}})",
+        backend, ServerInfo{}
+    );
+    REQUIRE(missing_name.has_value());
+    CHECK((*missing_name)["error"]["code"] == -32602);
+}
+
+TEST_CASE("MCP tools/list tolerates an action without a description endpoint") {
+    struct MissingDescribeBackend final : Backend {
+        nlohmann::json call(
+            const std::string& method, const nlohmann::json&
+        ) override {
+            if (method == "actions.list") {
+                return {{"ok", true},
+                        {"actions",
+                         nlohmann::json::array(
+                             {{{"name", "dataset.export"}, {"summary", ""}}})}};
+            }
+            throw BackendError{-32602, "unknown action"};
+        }
+    } backend;
+
+    const nlohmann::json tools = build_tools(backend);
+    REQUIRE(tools.size() == 1);
+    CHECK(tools[0]["name"] == "dataset.export");
+    // describe 失败不应让动作从 tools/list 消失，只是缺少 schema 细节。
+    CHECK(tools[0]["inputSchema"]["type"] == "object");
+}

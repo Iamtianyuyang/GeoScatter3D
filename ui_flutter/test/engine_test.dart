@@ -8,6 +8,7 @@ import 'package:ui_flutter/src/ffi/gs3d_engine.dart';
 
 void main() {
   _controlPlaneE2E();
+  _mcpFacadeE2E();
   testWidgets('native readback, orbit, reset and resize are valid', (
     tester,
   ) async {
@@ -208,4 +209,126 @@ void _controlPlaneE2E() {
       }
     });
   }, skip: Platform.environment['GS3D_ENGINE_E2E'] != '1');
+}
+
+/// MCP 端到端：真实引擎 + 真实 control plane + 真实 `gs3d_mcp` 子进程。
+///
+/// 需要先构建 `tmp/build-win/src/Release/gs3d_mcp.exe`；缺失时跳过，
+/// 避免把「没构建 facade」误报成「MCP 功能坏了」。
+void _mcpFacadeE2E() {
+  const mcpExe = '../tmp/build-win/src/Release/gs3d_mcp.exe';
+  // 与其它引擎用例一致：需要显式 GS3D_ENGINE_E2E=1（真 GPU + 真实 DLL）。
+  final available =
+      Platform.environment['GS3D_ENGINE_E2E'] == '1' &&
+      File(mcpExe).existsSync();
+
+  testWidgets('gs3d_mcp tools/list and tools/call drive the real engine', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final endpointFile = File(
+        '${Directory.systemTemp.path}/gs3d-control-mcp.json',
+      );
+      if (endpointFile.existsSync()) endpointFile.deleteSync();
+      final engine = Gs3dEngine.create(width: 256, height: 256);
+      Process? mcp;
+      try {
+        expect(engine.loadSample(), 0, reason: engine.lastError);
+        final started = engine.controlStart(
+          port: 0,
+          endpointPath: endpointFile.path,
+        );
+        expect(started['enabled'], isTrue, reason: '$started');
+
+        mcp = await Process.start(mcpExe, ['--endpoint', endpointFile.path]);
+        final stdoutLines = mcp.stdout
+            .transform(const Utf8Decoder())
+            .transform(const LineSplitter());
+        final incoming = StreamIterator<String>(stdoutLines);
+
+        Future<Map<String, dynamic>> rpc(Map<String, Object?> request) async {
+          mcp!.stdin.write('${jsonEncode(request)}\n');
+          await mcp.stdin.flush();
+          expect(
+            await incoming.moveNext().timeout(const Duration(seconds: 15)),
+            isTrue,
+            reason: 'gs3d_mcp 未在超时内响应',
+          );
+          return jsonDecode(incoming.current) as Map<String, dynamic>;
+        }
+
+        final init = await rpc({
+          'jsonrpc': '2.0',
+          'id': 1,
+          'method': 'initialize',
+          'params': {'protocolVersion': '2024-11-05', 'capabilities': {}},
+        });
+        expect(init['result']['capabilities']['tools'], isNotNull);
+
+        // tools/list 必须与引擎 actions.list 完全一致（同源，不许二次翻译）。
+        final toolsList = await rpc({
+          'jsonrpc': '2.0',
+          'id': 2,
+          'method': 'tools/list',
+        });
+        final toolNames = (toolsList['result']['tools'] as List)
+            .map((t) => (t as Map)['name'] as String)
+            .toList();
+        expect(toolNames, containsAll(['camera.input', 'camera.reset']));
+        final schema = (toolsList['result']['tools'] as List)
+            .cast<Map<String, dynamic>>()
+            .firstWhere((t) => t['name'] == 'camera.input')['inputSchema']
+            as Map<String, dynamic>;
+        expect(
+          (schema['properties'] as Map<String, dynamic>).keys,
+          containsAll(['rotDx', 'rotDy', 'panDx', 'panDy', 'scrollY']),
+        );
+
+        final called = await rpc({
+          'jsonrpc': '2.0',
+          'id': 3,
+          'method': 'tools/call',
+          'params': {
+            'name': 'camera.reset',
+            'arguments': <String, Object?>{},
+          },
+        });
+        expect(called['result']['isError'], isFalse, reason: '$called');
+        final envelope =
+            jsonDecode(
+                  (called['result']['content'] as List).first['text'] as String,
+                )
+                as Map<String, dynamic>;
+        expect(envelope['ok'], isTrue);
+
+        final rejected = await rpc({
+          'jsonrpc': '2.0',
+          'id': 4,
+          'method': 'tools/call',
+          'params': {
+            'name': 'camera.ghost',
+            'arguments': <String, Object?>{},
+          },
+        });
+        expect(rejected['result']['isError'], isTrue);
+        final rejectedEnvelope =
+            jsonDecode(
+                  (rejected['result']['content'] as List).first['text']
+                      as String,
+                )
+                as Map<String, dynamic>;
+        expect(rejectedEnvelope['code'], 'unknown_action');
+      } finally {
+        mcp?.stdin.close();
+        mcp?.kill();
+        await mcp?.exitCode.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => -1,
+        );
+        engine.controlStop();
+        engine.dispose();
+        if (endpointFile.existsSync()) endpointFile.deleteSync();
+      }
+    });
+  }, skip: !available);
 }

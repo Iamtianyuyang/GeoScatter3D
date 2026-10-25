@@ -805,3 +805,20 @@ target_link_libraries(GeoScatter3DBenchmark PRIVATE
 )
 copy_runtime_assets(GeoScatter3DBenchmark)
 endif()
+
+# MCP facade 纯逻辑：tools/list 必须与 actions.list 同源（不许二次翻译）。
+add_executable(GeoScatter3DMcpFacadeTests
+    McpFacadeTests.cpp
+)
+target_include_directories(GeoScatter3DMcpFacadeTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+    ${NLOHMANN_JSON_INCLUDE_DIR}
+)
+target_link_libraries(GeoScatter3DMcpFacadeTests PRIVATE
+    gs3d_mcp_core
+    Catch2::Catch2WithMain
+)
+add_test(
+    NAME GeoScatter3D.McpFacade
+    COMMAND GeoScatter3DMcpFacadeTests
+)

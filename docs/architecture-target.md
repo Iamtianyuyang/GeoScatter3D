@@ -86,6 +86,10 @@ public:
   线程——因此不会在渲染线程上自旋等待自己。
 - `tools/list` 与 `actions.list` 必须**完全一致**（同一份 schema 生成，不做二次翻译）；
   一致性由集成测试断言，而不是靠约定。
+- 已实现（S3b）：`include/mcp/McpFacade.hpp` + `src/mcp/`（纯逻辑，可用假后端单测）
+  与 `tools/gs3d_mcp.cpp`（stdio ⇄ TCP 传输）。真实链路验收在
+  `ui_flutter/test/engine_test.dart` 的 `gs3d_mcp tools/list and tools/call drive
+  the real engine`：真实引擎 + 真实 control plane + 真实子进程。
 - 只暴露包装过的真实能力；未实现的动作不出现在 `tools/list`（当前只有
   `camera.input`、`camera.reset` 两项，就先只暴露两项）。
 
@@ -117,7 +121,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S1 | Dart 呈现层抽象接口 + 边界护栏 | `flutter test` 40 通过/3 跳过不变；护栏能挡住违规 import | 本次完成 |
 | S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 待做 |
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
-| S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 待做 |
+| S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 未排期 |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、
