@@ -56,6 +56,17 @@ LINE_BUDGETS = {
     "src/app/AppConfig.cpp": 763,
 }
 
+# 聚合体绝对预算（ratchet）。
+#
+# 与 LINE_BUDGETS 不同，这里**不依赖基线提交**（LINE_BUDGETS 的 baseline 检查
+# 要求基线里已有同名 key，新加 key 反而会报错），因此用固定上限盯住「最容易
+# 继续膨胀、且不属于单一系统」的聚合载体。上调必须在提交信息里说明理由。
+AGGREGATE_LINE_BUDGETS = {
+    "include/app/AppState.hpp": 660,
+    "include/app/ViewerAppGpuPick.hpp": 530,
+    "src/app/ViewerAppTileStreaming.cpp": 1030,
+}
+
 
 def line_budgets_from_source(source: str) -> dict[str, int] | None:
     try:
@@ -284,6 +295,23 @@ def check_android_release_contract(
             violations.append("Android release build must use the production release signing config")
 
 
+def check_aggregate_line_budgets(
+    root: pathlib.Path, violations: list[str]
+) -> None:
+    """聚合体绝对行数预算：只防无声膨胀，不做结构性断言。"""
+    for relative, budget in AGGREGATE_LINE_BUDGETS.items():
+        path = root / relative
+        if not path.exists():
+            violations.append(f"aggregate budget target missing: {relative}")
+            continue
+        lines = len(path.read_text(encoding="utf-8").splitlines())
+        if lines > budget:
+            violations.append(
+                "aggregate line budget exceeded: "
+                f"{relative}={lines}, budget={budget}"
+            )
+
+
 def check_flutter_presentation_boundary(
     root: pathlib.Path,
     tracked: list[pathlib.PurePosixPath],
@@ -367,6 +395,7 @@ def main() -> int:
             violations.append(f"overly broad ignore rule: {candidate}")
 
     check_android_release_contract(root, violations)
+    check_aggregate_line_budgets(root, violations)
     check_flutter_presentation_boundary(root, tracked, violations)
 
     viewer_path = root / "src/app/ViewerApp.cpp"

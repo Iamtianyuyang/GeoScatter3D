@@ -130,7 +130,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
 | S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
 | S3c | 动作表扩容到 16 项（camera/dataset/render/viewport/diagnostics/frame） | E2E 断言完整动作集 + 变更后回读 | 本次完成 |
-| S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 未排期 |
+| S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7） |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、
 `check_engineering_guardrails.py`、`ctest`，且工作树不留临时产物。
@@ -141,3 +141,42 @@ lib/src/ffi/                                  ViewportController 的生产实现
 - 不在传输层各自维护动作表、参数默认值、夹取规则。
 - 不回退到 Dart 软件点云预览；引擎不可用必须显式报错。
 - 不做全仓目录重排；每片只动必要文件，旧路径在新路径验证前保持可用。
+
+## 7. S4 复核结论：`AppState` 不再"收口"
+
+上一轮架构证据里把 `AppState` 的 fan-in 99 记成"god state"，据此计划把
+"明确属于 UI 的字段"抽成子聚合。本轮按字段逐一核对后，**这个计划是错的**，
+已撤销，理由如下：
+
+1. **`AppState` 本来就是组合根，不是字段口袋。** 它由 17 个具名子结构组成
+   （`panels` / `dataset` / `render_settings` / `debug_log` / `performance` /
+   `status_bar` / `dataset_export` / `navigation_map` / `measurement` /
+   `region_stats` / `workspace_windows` / `ui_chrome` / `tile_preload` /
+   `screenshot_notice` …），没有一个是"无处安放"的散字段。
+2. **逐视图的投影/覆盖层数据已经在正确的所有者里。** 轴几何
+   （`axis_lines` / `axis_tick_labels`）、gizmo 三轴、悬停 tooltip、选中点、
+   框选拖拽、测量覆盖层全部是 `RenderViewState` 的成员
+   （`include/app/AppState.hpp:260-409`），而 `AppState` 持有
+   `std::vector<RenderViewState> render_views`。也就是说它们本来就是
+   **每视口**的数据，不是根级单例——不存在"越级共享"的缺陷。
+3. **fan-in 99 度量的是"谁读过聚合根"，不是"字段耦合度"。** 字段级统计里
+   最高的只有 `dataset`=18 文件、`render_views`=18、`render_settings`=11，
+   分布很平，没有单点撕裂。
+4. 对这样的组合根做字段搬家属于 `flutter-architecture` 明确警告的
+   *file movement without corrected ownership*：改完不会改善所有权，只会
+   制造一次大范围机械 diff。
+
+替代动作（本轮实际交付）：**加绝对行数护栏**，让这类载体不再无声膨胀，
+而不是现在拆它。
+
+`scripts/check_engineering_guardrails.py` 新增 `AGGREGATE_LINE_BUDGETS`
+（不依赖基线的固定上限，`LINE_BUDGETS` 的 baseline 机制不允许新增 key）：
+
+| 载体 | 当前 | 上限 |
+|---|---|---|
+| `include/app/AppState.hpp` | 640 | 660 |
+| `include/app/ViewerAppGpuPick.hpp` | 515 | 530 |
+| `src/app/ViewerAppTileStreaming.cpp` | 1011 | 1030 |
+
+上调预算必须在提交信息里说明理由。真正的 S4 拆分（`ViewerApp*` 子系统化）
+等出现可观测故障再按 `investigative` 流程做，不提前动刀。
