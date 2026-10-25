@@ -182,6 +182,77 @@ class Gs3dEngine {
     if (rc != 0) throw StateError('相机复位失败 (rc=$rc): $lastError');
   }
 
+  /// 动作清单：[{name, summary, affinity}]，与 TCP 控制面 / MCP 同源。
+  ///
+  /// 真正来源是 C++ `ActionRegistry`：这里不维护第二份动作表，也不做语义
+  /// 翻译。新增动作只需在 C++ 侧注册，UI 侧自动可见。
+  List<Map<String, dynamic>> actionsList() {
+    _checkDisposed();
+    final envelope = _decodeEnvelope(
+      _bindings.actionsList(_ptr).toDartString(),
+    );
+    if (envelope['ok'] != true) {
+      throw StateError('动作清单读取失败: ${envelope['error'] ?? ''}');
+    }
+    final actions = envelope['actions'];
+    if (actions is! List) return const [];
+    return [
+      for (final action in actions)
+        if (action is Map) Map<String, dynamic>.from(action),
+    ];
+  }
+
+  /// 单个动作的完整描述（含 params_schema / result_schema）。
+  Map<String, dynamic> actionDescribe(String name) {
+    _checkDisposed();
+    final namePtr = name.toNativeUtf8();
+    try {
+      final envelope = _decodeEnvelope(
+        _bindings.actionDescribe(_ptr, namePtr).toDartString(),
+      );
+      if (envelope['ok'] != true) {
+        throw UnsupportedError('${envelope['error'] ?? '未实现的动作: $name'}');
+      }
+      final action = envelope['action'];
+      return action is Map ? Map<String, dynamic>.from(action) : const {};
+    } finally {
+      calloc.free(namePtr);
+    }
+  }
+
+  /// 执行一个原子动作，返回统一信封 `{ok, state, warnings, evidence}`。
+  ///
+  /// 失败时**不抛异常**：调用方按 `code`（unknown_action / invalid_params /
+  /// rejected）决定语义，避免靠错误文本匹配。
+  Map<String, dynamic> executeAction(
+    String name, [
+    Map<String, num> params = const {},
+  ]) {
+    _checkDisposed();
+    final namePtr = name.toNativeUtf8();
+    final paramsPtr = json.encode(params).toNativeUtf8();
+    try {
+      return _decodeEnvelope(
+        _bindings.actionExecute(_ptr, namePtr, paramsPtr).toDartString(),
+      );
+    } finally {
+      calloc.free(namePtr);
+      calloc.free(paramsPtr);
+    }
+  }
+
+  /// 解码统一信封；非法/空响应不得当成成功。
+  Map<String, dynamic> _decodeEnvelope(String raw) {
+    if (raw.isEmpty) return {'ok': false, 'error': '空的动作响应'};
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      return {'ok': false, 'error': '非法动作响应: $raw'};
+    } catch (_) {
+      return {'ok': false, 'error': '动作响应不是合法 JSON: $raw'};
+    }
+  }
+
   void setPointSize(double size) {
     _checkDisposed();
     _bindings.setPointSize(_ptr, size);

@@ -51,6 +51,9 @@ struct ActionSpec {
 struct ActionResult {
     /// 由动作声明的不变量决定；被拒绝或未生效的变更必须为 false。
     bool ok = false;
+    /// 机器可读的失败类别：unknown_action / invalid_params / rejected（默认）。
+    /// 传输层据此映射到各自的错误类型（Dart 异常、JSON-RPC code、MCP isError）。
+    std::string code;
     /// 提交后的状态片段（before/after 至少给出 after）。
     nlohmann::json state = nullptr;
     /// 非致命告警（参数被夹取、退化路径等）。
@@ -94,6 +97,7 @@ private:
 };
 
 /// ActionResult → 统一信封 JSON（JSON-RPC result 与 MCP CallToolResult 共用）。
+/// 失败时必带 code 与 error，避免调用方只好去匹配错误文本。
 [[nodiscard]] nlohmann::json to_json(const ActionResult& result);
 
 } // namespace gs3d::command

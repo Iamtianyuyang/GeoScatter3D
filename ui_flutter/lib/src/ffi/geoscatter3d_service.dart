@@ -572,32 +572,32 @@ class GeoScatter3dService extends ChangeNotifier
     }
   }
 
-  /// 当前最小控制面只开放相机输入与复位；未实现的动作必须明确拒绝。
+  /// 执行一个原子动作。
+  ///
+  /// 动作表与参数校验的唯一真相在 C++ `ActionRegistry`（见
+  /// `docs/architecture-target.md`）：本方法只做两件事：
+  /// 1. 提前拦住非有限数值（避免把 NaN/Inf 交给原生层）；
+  /// 2. 把信封里的 `code` 映射回 Dart 异常类型，不靠错误文本匹配。
   @override
   void executeAction(String action, [Map<String, double> values = const {}]) {
     if (!ready) throw StateError('引擎尚未就绪');
-    double value(String key) {
-      final result = values[key] ?? 0;
-      if (!result.isFinite) throw ArgumentError.value(result, key, '必须为有限值');
-      return result;
+    for (final entry in values.entries) {
+      if (!entry.value.isFinite) {
+        throw ArgumentError.value(entry.value, entry.key, '必须为有限值');
+      }
     }
-
-    switch (action) {
-      case 'camera.input':
-        _engine!.cameraInput(
-          rotDx: value('rotDx'),
-          rotDy: value('rotDy'),
-          panDx: value('panDx'),
-          panDy: value('panDy'),
-          scrollY: value('scrollY'),
-        );
-      case 'camera.reset':
-        _engine!.resetCamera();
+    final envelope = _engine!.executeAction(action, values);
+    if (envelope['ok'] == true) return;
+    final message = '${envelope['error'] ?? '动作被拒绝: $action'}';
+    switch (envelope['code']) {
+      case 'unknown_action':
+        throw UnsupportedError(message);
+      case 'invalid_params':
+        throw ArgumentError(message);
       default:
-        throw UnsupportedError('尚未实现的动作: $action');
+        throw StateError(message);
     }
   }
-
   @override
   void shutdown() {
     if (_disposed) return;

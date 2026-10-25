@@ -195,6 +195,59 @@ void main() {
     },
   );
 
+  test(
+    '动作表由引擎提供，Dart 不再硬编码动作名',
+    () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+
+      // 引擎侧新增一个动作（模拟 C++ 注册表里新注册的 action）：
+      // 旧实现会在 Dart 的 switch 里抛 UnsupportedError，因为那里没有它。
+      engine.extraActions['dataset.export'] = {
+        'ok': true,
+        'state': {'applied': true},
+        'warnings': <String>[],
+      };
+      service.executeAction('dataset.export', {'format': 1});
+      expect(engine.actionCalls.last.$1, 'dataset.export');
+      expect(engine.actionCalls.last.$2['format'], 1);
+
+      // 未注册的动作由引擎报 unknown_action，服务层映射成 UnsupportedError。
+      expect(
+        () => service.executeAction('camera.bogus'),
+        throwsUnsupportedError,
+      );
+      // 引擎拒绝（code=rejected）映射成 StateError，不是 UnsupportedError。
+      engine.extraActions['dataset.fail'] = {
+        'ok': false,
+        'code': 'rejected',
+        'error': 'dataset.fail rejected (code -2)',
+      };
+      expect(
+        () => service.executeAction('dataset.fail'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('code -2'),
+          ),
+        ),
+      );
+      // 引擎报 invalid_params 映射成 ArgumentError。
+      engine.extraActions['camera.zoom'] = {
+        'ok': false,
+        'code': 'invalid_params',
+        'error': 'camera.zoom: scale must be finite',
+      };
+      expect(
+        () => service.executeAction('camera.zoom'),
+        throwsArgumentError,
+      );
+    },
+  );
+
   group('零拷贝呈现通路', () {
     test('拿到视口尺寸后接管纹理，present 模式不再回读像素', () async {
       final engine = FakeEngine();

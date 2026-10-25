@@ -125,6 +125,30 @@ typedef DartCameraInput =
 typedef CResetCamera = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartResetCamera = int Function(Gs3dEnginePtr e);
 
+/// 语义命令层：动作清单/描述/执行。返回线程内保留的 JSON 文本。
+typedef CActionsList = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
+typedef DartActionsList = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
+
+typedef CActionDescribe = ffi.Pointer<Utf8> Function(
+  Gs3dEnginePtr e,
+  ffi.Pointer<Utf8> name,
+);
+typedef DartActionDescribe = ffi.Pointer<Utf8> Function(
+  Gs3dEnginePtr e,
+  ffi.Pointer<Utf8> name,
+);
+
+typedef CActionExecute = ffi.Pointer<Utf8> Function(
+  Gs3dEnginePtr e,
+  ffi.Pointer<Utf8> name,
+  ffi.Pointer<Utf8> paramsJson,
+);
+typedef DartActionExecute = ffi.Pointer<Utf8> Function(
+  Gs3dEnginePtr e,
+  ffi.Pointer<Utf8> name,
+  ffi.Pointer<Utf8> paramsJson,
+);
+
 typedef CRequestFrame = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartRequestFrame = int Function(Gs3dEnginePtr e);
 
@@ -193,6 +217,9 @@ class Gs3dBindings {
   late final DartLastRenderMs lastRenderMs;
   late final DartCameraInput cameraInput;
   late final DartResetCamera resetCamera;
+  late final DartActionsList actionsList;
+  late final DartActionDescribe actionDescribe;
+  late final DartActionExecute actionExecute;
   late final DartGetDiagnosticsJson getDiagnosticsJson;
   late final DartLastError lastError;
   late final DartPointCount pointCount;
@@ -264,6 +291,15 @@ class Gs3dBindings {
     );
     resetCamera = lib.lookupFunction<CResetCamera, DartResetCamera>(
       'gs3d_engine_reset_camera',
+    );
+    actionsList = lib.lookupFunction<CActionsList, DartActionsList>(
+      'gs3d_engine_actions_list',
+    );
+    actionDescribe = lib.lookupFunction<CActionDescribe, DartActionDescribe>(
+      'gs3d_engine_action_describe',
+    );
+    actionExecute = lib.lookupFunction<CActionExecute, DartActionExecute>(
+      'gs3d_engine_action_execute',
     );
     getDiagnosticsJson = lib
         .lookupFunction<CGetDiagnosticsJson, DartGetDiagnosticsJson>(

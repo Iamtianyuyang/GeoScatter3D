@@ -78,6 +78,7 @@ ActionResult ActionRegistry::invoke(
         const auto it = entries_.find(name);
         if (it == entries_.end()) {
             ActionResult result;
+            result.code = "unknown_action";
             result.error = "unknown action: " + std::string(name);
             return result;
         }
@@ -95,6 +96,7 @@ nlohmann::json to_json(const ActionResult& result) {
         {"evidence", result.evidence},
     };
     if (!result.ok) {
+        out["code"] = result.code.empty() ? "rejected" : result.code;
         out["error"] = result.error.empty() ? "action failed" : result.error;
     }
     return out;

@@ -124,6 +124,7 @@ bool register_camera_actions(gs3d_engine& engine) {
                 ActionResult result;
                 float rot_dx = 0.0f, rot_dy = 0.0f, pan_dx = 0.0f, pan_dy = 0.0f;
                 float scroll_y = 0.0f;
+                result.code = "invalid_params";
                 if (!read_finite_param(params, "rotDx", rot_dx, result.error) ||
                     !read_finite_param(params, "rotDy", rot_dy, result.error) ||
                     !read_finite_param(params, "panDx", pan_dx, result.error) ||
@@ -131,6 +132,7 @@ bool register_camera_actions(gs3d_engine& engine) {
                     !read_finite_param(params, "scrollY", scroll_y, result.error)) {
                     return result;
                 }
+                result.code.clear();
                 const int rc = engine.host.invoke(
                     [=](gs3d::ffi::HeadlessRenderKernel& k) {
                         return k.camera_input(
@@ -518,7 +520,10 @@ int32_t gs3d_engine_camera_input(
 const char* gs3d_engine_actions_list(gs3d_engine* e) {
     if (e == nullptr) {
         return retain_cstr(
-            nlohmann::json{{"ok", false}, {"error", "null engine"}}.dump()
+            nlohmann::json{{"ok", false},
+                           {"code", "internal"},
+                           {"error", "null engine"}}
+                .dump()
         );
     }
     return retain_cstr(
@@ -529,7 +534,9 @@ const char* gs3d_engine_actions_list(gs3d_engine* e) {
 const char* gs3d_engine_action_describe(gs3d_engine* e, const char* name) {
     if (e == nullptr || name == nullptr) {
         return retain_cstr(
-            nlohmann::json{{"ok", false}, {"error", "null engine or name"}}
+            nlohmann::json{{"ok", false},
+                           {"code", "internal"},
+                           {"error", "null engine or name"}}
                 .dump()
         );
     }
@@ -537,6 +544,7 @@ const char* gs3d_engine_action_describe(gs3d_engine* e, const char* name) {
     if (spec.is_null()) {
         return retain_cstr(
             nlohmann::json{{"ok", false},
+                           {"code", "unknown_action"},
                            {"error", std::string("unknown action: ") + name}}
                 .dump()
         );
@@ -548,7 +556,9 @@ const char* gs3d_engine_action_execute(
     gs3d_engine* e, const char* name, const char* params_json) {
     if (e == nullptr || name == nullptr) {
         return retain_cstr(
-            nlohmann::json{{"ok", false}, {"error", "null engine or name"}}
+            nlohmann::json{{"ok", false},
+                           {"code", "internal"},
+                           {"error", "null engine or name"}}
                 .dump()
         );
     }
@@ -559,6 +569,7 @@ const char* gs3d_engine_action_execute(
         } catch (const std::exception& ex) {
             return retain_cstr(
                 nlohmann::json{{"ok", false},
+                               {"code", "invalid_params"},
                                {"error", std::string("invalid params: ") +
                                              ex.what()}}
                     .dump()
@@ -567,6 +578,7 @@ const char* gs3d_engine_action_execute(
         if (!params.is_object()) {
             return retain_cstr(
                 nlohmann::json{{"ok", false},
+                               {"code", "invalid_params"},
                                {"error", "params must be a JSON object"}}
                     .dump()
             );

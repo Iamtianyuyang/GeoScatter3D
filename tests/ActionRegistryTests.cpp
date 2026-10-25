@@ -98,10 +98,15 @@ TEST_CASE("ActionRegistry invoke is the only execution path") {
     const ActionResult rejected = registry.invoke("camera.input", nlohmann::json::object());
     CHECK_FALSE(rejected.ok);
     CHECK(rejected.error == "value required");
+    // 未显式分类的失败默认归类为 rejected（传输层不再靠文本匹配）。
+    CHECK(rejected.code.empty());
+    CHECK(to_json(rejected)["code"] == "rejected");
 
     const ActionResult unknown = registry.invoke("camera.missing", nlohmann::json::object());
     CHECK_FALSE(unknown.ok);
     CHECK(unknown.error == "unknown action: camera.missing");
+    CHECK(unknown.code == "unknown_action");
+    CHECK(to_json(unknown)["code"] == "unknown_action");
 }
 
 TEST_CASE("ActionRegistry invoke does not self-deadlock when handler re-enters") {

@@ -141,6 +141,68 @@ class FakeEngine implements Gs3dEngine {
     resetCount++;
   }
 
+  /// 已下发的动作调用（名字 + 参数），用于断言服务层确实把动作交给了引擎。
+  final List<(String, Map<String, num>)> actionCalls = [];
+
+  /// 引擎动作表的替身行为：与 C++ `ActionRegistry` 一致：
+  /// `camera.input` / `camera.reset` 已注册，其余返回 unknown_action。
+  /// 不在这里复刻参数夹取等语义（那是 C++ 的唯一真相）。
+  /// 引擎侧新增动作的模拟：名字 → 返回信封。用于证明 Dart 分发不再硬编码。
+  final Map<String, Map<String, dynamic>> extraActions = {};
+
+  @override
+  Map<String, dynamic> executeAction(
+    String name, [
+    Map<String, num> params = const {},
+  ]) {
+    actionCalls.add((name, Map<String, num>.of(params)));
+    final extra = extraActions[name];
+    if (extra != null) return extra;
+    switch (name) {
+      case 'camera.input':
+        input = {
+          'rotDx': (params['rotDx'] ?? 0).toDouble(),
+          'rotDy': (params['rotDy'] ?? 0).toDouble(),
+          'panDx': (params['panDx'] ?? 0).toDouble(),
+          'panDy': (params['panDy'] ?? 0).toDouble(),
+          'scrollY': (params['scrollY'] ?? 0).toDouble(),
+        };
+        return {
+          'ok': true,
+          'state': {'applied': true},
+          'warnings': <String>[],
+        };
+      case 'camera.reset':
+        resetCount++;
+        return {
+          'ok': true,
+          'state': {'applied': true},
+          'warnings': <String>[],
+        };
+      default:
+        return {
+          'ok': false,
+          'code': 'unknown_action',
+          'error': 'unknown action: $name',
+        };
+    }
+  }
+
+  @override
+  List<Map<String, dynamic>> actionsList() => const [
+    {'name': 'camera.input', 'summary': '增量相机输入', 'affinity': 'render'},
+    {'name': 'camera.reset', 'summary': '相机复位', 'affinity': 'render'},
+  ];
+
+  @override
+  Map<String, dynamic> actionDescribe(String name) => {
+    'name': name,
+    'summary': '测试动作',
+    'affinity': 'render',
+    'params_schema': {'type': 'object'},
+    'result_schema': {'type': 'object'},
+  };
+
   @override
   void cameraInput({
     double rotDx = 0,
