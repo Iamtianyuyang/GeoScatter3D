@@ -249,6 +249,40 @@ void _controlPlaneE2E() {
         });
         expect(afterSize['result']['state']['render']['point_size'], 3.5);
 
+        // 视觉证据：先真实出一帧，再让 frame.capture_png 把最近一帧编码成 PNG。
+        // 断言不止「有字符串」——必须解出合法 PNG 且 IHDR 尺寸等于视口。
+        final frameImage = await engine.renderFrame();
+        expect(frameImage, isNotNull, reason: engine.lastError);
+        frameImage!.dispose();
+
+        final captured = await call({
+          'jsonrpc': '2.0',
+          'id': 9,
+          'method': 'actions.invoke',
+          'params': {'action': 'frame.capture_png'},
+        });
+        expect(captured['result']['ok'], isTrue, reason: '$captured');
+        final evidence = captured['result']['evidence'] as Map;
+        expect(evidence['format'], 'png');
+        final byteLength = evidence['byte_length'] as int;
+        expect(byteLength, greaterThan(8));
+
+        final pngBytes = base64Decode(evidence['base64'] as String);
+        expect(pngBytes.length, byteLength);
+        // PNG 签名 89 50 4E 47 0D 0A 1A 0A
+        expect(
+          pngBytes.sublist(0, 8),
+          [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+        );
+        // IHDR：宽度与高度为大端 32 位，位于偏移 16/20。
+        int readUint32(List<int> b, int offset) =>
+            (b[offset] << 24) |
+            (b[offset + 1] << 16) |
+            (b[offset + 2] << 8) |
+            b[offset + 3];
+        expect(readUint32(pngBytes, 16), 256);
+        expect(readUint32(pngBytes, 20), 256);
+
         // 非法参数由注册表拒绝并给出 invalid_params（不是静默夹取）。
         final bad = await call({
           'jsonrpc': '2.0',

@@ -3,6 +3,7 @@
 #include "control/Base64.hpp"
 #include "ffi/HeadlessRenderKernel.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -752,7 +753,25 @@ bool register_viewport_actions(
         ),
         [&host](const nlohmann::json&) {
             ActionResult result;
-            std::vector<std::uint8_t> png(8u * 1024u * 1024u);
+            /*
+             * 缓冲按实际视口尺寸定：PNG 最坏情况接近 RGBA 原始体积
+             * （w*h*4），固定 8 MiB 会让 4K 视口在编码阶段溢出并被误判成
+             * "编码失败"。上限仍保留，避免异常尺寸一次申请巨量内存。
+             */
+            std::uint32_t frame_w = 0;
+            std::uint32_t frame_h = 0;
+            host.invoke([&frame_w, &frame_h](HeadlessRenderKernel& k) {
+                const auto viewport = k.viewport_state();
+                frame_w = viewport.width;
+                frame_h = viewport.height;
+                return 0;
+            });
+            const std::size_t raw_bytes =
+                static_cast<std::size_t>(frame_w) * frame_h * 4u;
+            const std::size_t capacity = std::clamp<std::size_t>(
+                raw_bytes + 64u * 1024u, 1024u * 1024u, 256u * 1024u * 1024u
+            );
+            std::vector<std::uint8_t> png(capacity);
             std::uint32_t length = 0;
             const int rc = host.invoke([&png, &length](HeadlessRenderKernel& k) {
                 return k.encode_last_frame_png(
