@@ -629,6 +629,119 @@ bool register_render_actions(
         return false;
     }
 
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_height_source", "选择高程属性列（索引同属性表）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"index", {{"type", "integer"},
+                                               {"minimum", 0}}}}},
+                    {"required", nlohmann::json::array({"index"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long index = 0;
+                if (!read_int(params, "index", 0, index, result)) return result;
+                if (index < 0) {
+                    fail(result, "invalid_params", "index must be >= 0");
+                    return result;
+                }
+                long long applied = -1;
+                const int rc = host.invoke([&](HeadlessRenderKernel& k) {
+                    k.set_height_source(static_cast<int>(index));
+                    applied = k.render_state().height_source;
+                    return 0;
+                });
+                if (rc != 0) {
+                    fail(result, "internal", "engine is not running");
+                    return result;
+                }
+                result.ok = true;
+                result.state = {{"height_source", applied}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_color_source", "选择着色属性列（索引同属性表）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"index", {{"type", "integer"},
+                                               {"minimum", 0}}}}},
+                    {"required", nlohmann::json::array({"index"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long index = 0;
+                if (!read_int(params, "index", 0, index, result)) return result;
+                if (index < 0) {
+                    fail(result, "invalid_params", "index must be >= 0");
+                    return result;
+                }
+                long long applied = -1;
+                const int rc = host.invoke([&](HeadlessRenderKernel& k) {
+                    k.set_color_source(static_cast<int>(index));
+                    applied = k.render_state().color_source;
+                    return 0;
+                });
+                if (rc != 0) {
+                    fail(result, "internal", "engine is not running");
+                    return result;
+                }
+                result.ok = true;
+                result.state = {{"color_source", applied}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_height_exaggeration", "设置高度夸张系数（>0）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"mult", {{"type", "number"},
+                                              {"exclusiveMinimum", 0}}}}},
+                    {"required", nlohmann::json::array({"mult"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                double mult = 1.0;
+                if (!read_number(params, "mult", 1.0, mult, result)) {
+                    return result;
+                }
+                if (mult <= 0.0) {
+                    fail(result, "invalid_params", "mult must be positive");
+                    return result;
+                }
+                float applied = 0.0f;
+                const int rc = host.invoke([&](HeadlessRenderKernel& k) {
+                    k.set_height_exaggeration(static_cast<float>(mult));
+                    applied = k.render_state().height_mult;
+                    return 0;
+                });
+                if (rc != 0) {
+                    fail(result, "internal", "engine is not running");
+                    return result;
+                }
+                result.ok = true;
+                result.state = {{"height_mult", applied}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
     return register_one(
         actions,
         make_spec(
@@ -664,6 +777,128 @@ bool register_render_actions(
                 }
             );
             result.state = {{"background", nlohmann::json::array({r, g, b, a})}};
+            return result;
+        }
+    );
+}
+
+/// 交互查询 / 导出 / 缓存族。
+bool register_query_actions(
+    command::ActionRegistry& actions, EngineHost& host) {
+    if (!register_one(
+            actions,
+            make_spec(
+                "pick.point",
+                "屏幕坐标拾取：返回命中的点 [x,y,z,value]；未命中不是错误",
+                {
+                    {"type", "object"},
+                    {"properties",
+                     {{"x", {{"type", "number"}}},
+                      {"y", {{"type", "number"}}},
+                      {"tolerance", {{{"type", "number"},
+                                     {"exclusiveMinimum", 0}}}}}},
+                    {"required", nlohmann::json::array({"x", "y"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                double x = 0.0;
+                double y = 0.0;
+                double tolerance = 20.0;
+                if (!read_number(params, "x", 0.0, x, result) ||
+                    !read_number(params, "y", 0.0, y, result) ||
+                    !read_number(params, "tolerance", 20.0, tolerance, result)) {
+                    return result;
+                }
+                if (tolerance <= 0.0) {
+                    fail(result, "invalid_params", "tolerance must be positive");
+                    return result;
+                }
+                /*
+                 * 语义：ok 表示「查询已执行」，命中与否放在 state.hit。
+                 * 把未命中当 ok=false 会诱导 agent 重试或当成故障，
+                 * 而“容差内没有点”是正常结果。
+                 */
+                float point[4] = {0, 0, 0, 0};
+                const int rc = host.invoke([&](HeadlessRenderKernel& k) {
+                    return k.pick_point(
+                        static_cast<float>(x),
+                        static_cast<float>(y),
+                        static_cast<float>(tolerance),
+                        point
+                    );
+                });
+                if (rc < 0) {
+                    fail(
+                        result,
+                        rc == -2 ? "internal" : "rejected",
+                        rc == -2 ? "engine is not running"
+                                 : "pick failed (code " + std::to_string(rc) +
+                                       ")"
+                    );
+                    return result;
+                }
+                const bool hit = rc == 1;
+                result.ok = true;
+                result.state = {
+                    {"hit", hit},
+                    {"screen", nlohmann::json::array({x, y})},
+                    {"point",
+                     hit ? nlohmann::json::array({point[0], point[1], point[2],
+                                                  point[3]})
+                         : nlohmann::json(nullptr)},
+                };
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "dataset.export", "把当前数据集导出到磁盘（默认 csv）",
+                {
+                    {"type", "object"},
+                    {"properties",
+                     {{"path", {{"type", "string"}}},
+                      {"format", {{"type", "string"}}}}},
+                    {"required", nlohmann::json::array({"path"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                std::string path;
+                if (!read_string(params, "path", path, result)) return result;
+                std::string format = "csv";
+                if (!read_string(params, "format", format, result, false)) {
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [&path, &format](HeadlessRenderKernel& k) {
+                        return k.export_dataset(path, format);
+                    }
+                );
+                result.evidence = {{"path", path}, {"format", format}};
+                result.state = {{"exported", result.ok}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    return register_one(
+        actions,
+        make_spec(
+            "cache.clear", "清空帧缓存并重建 GPU 点云上传",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}}
+        ),
+        [&host](const nlohmann::json&) {
+            ActionResult result = run_on_render_thread(
+                host,
+                [](HeadlessRenderKernel& k) { return k.clear_tile_cache(); }
+            );
+            result.state = {{"cleared", result.ok}};
             return result;
         }
     );
@@ -807,6 +1042,7 @@ bool register_engine_actions(
     return register_camera_actions(actions, host) &&
         register_dataset_actions(actions, host) &&
         register_render_actions(actions, host) &&
+        register_query_actions(actions, host) &&
         register_viewport_actions(actions, host);
 }
 

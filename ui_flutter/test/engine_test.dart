@@ -184,6 +184,12 @@ void _controlPlaneE2E() {
           'render.set_value_clip',
           'render.set_view_scale',
           'render.set_background',
+          'render.set_height_source',
+          'render.set_color_source',
+          'render.set_height_exaggeration',
+          'pick.point',
+          'dataset.export',
+          'cache.clear',
           'viewport.resize',
           'diagnostics.get',
           'frame.capture_png',
@@ -248,6 +254,63 @@ void _controlPlaneE2E() {
           'params': {'action': 'diagnostics.get'},
         });
         expect(afterSize['result']['state']['render']['point_size'], 3.5);
+
+        // 新增族：属性源选择 + 拾取 + 缓存 + 导出。
+        final heightSource = await call({
+          'jsonrpc': '2.0',
+          'id': 10,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'render.set_height_source',
+            'params': {'index': 1},
+          },
+        });
+        expect(heightSource['result']['ok'], isTrue, reason: '$heightSource');
+        expect(heightSource['result']['state']['height_source'], 1);
+
+        final picked = await call({
+          'jsonrpc': '2.0',
+          'id': 11,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'pick.point',
+            'params': {'x': 128, 'y': 128, 'tolerance': 40},
+          },
+        });
+        // 未命中是正常结果：ok 表示查询已执行，命中与否看 state.hit。
+        expect(picked['result']['ok'], isTrue, reason: '$picked');
+        expect(picked['result']['state']['hit'], isA<bool>());
+        if (picked['result']['state']['hit'] as bool) {
+          expect((picked['result']['state']['point'] as List).length, 4);
+        }
+
+        final cleared = await call({
+          'jsonrpc': '2.0',
+          'id': 12,
+          'method': 'actions.invoke',
+          'params': {'action': 'cache.clear'},
+        });
+        expect(cleared['result']['ok'], isTrue, reason: '$cleared');
+
+        final exportPath = '../tmp/gs3d-e2e-export.csv';
+        final exported = await call({
+          'jsonrpc': '2.0',
+          'id': 13,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'dataset.export',
+            'params': {'path': exportPath, 'format': 'csv'},
+          },
+        });
+        expect(exported['result']['ok'], isTrue, reason: '$exported');
+        final exportedFile = File(exportPath);
+        expect(exportedFile.existsSync(), isTrue);
+        expect(exportedFile.lengthSync(), greaterThan(16));
+        expect(
+          exportedFile.readAsLinesSync().first,
+          'x,y,z,value',
+        );
+        exportedFile.deleteSync();
 
         // 视觉证据：先真实出一帧，再让 frame.capture_png 把最近一帧编码成 PNG。
         // 断言不止「有字符串」——必须解出合法 PNG 且 IHDR 尺寸等于视口。
@@ -371,7 +434,7 @@ void _mcpFacadeE2E() {
         final toolNames = (toolsList['result']['tools'] as List)
             .map((t) => (t as Map)['name'] as String)
             .toList();
-        expect(toolNames.length, 16, reason: 'tools/list 必须与引擎动作集同源');
+        expect(toolNames.length, 22, reason: 'tools/list 必须与引擎动作集同源');
         expect(
           toolNames,
           containsAll([
