@@ -60,21 +60,21 @@ public:
    网络与解析线程只做 framing/校验/超时。
 3. `params_schema` 是 MCP `tools/list`、Dart 动作面、CLI `--help`、控制面
    `actions.describe` 的**同一个**来源。
-4. 现有动作清单（22 项）见 `src/ffi/EngineActions.cpp`：
+4. 现有动作清单（23 项）见 `src/ffi/EngineActions.cpp`：
    · camera.input / camera.reset / camera.look_at
    · dataset.load / dataset.load_sample / dataset.load_synthetic /
      dataset.unload / dataset.export
    · render.set_point_size / set_colormap_index / set_point_shape /
      set_value_clip / set_view_scale / set_background /
      set_height_source / set_color_source / set_height_exaggeration
-   · pick.point / cache.clear / viewport.resize
+   · pick.point / measure.region_stats / cache.clear / viewport.resize
    · diagnostics.get / frame.capture_png
    每个动作都回读提交后的状态，`ok` 由状态不变量决定；参数非法返回
    `invalid_params` 而不是静默夹取。`pick.point` 是特例：`ok` 只表示
    「查询已执行」，命中与否在 `state.hit` —— 未命中不是工具故障，否则
-   会诱导 agent 无意义重试。`measure.region_stats` 暂未纳入：该算法目前
-   只存在于 A 组（全局 `g_state`），直接复制会形成第二份语义，应先把
-   扫描算法抽成 data 层共享函数再两边共用。
+   会诱导 agent 无意义重试。`measure.region_stats` 已与 A 组共用
+   `data::compute_region_stats`（两条数据来源：有源文件时扫完整文件，
+   示例/合成数据集在内存点集上统计），不再有第二份统计语义。
 5. 现有 `include/app/UiActions.hpp` 的字段旗标不删：它是 UI 帧内批处理结构，
    由 `main` 亲和的动作负责把命令折叠成 `UiActions`。`AppState` 同理保持只读投影。
 

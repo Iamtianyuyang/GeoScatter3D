@@ -1,12 +1,14 @@
 #include "EngineActions.hpp"
 
 #include "control/Base64.hpp"
+#include "data/RegionStats.hpp"
 #include "ffi/HeadlessRenderKernel.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <span>
 #include <vector>
 
 namespace gs3d::ffi {
@@ -848,6 +850,105 @@ bool register_query_actions(
                                                   point[3]})
                          : nlohmann::json(nullptr)},
                 };
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "measure.region_stats",
+                "统计矩形区域内的点：count/mean/min/max/std_dev/5 档直方图",
+                {
+                    {"type", "object"},
+                    {"properties",
+                     {{"min_x", {{"type", "number"}}},
+                      {"max_x", {{"type", "number"}}},
+                      {"min_y", {{"type", "number"}}},
+                      {"max_y", {{"type", "number"}}}}},
+                    {"required",
+                     nlohmann::json::array(
+                         {"min_x", "max_x", "min_y", "max_y"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                double min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+                if (!read_number(params, "min_x", 0, min_x, result) ||
+                    !read_number(params, "max_x", 0, max_x, result) ||
+                    !read_number(params, "min_y", 0, min_y, result) ||
+                    !read_number(params, "max_y", 0, max_y, result)) {
+                    return result;
+                }
+                /*
+                 * 统计取渲染线程快照：源文件路径 + 内存点集都拷出来再算，
+                 * 避免与并发的 load/unload 竞争。
+                 *
+                 * 两种数据来源：
+                 *  - 有源文件（真实数据集）：扫完整文件，不受预览预算截断影响；
+                 *  - 无源文件（示例/合成数据集）：在内存点集上统计，此时内存
+                 *    点集就是全部数据。两条路径共用同一个 data 层实现。
+                 */
+                std::string dataset_path;
+                std::vector<data::Gs3dPoint> memory_points;
+                const int snapshot_rc = host.invoke(
+                    [&](HeadlessRenderKernel& k) {
+                        if (!k.has_dataset()) return -3;
+                        dataset_path = k.dataset_path().string();
+                        if (dataset_path.empty()) {
+                            const auto points = k.loaded_points();
+                            memory_points.assign(points.begin(), points.end());
+                        }
+                        return 0;
+                    }
+                );
+                if (snapshot_rc != 0) {
+                    fail(
+                        result,
+                        snapshot_rc == -2 ? "internal" : "rejected",
+                        snapshot_rc == -2 ? "engine is not running"
+                                          : "no dataset loaded"
+                    );
+                    return result;
+                }
+                data::RegionRect rect;
+                rect.min_x = static_cast<float>(min_x);
+                rect.max_x = static_cast<float>(max_x);
+                rect.min_y = static_cast<float>(min_y);
+                rect.max_y = static_cast<float>(max_y);
+                data::RegionStats stats;
+                /*
+                 * 与 A 组共用 data::compute_region_stats。
+                 * ok 表示查询已执行；矩形内无点时 ok=true, state.count=0。
+                 */
+                const bool has_points = dataset_path.empty()
+                    ? data::compute_region_stats(
+                          std::span<const data::Gs3dPoint>(memory_points), rect,
+                          stats
+                      )
+                    : data::compute_region_stats(dataset_path, rect, stats);
+                result.ok = true;
+                result.state = {
+                    {"source", dataset_path.empty() ? "memory" : "file"},
+                };
+                result.state.update({
+                    {"count", stats.count},
+                    {"mean", stats.mean},
+                    {"min", stats.min},
+                    {"max", stats.max},
+                    {"std_dev", stats.std_dev},
+                    {"histogram", stats.histogram},
+                    {"rect",
+                     {{"min_x", min_x},
+                      {"max_x", max_x},
+                      {"min_y", min_y},
+                      {"max_y", max_y}}},
+                });
+                if (!has_points) {
+                    result.warnings.push_back("no points inside the rect");
+                }
                 return result;
             }
         )) {

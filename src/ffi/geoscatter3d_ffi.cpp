@@ -24,6 +24,7 @@
 #include "data/Gs3dExporter.hpp"
 #include "data/Gs3dLodReader.hpp"
 #include "data/Gs3dReader.hpp"
+#include "data/RegionStats.hpp"
 #include "render/VulkanGpuInfo.hpp"
 #include "util/Log.hpp"
 
@@ -949,49 +950,38 @@ int32_t gs3d_ffi_calculate_region_stats(
     if (out_std_dev) *out_std_dev = 0;
     if (out_hist_5bins) std::fill_n(out_hist_5bins, 5, 0);
     if (!g_state.dataset_loaded) return 0;
-    const float x0 = std::min(min_x, max_x), x1 = std::max(min_x, max_x);
-    const float y0 = std::min(min_y, max_y), y1 = std::max(min_y, max_y);
-    uint64_t count = 0;
-    double mean = 0, m2 = 0;
-    float v_min = std::numeric_limits<float>::max();
-    float v_max = std::numeric_limits<float>::lowest();
-    const auto inside = [&](const gs3d::data::Gs3dPoint& p) {
-        return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && std::isfinite(p.value);
-    };
-    try {
-        // 预览只保留有界点数；统计始终扫描完整原始数据。
-        gs3d::data::Gs3dReader::visit_points(g_state.source_gs3d_path, [&](auto block) {
-            for (const auto& p : block) if (inside(p)) {
-                ++count;
-                const double delta = p.value - mean;
-                mean += delta / static_cast<double>(count);
-                m2 += delta * (p.value - mean);
-                v_min = std::min(v_min, p.value);
-                v_max = std::max(v_max, p.value);
-            }
-            return true;
-        });
-        if (count == 0) return 0;
-        if (out_hist_5bins) {
-            gs3d::data::Gs3dReader::visit_points(g_state.source_gs3d_path, [&](auto block) {
-                for (const auto& p : block) if (inside(p)) {
-                    const int bin = v_max > v_min ? std::clamp(static_cast<int>(
-                        (static_cast<double>(p.value) - v_min) / (static_cast<double>(v_max) - v_min) * 5), 0, 4) : 0;
-                    if (out_hist_5bins[bin] < std::numeric_limits<int32_t>::max()) ++out_hist_5bins[bin];
-                }
-                return true;
-            });
+
+    /*
+     * 算法本体已下沉到 data::compute_region_stats：引擎动作
+     * measure.region_stats 与这里共用同一份实现，避免两份统计语义。
+     * 本函数只负责 C 入参/出参适配（含 uint64→int32 直方图饱和）。
+     */
+    gs3d::data::RegionRect rect;
+    rect.min_x = min_x;
+    rect.max_x = max_x;
+    rect.min_y = min_y;
+    rect.max_y = max_y;
+    gs3d::data::RegionStats stats;
+    const bool has_points = gs3d::data::compute_region_stats(
+        g_state.source_gs3d_path, rect, stats
+    );
+    if (!has_points) return 0;
+
+    if (out_count) *out_count = stats.count;
+    if (out_mean) *out_mean = stats.mean;
+    if (out_min) *out_min = stats.min;
+    if (out_max) *out_max = stats.max;
+    if (out_std_dev) *out_std_dev = stats.std_dev;
+    if (out_hist_5bins) {
+        for (std::size_t i = 0; i < stats.histogram.size(); ++i) {
+            out_hist_5bins[i] = stats.histogram[i] >
+                    static_cast<std::uint64_t>(
+                        std::numeric_limits<int32_t>::max())
+                ? std::numeric_limits<int32_t>::max()
+                : static_cast<int32_t>(stats.histogram[i]);
         }
-        if (out_count) *out_count = count;
-        if (out_mean) *out_mean = static_cast<float>(mean);
-        if (out_min) *out_min = v_min;
-        if (out_max) *out_max = v_max;
-        if (out_std_dev) *out_std_dev = static_cast<float>(std::sqrt(std::max(0.0, m2 / static_cast<double>(count))));
-        return 1;
-    } catch (...) {
-        if (out_hist_5bins) std::fill_n(out_hist_5bins, 5, 0);
-        return 0;
     }
+    return 1;
 }
 
 // ============================================================================

@@ -188,6 +188,7 @@ void _controlPlaneE2E() {
           'render.set_color_source',
           'render.set_height_exaggeration',
           'pick.point',
+          'measure.region_stats',
           'dataset.export',
           'cache.clear',
           'viewport.resize',
@@ -283,6 +284,51 @@ void _controlPlaneE2E() {
         if (picked['result']['state']['hit'] as bool) {
           expect((picked['result']['state']['point'] as List).length, 4);
         }
+
+        // 区域统计：与 A 组共用 data::compute_region_stats（扫描完整源文件）。
+        final stats = await call({
+          'jsonrpc': '2.0',
+          'id': 14,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'measure.region_stats',
+            'params': {
+              'min_x': -1.0e6,
+              'max_x': 1.0e6,
+              'min_y': -1.0e6,
+              'max_y': 1.0e6,
+            },
+          },
+        });
+        expect(stats['result']['ok'], isTrue, reason: '$stats');
+        final statsState = stats['result']['state'] as Map;
+        final statCount = statsState['count'] as int;
+        expect(statCount, greaterThan(0));
+        expect(statsState['min'] as num, lessThanOrEqualTo(statsState['max'] as num));
+        expect(statsState['mean'] as num, isNotNull);
+        expect(statsState['std_dev'] as num, greaterThanOrEqualTo(0));
+        final histogram = (statsState['histogram'] as List).cast<int>();
+        expect(histogram.length, 5);
+        expect(histogram.reduce((a, b) => a + b), statCount);
+
+        // 空区域：查询已执行（ok=true），只是没有点 —— 不是工具故障。
+        final emptyStats = await call({
+          'jsonrpc': '2.0',
+          'id': 15,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'measure.region_stats',
+            'params': {
+              'min_x': 1.0e9,
+              'max_x': 1.0e9 + 10,
+              'min_y': 1.0e9,
+              'max_y': 1.0e9 + 10,
+            },
+          },
+        });
+        expect(emptyStats['result']['ok'], isTrue, reason: '$emptyStats');
+        expect(emptyStats['result']['state']['count'], 0);
+        expect(emptyStats['result']['warnings'], isNotEmpty);
 
         final cleared = await call({
           'jsonrpc': '2.0',
@@ -434,7 +480,7 @@ void _mcpFacadeE2E() {
         final toolNames = (toolsList['result']['tools'] as List)
             .map((t) => (t as Map)['name'] as String)
             .toList();
-        expect(toolNames.length, 22, reason: 'tools/list 必须与引擎动作集同源');
+        expect(toolNames.length, 23, reason: 'tools/list 必须与引擎动作集同源');
         expect(
           toolNames,
           containsAll([

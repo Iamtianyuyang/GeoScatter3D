@@ -20,6 +20,7 @@ add_library(gs3d_data STATIC
     Gs3dLodReader.cpp
     Gs3dTileFormat.cpp
     Gs3dTileReader.cpp
+    RegionStats.cpp
 )
 
 target_include_directories(gs3d_data PUBLIC

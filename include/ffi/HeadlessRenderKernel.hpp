@@ -278,6 +278,18 @@ public:
         return point_count_;
     }
 
+    /// 当前数据集的源文件路径；未加载时为空。
+    /// 供需要扫描完整源数据（而不是预览缓存）的分析动作使用。
+    [[nodiscard]] const std::filesystem::path& dataset_path() const noexcept {
+        return dataset_path_;
+    }
+
+    /// 已加载（可能有预算截断）的点集只读视图；合成/示例数据集没有源文件，
+    /// 分析动作据此退化为在内存点集上统计。
+    [[nodiscard]] std::span<const data::Gs3dPoint> loaded_points() const noexcept {
+        return dataset_.points();
+    }
+
     /// 活动 GPU 与 Profile 诊断（供 ABI 曝光，不泄露 Vulkan 句柄）。
     struct GpuDiagnostics {
         std::string name;

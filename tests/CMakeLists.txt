@@ -822,3 +822,20 @@ add_test(
     NAME GeoScatter3D.McpFacade
     COMMAND GeoScatter3DMcpFacadeTests
 )
+
+# 区域统计算法：A 组 C-ABI 与引擎动作 measure.region_stats 共用同一实现，
+# 因此这里守的是「一份语义」而不是某个调用端。
+add_executable(GeoScatter3DRegionStatsTests
+    RegionStatsTests.cpp
+)
+target_include_directories(GeoScatter3DRegionStatsTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+)
+target_link_libraries(GeoScatter3DRegionStatsTests PRIVATE
+    gs3d_data
+    Catch2::Catch2WithMain
+)
+add_test(
+    NAME GeoScatter3D.RegionStats
+    COMMAND GeoScatter3DRegionStatsTests
+)
