@@ -74,3 +74,77 @@
      ```
      确保能够完整编译 C++ FFI 库、部署资源并成功构建 Windows Release Runner。
 
+---
+
+# 三、新增/修改控制面动作的唯一正确做法
+
+控制面动作（相机、数据集、渲染参数、观测…）的语义只存在于 C++ 注册表
+`gs3d::command::ActionRegistry`。传输层（FFI / 127.0.0.1 TCP JSON-RPC /
+MCP `tools/gs3d_mcp` / CLI）都只是转发者，**不含任何动作名、参数映射或
+默认值**。因此：
+
+**要加一个动作，只改一个文件：`src/ffi/EngineActions.cpp`。**
+
+```cpp
+// 1) 在对应族里注册；schema 就是 MCP tools/list 的 inputSchema
+register_one(actions, make_spec(
+    "render.set_point_size",
+    "设置点大小（像素）",
+    {{"type", "object"},
+     {"properties", {{"size", {{"type", "number"}, {"exclusiveMinimum", 0}}}}},
+     {"required", nlohmann::json::array({"size"})}}
+), [&host](const nlohmann::json& params) {
+    ActionResult result;
+    double size = 1.0;
+    if (!read_number(params, "size", 1.0, size, result)) return result;   // invalid_params
+    if (size <= 0.0) { fail(result, "invalid_params", "size must be positive"); return result; }
+    result = run_on_render_thread(host, [=](HeadlessRenderKernel& k) {
+        k.set_point_size(static_cast<float>(size));
+        return 0;
+    });
+    result.state = {{"point_size", size}};   // 回读提交后的状态
+    return result;
+});
+```
+
+契约（不遵守即视为缺陷）：
+
+1. **`affinity` 一律 `render`**：动作经 `EngineHost::invoke` 投递渲染线程，
+   绝不在网络/UI 线程直接碰 Vulkan 或内核状态。
+2. **参数必须声明 schema 并在 handler 里校验**：非法值返回
+   `code=invalid_params`；**禁止静默夹取**或把越界值改成"最接近的合法值"
+   （`shape: 9` 必须被拒绝，不能悄悄变成 3）。
+3. **变更类动作必须回读提交后的状态**（`result.state`），`ok` 由状态不变量
+   决定，而不是"没抛异常"。`rc<0` 用 `run_on_render_thread` 统一映射为
+   `rejected` / `internal`。
+4. **只读观测动作**（如 `diagnostics.get`）也要走 `host.invoke`，保证读到的是
+   渲染线程上的一致快照。
+5. **视觉证据**走 `evidence`（如 `frame.capture_png` 的 base64 PNG），不要
+   用 OS 截屏（违反 R5）。
+
+禁止事项（这些都会引入第二份真相）：
+
+- 禁止在 Dart `executeAction` 里新增 `switch`/`case` 分支或参数映射；
+- 禁止在 `gs3d_mcp`（`include/mcp/McpFacade.hpp`）里维护动作白名单或改名；
+- 禁止为某个传输单独实现参数默认值、夹取规则或错误码翻译表；
+- 禁止把未注册的动作"兜底成成功"；未知动作必须是
+  `ok=false, code=unknown_action`。
+
+新增动作后的验证（缺一不可）：
+
+```powershell
+# 1) 重新编译并「重新部署」DLL（E2E 加载的是已部署副本，见 §二.2 的坑）
+cmake --build tmp/build-win --config Release --target gs3d_ffi
+cp tmp/build-win/src/ffi/Release/gs3d_ffi.dll ui_flutter/build/windows/x64/runner/Release/
+
+# 2) 纯逻辑/传输层单测
+ctest --test-dir tmp/build-win -C Release --output-on-failure
+
+# 3) 真机 E2E：engine_test.dart 里有完整的动作集断言（16 项）
+cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test
+```
+
+`ui_flutter/test/engine_test.dart` 的 `control plane exposes actions over
+127.0.0.1 TCP` 会断言**完整动作集**——新增动作时必须同步更新该断言，
+否则测试会红。这是有意设计：动作表一旦悄悄缩水（例如某个 `register_*`
+提前 `return false`），必须有测试报警。
