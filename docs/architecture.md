@@ -316,4 +316,7 @@ include/ & src/
    依赖当前隐含的初始化顺序。
 5. **单进程纹理呈现优化**：当前 RGBA 回读已可用；后续可评估
    `TextureRegistry`/零拷贝纹理，降低大分辨率拷贝成本（见
-   [ffi-single-process.md](compose/spec/ffi-single-process.md) S3）。
+   [ffi-single-process.md](compose/spec/ffi-single-process.md) S3)。
+6. **目标架构与 MCP 接入**：单一 `ActionRegistry` 语义层 + FFI/TCP/MCP/CLI
+   四条传输的分片计划与验收见
+   [architecture-target.md](architecture-target.md)。

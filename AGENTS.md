@@ -15,9 +15,10 @@
 - 禁止在 Flutter `build()` 方法内执行同步文件读写、密集数学计算或未经防抖的高频 FFI 调用。
 
 ## R2 架构解耦与图形句柄零穿透
-- Flutter 前端与 C++ 后端之间必须通过严格的纯 C-ABI 接口（`geoscatter3d_ffi.h` / `geoscatter3d_bindings.dart`）交互；
+- Flutter 前端与 C++ 后端之间必须通过严格的纯 C-ABI 接口（`geoscatter3d_ffi.h` / `ui_flutter/lib/src/ffi/gs3d_bindings.dart`）交互；
 - **图形句柄严禁穿透**：UI 层绝不允许直接引入 Vulkan 驱动 API 或持有底层 GPU 句柄，纹理与视口通过不透明句柄或离屏缓冲区回读；
-- 控制面动作统一收敛于 `executeAction`（45 项原子 UI 动作引擎），对外支持标准 JSON-RPC 2.0 协议调用。
+- 呈现层只依赖 `ui_flutter/lib/src/presentation/viewport_controller.dart` 抽象接口，`widgets/` 与 `layouts/` 严禁 import `ffi/` 或 `dart:ffi`（由 `check_engineering_guardrails.py` 强制）；
+- 控制面动作统一收敛于 `executeAction`（当前仅实现 `camera.input` / `camera.reset` 两项，其余动作必须显式抛 `UnsupportedError`），对外支持标准 JSON-RPC 2.0 协议调用；目标形态见 [docs/architecture-target.md](docs/architecture-target.md)。
 
 ## R3 单一渲染核心（gs3d_engine）
 - **核心且唯一**原生渲染路径为单进程 `gs3d_engine_*`；**禁止**纯 Dart 软件点云预览，也**禁止** spawn 双进程 Viewer；
@@ -27,7 +28,7 @@
 ## R4 临时产物隔离与测试自清理
 - 严禁向项目根目录、`ui_flutter/` 源码目录散落导出文件或测试中间件；
 - 所有点云导出测试与运行时临时文件必须统一收敛在 `tmp/` 目录下；
-- 单元测试（如 `overlays_test.dart`）必须在 `setUp` / `tearDown` 生命周期内主动清理测试临时文件，保持 Git 工作树绝对干净（`working tree clean`）。
+- 单元测试（如 `geoscatter3d_service_test.dart`）必须在 `setUp` / `tearDown` 生命周期内主动清理测试临时文件，保持 Git 工作树绝对干净（`working tree clean`）。
 
 ## R5 自动化运行与善后纪律
 - 自动化或脚本启动原生程序时必须遵循无头或后台静默参数；
@@ -49,8 +50,8 @@
      cd ui_flutter
      flutter test
      ```
-    必须全部通过（当前基准：82 通过 / 3 跳过；`GS3D_ENGINE_E2E=1` 时
-    84 通过 / 1 跳过），且测试后 `git status` 必须保持 Clean；
+    必须全部通过（当前基准：40 通过 / 3 跳过；`GS3D_ENGINE_E2E=1` 时
+    43 通过 / 0 跳过，实测 2026-10-25），且测试后 `git status` 必须保持 Clean；
    - **C++ 依赖与架构护栏检查**：
      ```powershell
      python scripts/check_include_deps.py
