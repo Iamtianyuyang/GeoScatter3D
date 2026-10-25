@@ -60,7 +60,14 @@ public:
    网络与解析线程只做 framing/校验/超时。
 3. `params_schema` 是 MCP `tools/list`、Dart 动作面、CLI `--help`、控制面
    `actions.describe` 的**同一个**来源。
-4. 现有 `include/app/UiActions.hpp` 的字段旗标不删：它是 UI 帧内批处理结构，
+4. 现有动作清单见 `src/ffi/EngineActions.cpp`：camera.input / camera.reset /
+   camera.look_at / dataset.load / dataset.load_sample / dataset.load_synthetic /
+   dataset.unload / render.set_point_size / render.set_colormap_index /
+   render.set_point_shape / render.set_value_clip / render.set_view_scale /
+   render.set_background / viewport.resize / diagnostics.get / frame.capture_png。
+   每个动作都回读提交后的状态，`ok` 由状态不变量决定；参数非法返回
+   `invalid_params` 而不是静默夹取。
+5. 现有 `include/app/UiActions.hpp` 的字段旗标不删：它是 UI 帧内批处理结构，
    由 `main` 亲和的动作负责把命令折叠成 `UiActions`。`AppState` 同理保持只读投影。
 
 ## 3. 传输矩阵
@@ -122,6 +129,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 待做 |
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
 | S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
+| S3c | 动作表扩容到 16 项（camera/dataset/render/viewport/diagnostics/frame） | E2E 断言完整动作集 + 变更后回读 | 本次完成 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 未排期 |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、

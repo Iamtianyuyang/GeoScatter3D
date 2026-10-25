@@ -1,0 +1,794 @@
+#include "EngineActions.hpp"
+
+#include "control/Base64.hpp"
+#include "ffi/HeadlessRenderKernel.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace gs3d::ffi {
+
+namespace {
+
+using command::ActionResult;
+using command::ActionSpec;
+using command::ThreadAffinity;
+
+/// 参数读取失败：写进 result 的 code/error，调用方直接返回。
+bool fail(ActionResult& result, std::string code, std::string message) {
+    result.ok = false;
+    result.code = std::move(code);
+    result.error = std::move(message);
+    return false;
+}
+
+/// 取有限浮点；缺省 default_value，类型/取值非法时写错误。
+bool read_number(
+    const nlohmann::json& params,
+    const char* key,
+    double default_value,
+    double& out,
+    ActionResult& result
+) {
+    if (!params.is_object() || !params.contains(key)) {
+        out = default_value;
+        return true;
+    }
+    const auto& value = params[key];
+    if (!value.is_number()) {
+        return fail(
+            result, "invalid_params",
+            std::string(key) + " must be a number"
+        );
+    }
+    const double typed = value.get<double>();
+    if (!std::isfinite(typed)) {
+        return fail(
+            result, "invalid_params", std::string(key) + " must be finite"
+        );
+    }
+    out = typed;
+    return true;
+}
+
+bool read_int(
+    const nlohmann::json& params,
+    const char* key,
+    long long default_value,
+    long long& out,
+    ActionResult& result
+) {
+    if (!params.is_object() || !params.contains(key)) {
+        out = default_value;
+        return true;
+    }
+    const auto& value = params[key];
+    if (!value.is_number_integer()) {
+        return fail(
+            result, "invalid_params", std::string(key) + " must be an integer"
+        );
+    }
+    out = value.get<long long>();
+    return true;
+}
+
+bool read_string(
+    const nlohmann::json& params,
+    const char* key,
+    std::string& out,
+    ActionResult& result,
+    bool required = true
+) {
+    if (!params.is_object() || !params.contains(key)) {
+        if (!required) return true;
+        return fail(
+            result, "invalid_params",
+            std::string("missing required parameter ") + key
+        );
+    }
+    const auto& value = params[key];
+    if (!value.is_string()) {
+        return fail(
+            result, "invalid_params", std::string(key) + " must be a string"
+        );
+    }
+    out = value.get<std::string>();
+    if (out.empty()) {
+        return fail(
+            result, "invalid_params", std::string(key) + " must not be empty"
+        );
+    }
+    return true;
+}
+
+/// 读 [x,y,z] 数组（也接受 {"x":..,"y":..,"z":..}）。
+bool read_vec3(
+    const nlohmann::json& params,
+    const char* key,
+    float (&out)[3],
+    ActionResult& result
+) {
+    if (!params.is_object() || !params.contains(key)) {
+        return fail(
+            result, "invalid_params",
+            std::string("missing required parameter ") + key
+        );
+    }
+    const auto& value = params[key];
+    double components[3] = {0.0, 0.0, 0.0};
+    if (value.is_array()) {
+        if (value.size() != 3) {
+            return fail(
+                result, "invalid_params",
+                std::string(key) + " must have exactly 3 numbers"
+            );
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (!value[i].is_number()) {
+                return fail(
+                    result, "invalid_params",
+                    std::string(key) + " must contain numbers"
+                );
+            }
+            components[i] = value[i].get<double>();
+        }
+    } else if (value.is_object()) {
+        for (std::size_t i = 0; i < 3; ++i) {
+            const char* axis = i == 0 ? "x" : (i == 1 ? "y" : "z");
+            if (!value.contains(axis) || !value[axis].is_number()) {
+                return fail(
+                    result, "invalid_params",
+                    std::string(key) + " object requires numeric x/y/z"
+                );
+            }
+            components[i] = value[axis].get<double>();
+        }
+    } else {
+        return fail(
+            result, "invalid_params",
+            std::string(key) + " must be [x,y,z] or {x,y,z}"
+        );
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (!std::isfinite(components[i])) {
+            return fail(
+                result, "invalid_params", std::string(key) + " must be finite"
+            );
+        }
+        out[i] = static_cast<float>(components[i]);
+    }
+    return true;
+}
+
+nlohmann::json vec3_json(float x, float y, float z) {
+    return nlohmann::json::array({x, y, z});
+}
+
+/// 统一渲染线程投递：rc<0 时用内核错误信息填充 result。
+ActionResult run_on_render_thread(
+    EngineHost& host, const std::function<int(HeadlessRenderKernel&)>& command
+) {
+    ActionResult result;
+    const int rc = host.invoke(command);
+    result.ok = rc == 0;
+    if (!result.ok) {
+        result.code = rc == -2 ? "internal" : "rejected";
+        result.error = rc == -2 ? "engine is not running"
+                                : "render thread rejected the action (code " +
+                                      std::to_string(rc) + ")";
+    }
+    return result;
+}
+
+nlohmann::json camera_state_json(const HeadlessRenderKernel& kernel) {
+    const auto camera = kernel.camera_state();
+    return {
+        {"position",
+         vec3_json(camera.position[0], camera.position[1], camera.position[2])},
+        {"target",
+         vec3_json(camera.target[0], camera.target[1], camera.target[2])},
+        {"azimuth_deg", camera.azimuth_deg},
+        {"elevation_deg", camera.elevation_deg},
+        {"distance", camera.distance},
+        {"fov_y_degrees", camera.fov_y_degrees},
+    };
+}
+
+nlohmann::json render_state_json(const HeadlessRenderKernel& kernel) {
+    const auto render = kernel.render_state();
+    return {
+        {"point_size", render.point_size},
+        {"colormap_index", render.colormap_index},
+        {"point_shape", render.point_shape},
+        {"value_clip_enabled", render.value_clip_enabled != 0},
+        {"value_clip_min", render.value_clip_min},
+        {"value_clip_max", render.value_clip_max},
+    };
+}
+
+nlohmann::json viewport_state_json(const HeadlessRenderKernel& kernel) {
+    const auto viewport = kernel.viewport_state();
+    return {
+        {"width", viewport.width},
+        {"height", viewport.height},
+        {"frame_ready", viewport.frame_ready},
+        {"fps", viewport.fps},
+    };
+}
+
+bool register_one(
+    command::ActionRegistry& actions, ActionSpec spec, command::ActionHandler handler
+) {
+    spec.affinity = ThreadAffinity::render;
+    return actions.register_action(std::move(spec), std::move(handler));
+}
+
+ActionSpec make_spec(
+    std::string name, std::string summary, nlohmann::json params_schema
+) {
+    ActionSpec spec;
+    spec.name = std::move(name);
+    spec.summary = std::move(summary);
+    spec.params_schema = std::move(params_schema);
+    spec.result_schema = nlohmann::json{{"type", "object"}};
+    return spec;
+}
+
+/// 相机族：input / reset / look_at。
+bool register_camera_actions(
+    command::ActionRegistry& actions, EngineHost& host) {
+    if (!register_one(
+            actions,
+            make_spec(
+                "camera.input", "增量相机输入：旋转/平移/滚轮（rotate 与 pan 互斥）",
+                {
+                    {"type", "object"},
+                    {"properties",
+                     {{"rotDx", {{"type", "number"}}},
+                      {"rotDy", {{"type", "number"}}},
+                      {"panDx", {{"type", "number"}}},
+                      {"panDy", {{"type", "number"}}},
+                      {"scrollY", {{"type", "number"}}}}},
+                    {"additionalProperties", false},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                double rot_dx = 0, rot_dy = 0, pan_dx = 0, pan_dy = 0;
+                double scroll_y = 0;
+                if (!read_number(params, "rotDx", 0, rot_dx, result) ||
+                    !read_number(params, "rotDy", 0, rot_dy, result) ||
+                    !read_number(params, "panDx", 0, pan_dx, result) ||
+                    !read_number(params, "panDy", 0, pan_dy, result) ||
+                    !read_number(params, "scrollY", 0, scroll_y, result)) {
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [=](HeadlessRenderKernel& k) {
+                        return k.camera_input(
+                            static_cast<float>(rot_dx),
+                            static_cast<float>(rot_dy),
+                            static_cast<float>(pan_dx),
+                            static_cast<float>(pan_dy),
+                            static_cast<float>(scroll_y)
+                        );
+                    }
+                );
+                result.state = {{"applied", result.ok}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "camera.reset", "把相机复位到当前数据集包围盒",
+                {{"type", "object"}, {"properties", nlohmann::json::object()}}
+            ),
+            [&host](const nlohmann::json&) {
+                ActionResult result = run_on_render_thread(
+                    host, [](HeadlessRenderKernel& k) {
+                        k.reset_camera_to_bounds();
+                        return 0;
+                    }
+                );
+                result.state = {{"applied", result.ok}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    return register_one(
+        actions,
+        make_spec(
+            "camera.look_at", "把相机放到指定位置看向目标点",
+            {
+                {"type", "object"},
+                {"properties",
+                 {{"position", {{"type", "array"}, {"items", {{"type", "number"}}},
+                                {"minItems", 3}, {"maxItems", 3}}},
+                  {"target", {{"type", "array"}, {"items", {{"type", "number"}}},
+                              {"minItems", 3}, {"maxItems", 3}}},
+                  {"up", {{"type", "array"}, {"items", {{"type", "number"}}},
+                          {"minItems", 3}, {"maxItems", 3}}}}},
+                {"required", nlohmann::json::array({"position", "target"})},
+            }
+        ),
+        [&host](const nlohmann::json& params) {
+            ActionResult result;
+            float position[3] = {0, 0, 0};
+            float target[3] = {0, 0, 0};
+            float up[3] = {0, 1, 0};
+            if (!read_vec3(params, "position", position, result) ||
+                !read_vec3(params, "target", target, result)) {
+                return result;
+            }
+            if (params.contains("up") && !read_vec3(params, "up", up, result)) {
+                return result;
+            }
+            result = run_on_render_thread(
+                host, [=](HeadlessRenderKernel& k) {
+                    k.set_camera_look_at(
+                        position[0], position[1], position[2],
+                        target[0], target[1], target[2],
+                        up[0], up[1], up[2]
+                    );
+                    return 0;
+                }
+            );
+            result.state = {{"applied", result.ok}};
+            return result;
+        }
+    );
+}
+
+/// 数据集族：load / load_sample / load_synthetic / unload。
+bool register_dataset_actions(
+    command::ActionRegistry& actions, EngineHost& host) {
+    if (!register_one(
+            actions,
+            make_spec(
+                "dataset.load", "加载 .gs3d(.bundle) 数据集文件",
+                {
+                    {"type", "object"},
+                    {"properties", {{"path", {{"type", "string"}}}}},
+                    {"required", nlohmann::json::array({"path"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                std::string path;
+                if (!read_string(params, "path", path, result)) return result;
+                result = run_on_render_thread(
+                    host, [&path](HeadlessRenderKernel& k) {
+                        return k.load_dataset(path);
+                    }
+                );
+                result.state = {{"applied", result.ok}, {"path", path}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "dataset.load_sample", "加载内置示例数据集",
+                {{"type", "object"}, {"properties", nlohmann::json::object()}}
+            ),
+            [&host](const nlohmann::json&) {
+                ActionResult result = run_on_render_thread(
+                    host,
+                    [](HeadlessRenderKernel& k) { return k.load_sample(); }
+                );
+                result.state = {{"applied", result.ok}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "dataset.load_synthetic", "生成合成地形（基准/压力测试）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"point_count", {{"type", "integer"},
+                                                     {"minimum", 1}}}}},
+                    {"required", nlohmann::json::array({"point_count"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long point_count = 0;
+                if (!read_int(params, "point_count", 0, point_count, result)) {
+                    return result;
+                }
+                if (point_count <= 0) {
+                    fail(result, "invalid_params", "point_count must be positive");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [point_count](HeadlessRenderKernel& k) {
+                        return k.load_synthetic(
+                            static_cast<std::uint64_t>(point_count)
+                        );
+                    }
+                );
+                result.state = {{"applied", result.ok},
+                                {"point_count", point_count}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    return register_one(
+        actions,
+        make_spec(
+            "dataset.unload", "卸载当前数据集（保留引擎）",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}}
+        ),
+        [&host](const nlohmann::json&) {
+            ActionResult result = run_on_render_thread(
+                host, [](HeadlessRenderKernel& k) {
+                    k.unload_dataset();
+                    return 0;
+                }
+            );
+            result.state = {{"applied", result.ok}};
+            return result;
+        }
+    );
+}
+
+/// 渲染参数族。每个动作都回读提交后的 render_state，便于 agent 做前后对比。
+bool register_render_actions(
+    command::ActionRegistry& actions, EngineHost& host) {
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_point_size", "设置点大小（像素）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"size", {{"type", "number"},
+                                              {"exclusiveMinimum", 0}}}}},
+                    {"required", nlohmann::json::array({"size"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                double size = 1.0;
+                if (!read_number(params, "size", 1.0, size, result)) {
+                    return result;
+                }
+                if (size <= 0.0) {
+                    fail(result, "invalid_params", "size must be positive");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [size](HeadlessRenderKernel& k) {
+                        k.set_point_size(static_cast<float>(size));
+                        return 0;
+                    }
+                );
+                result.state = {{"point_size", size}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_colormap_index", "切换色表（索引由数据层定义）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"index", {{"type", "integer"},
+                                               {"minimum", 0}}}}},
+                    {"required", nlohmann::json::array({"index"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long index = 0;
+                if (!read_int(params, "index", 0, index, result)) return result;
+                if (index < 0) {
+                    fail(result, "invalid_params", "index must be >= 0");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [index](HeadlessRenderKernel& k) {
+                        k.set_colormap_index(static_cast<int>(index));
+                        return 0;
+                    }
+                );
+                result.state = {{"colormap_index", index}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_point_shape", "设置点形状（0-3）",
+                {
+                    {"type", "object"},
+                    {"properties", {{"shape", {{"type", "integer"},
+                                               {"minimum", 0}, {"maximum", 3}}}}},
+                    {"required", nlohmann::json::array({"shape"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long shape = 0;
+                if (!read_int(params, "shape", 0, shape, result)) return result;
+                if (shape < 0 || shape > 3) {
+                    fail(result, "invalid_params", "shape must be 0..3");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [shape](HeadlessRenderKernel& k) {
+                        k.set_point_shape(static_cast<int>(shape));
+                        return 0;
+                    }
+                );
+                result.state = {{"point_shape", shape}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_value_clip", "设置数值裁切区间",
+                {
+                    {"type", "object"},
+                    {"properties",
+                     {{"enabled", {{"type", "boolean"}}},
+                      {"min", {{"type", "number"}}},
+                      {"max", {{"type", "number"}}}}},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                bool enabled = params.is_object() && params.value(
+                    "enabled", false);
+                double min_v = 0.0;
+                double max_v = 1.0;
+                if (!read_number(params, "min", 0.0, min_v, result) ||
+                    !read_number(params, "max", 1.0, max_v, result)) {
+                    return result;
+                }
+                if (min_v > max_v) {
+                    fail(result, "invalid_params", "min must be <= max");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [=](HeadlessRenderKernel& k) {
+                        k.set_value_clip(
+                            enabled,
+                            static_cast<float>(min_v),
+                            static_cast<float>(max_v)
+                        );
+                        return 0;
+                    }
+                );
+                result.state = {{"value_clip_enabled", enabled},
+                                {"value_clip_min", min_v},
+                                {"value_clip_max", max_v}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "render.set_view_scale", "设置渲染像素/逻辑像素汇率",
+                {
+                    {"type", "object"},
+                    {"properties", {{"scale", {{"type", "number"},
+                                               {"exclusiveMinimum", 0}}}}},
+                    {"required", nlohmann::json::array({"scale"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                double scale = 1.0;
+                if (!read_number(params, "scale", 1.0, scale, result)) {
+                    return result;
+                }
+                if (scale <= 0.0) {
+                    fail(result, "invalid_params", "scale must be positive");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [scale](HeadlessRenderKernel& k) {
+                        return k.set_view_scale(static_cast<float>(scale));
+                    }
+                );
+                result.state = {{"view_scale", scale}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    return register_one(
+        actions,
+        make_spec(
+            "render.set_background", "设置背景色（RGBA，0..1）",
+            {
+                {"type", "object"},
+                {"properties",
+                 {{"r", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
+                  {"g", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
+                  {"b", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
+                  {"a", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}}}},
+                {"required", nlohmann::json::array({"r", "g", "b"})},
+            }
+        ),
+        [&host](const nlohmann::json& params) {
+            ActionResult result;
+            double r = 0, g = 0, b = 0, a = 1;
+            if (!read_number(params, "r", 0, r, result) ||
+                !read_number(params, "g", 0, g, result) ||
+                !read_number(params, "b", 0, b, result) ||
+                !read_number(params, "a", 1.0, a, result)) {
+                return result;
+            }
+            result = run_on_render_thread(
+                host, [=](HeadlessRenderKernel& k) {
+                    k.set_background(
+                        static_cast<float>(r),
+                        static_cast<float>(g),
+                        static_cast<float>(b),
+                        static_cast<float>(a)
+                    );
+                    return 0;
+                }
+            );
+            result.state = {{"background", nlohmann::json::array({r, g, b, a})}};
+            return result;
+        }
+    );
+}
+
+/// 视口 / 诊断 / 证据。
+bool register_viewport_actions(
+    command::ActionRegistry& actions, EngineHost& host) {
+    if (!register_one(
+            actions,
+            make_spec(
+                "viewport.resize", "调整视口像素尺寸",
+                {
+                    {"type", "object"},
+                    {"properties",
+                     {{"width", {{"type", "integer"}, {"minimum", 1}}},
+                      {"height", {{"type", "integer"}, {"minimum", 1}}}}},
+                    {"required", nlohmann::json::array({"width", "height"})},
+                }
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long width = 0;
+                long long height = 0;
+                if (!read_int(params, "width", 0, width, result) ||
+                    !read_int(params, "height", 0, height, result)) {
+                    return result;
+                }
+                if (width <= 0 || height <= 0) {
+                    fail(result, "invalid_params", "width/height must be positive");
+                    return result;
+                }
+                result = run_on_render_thread(
+                    host, [=](HeadlessRenderKernel& k) {
+                        return k.resize(
+                            static_cast<std::uint32_t>(width),
+                            static_cast<std::uint32_t>(height)
+                        );
+                    }
+                );
+                result.state = {{"width", width}, {"height", height}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    if (!register_one(
+            actions,
+            make_spec(
+                "diagnostics.get", "读取相机/渲染/视口/LOD 状态（只读）",
+                {{"type", "object"}, {"properties", nlohmann::json::object()}}
+            ),
+            [&host](const nlohmann::json&) {
+                ActionResult result;
+                nlohmann::json state = nlohmann::json::object();
+                const int rc = host.invoke([&state](HeadlessRenderKernel& k) {
+                    state["camera"] = camera_state_json(k);
+                    state["render"] = render_state_json(k);
+                    state["viewport"] = viewport_state_json(k);
+                    state["has_dataset"] = k.has_dataset();
+                    const auto lod = k.lod_state();
+                    state["lod"] = {{"level_index", lod.level_index},
+                                    {"level_count", lod.level_count},
+                                    {"source_points", lod.source_points},
+                                    {"drawn_points", lod.drawn_points},
+                                    {"budget", lod.budget}};
+                    return 0;
+                });
+                result.ok = rc == 0;
+                if (!result.ok) {
+                    fail(result, "internal", "engine is not running");
+                    return result;
+                }
+                result.state = std::move(state);
+                return result;
+            }
+        )) {
+        return false;
+    }
+
+    return register_one(
+        actions,
+        make_spec(
+            "frame.capture_png", "把最近一帧编码成 PNG（base64，供视觉证据）",
+            {{"type", "object"}, {"properties", nlohmann::json::object()}}
+        ),
+        [&host](const nlohmann::json&) {
+            ActionResult result;
+            std::vector<std::uint8_t> png(8u * 1024u * 1024u);
+            std::uint32_t length = 0;
+            const int rc = host.invoke([&png, &length](HeadlessRenderKernel& k) {
+                return k.encode_last_frame_png(
+                    png.data(),
+                    static_cast<std::uint32_t>(png.size()),
+                    &length
+                );
+            });
+            result.ok = rc == 0 && length > 0;
+            if (!result.ok) {
+                fail(
+                    result, "rejected",
+                    rc == 0 ? "no frame available yet" :
+                              "PNG encoding failed (code " + std::to_string(rc) +
+                                  ")"
+                );
+                return result;
+            }
+            png.resize(length);
+            result.evidence = {{"format", "png"},
+                               {"byte_length", length},
+                               {"base64", control::base64_encode(png)}};
+            result.state = {{"captured", true}};
+            return result;
+        }
+    );
+}
+
+} // namespace
+
+bool register_engine_actions(
+    command::ActionRegistry& actions, EngineHost& host) {
+    return register_camera_actions(actions, host) &&
+        register_dataset_actions(actions, host) &&
+        register_render_actions(actions, host) &&
+        register_viewport_actions(actions, host);
+}
+
+} // namespace gs3d::ffi

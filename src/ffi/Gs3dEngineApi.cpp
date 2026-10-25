@@ -1,5 +1,6 @@
 #include "ffi/geoscatter3d_ffi.h"
 
+#include "EngineActions.hpp"
 #include "command/ActionRegistry.hpp"
 #include "control/ComponentRegistry.hpp"
 #include "control/ControlPlane.hpp"
@@ -88,123 +89,6 @@ struct gs3d_engine {
 };
 
 namespace {
-
-/// 从 params 里取有限浮点；缺省 0，非数值或非有限值 → 记录错误并返回 false。
-bool read_finite_param(
-    const nlohmann::json& params,
-    const char* key,
-    float& out,
-    std::string& error
-) {
-    if (!params.is_object() || !params.contains(key)) {
-        out = 0.0f;
-        return true;
-    }
-    const auto& value = params[key];
-    if (!value.is_number()) {
-        error = std::string("camera.input: ") + key + " must be a number";
-        return false;
-    }
-    const double typed = value.get<double>();
-    if (!std::isfinite(typed)) {
-        error = std::string("camera.input: ") + key + " must be finite";
-        return false;
-    }
-    out = static_cast<float>(typed);
-    return true;
-}
-
-/// 注册相机动作。失败返回 false（名字冲突/空句柄），由调用方报错。
-bool register_camera_actions(gs3d_engine& engine) {
-    using gs3d::command::ActionResult;
-    using gs3d::command::ActionSpec;
-    using gs3d::command::ThreadAffinity;
-
-    ActionSpec input_spec;
-    input_spec.name = "camera.input";
-    input_spec.summary = "增量相机输入：旋转/平移/滚轮（rotate 与 pan 互斥）";
-    input_spec.affinity = ThreadAffinity::render;
-    input_spec.params_schema = nlohmann::json{
-        {"type", "object"},
-        {"properties",
-         {
-             {"rotDx", {{"type", "number"}}},
-             {"rotDy", {{"type", "number"}}},
-             {"panDx", {{"type", "number"}}},
-             {"panDy", {{"type", "number"}}},
-             {"scrollY", {{"type", "number"}}},
-         }},
-        {"additionalProperties", false},
-    };
-    input_spec.result_schema = nlohmann::json{
-        {"type", "object"},
-        {"properties", {{"applied", {{"type", "boolean"}}}}},
-    };
-    if (!engine.actions.register_action(
-            std::move(input_spec),
-            [&engine](const nlohmann::json& params) {
-                ActionResult result;
-                float rot_dx = 0.0f, rot_dy = 0.0f, pan_dx = 0.0f, pan_dy = 0.0f;
-                float scroll_y = 0.0f;
-                result.code = "invalid_params";
-                if (!read_finite_param(params, "rotDx", rot_dx, result.error) ||
-                    !read_finite_param(params, "rotDy", rot_dy, result.error) ||
-                    !read_finite_param(params, "panDx", pan_dx, result.error) ||
-                    !read_finite_param(params, "panDy", pan_dy, result.error) ||
-                    !read_finite_param(params, "scrollY", scroll_y, result.error)) {
-                    return result;
-                }
-                result.code.clear();
-                const int rc = engine.host.invoke(
-                    [=](gs3d::ffi::HeadlessRenderKernel& k) {
-                        return k.camera_input(
-                            rot_dx, rot_dy, pan_dx, pan_dy, scroll_y
-                        );
-                    }
-                );
-                result.ok = rc == 0;
-                if (!result.ok) {
-                    result.error = "camera.input rejected (code " +
-                                   std::to_string(rc) + ")";
-                }
-                result.state = {{"applied", result.ok}};
-                return result;
-            }
-        )) {
-        return false;
-    }
-
-    ActionSpec reset_spec;
-    reset_spec.name = "camera.reset";
-    reset_spec.summary = "把相机复位到当前数据集包围盒";
-    reset_spec.affinity = ThreadAffinity::render;
-    reset_spec.params_schema = nlohmann::json{
-        {"type", "object"}, {"properties", nlohmann::json::object()},
-    };
-    reset_spec.result_schema = nlohmann::json{
-        {"type", "object"},
-        {"properties", {{"applied", {{"type", "boolean"}}}}},
-    };
-    return engine.actions.register_action(
-        std::move(reset_spec),
-        [&engine](const nlohmann::json&) {
-            ActionResult result;
-            const int rc = engine.host.invoke(
-                [](gs3d::ffi::HeadlessRenderKernel& k) {
-                    k.reset_camera_to_bounds();
-                    return 0;
-                }
-            );
-            result.ok = rc == 0;
-            if (!result.ok) {
-                result.error = "camera.reset rejected (code " +
-                               std::to_string(rc) + ")";
-            }
-            result.state = {{"applied", result.ok}};
-            return result;
-        }
-    );
-}
 
 std::int64_t current_pid() {
 #ifdef _WIN32
@@ -358,7 +242,9 @@ gs3d_engine* gs3d_engine_create(const gs3d_engine_config* cfg) {
             g_engine_global_error = engine->host.last_error();
             return nullptr;
         }
-        if (!register_camera_actions(*engine)) {
+        if (!gs3d::ffi::register_engine_actions(
+                engine->actions, engine->host
+            )) {
             g_engine_global_error = "failed to register engine actions";
             return nullptr;
         }

@@ -18,7 +18,7 @@
 - Flutter 前端与 C++ 后端之间必须通过严格的纯 C-ABI 接口（`geoscatter3d_ffi.h` / `ui_flutter/lib/src/ffi/gs3d_bindings.dart`）交互；
 - **图形句柄严禁穿透**：UI 层绝不允许直接引入 Vulkan 驱动 API 或持有底层 GPU 句柄，纹理与视口通过不透明句柄或离屏缓冲区回读；
 - 呈现层只依赖 `ui_flutter/lib/src/presentation/viewport_controller.dart` 抽象接口，`widgets/` 与 `layouts/` 严禁 import `ffi/` 或 `dart:ffi`（由 `check_engineering_guardrails.py` 强制）；
-- 控制面动作统一收敛于 `executeAction`（当前仅实现 `camera.input` / `camera.reset` 两项，其余动作必须显式抛 `UnsupportedError`），对外支持标准 JSON-RPC 2.0 协议调用；目标形态见 [docs/architecture-target.md](docs/architecture-target.md)。
+- 控制面动作统一收敛于 C++ `gs3d::command::ActionRegistry`（`src/ffi/EngineActions.cpp` 注册，当前 16 项：camera.* / dataset.* / render.* / viewport.* / diagnostics.get / frame.capture_png）；Dart 侧 `executeAction` 只是转发者，未注册动作按 `code=unknown_action` 显式拒绝。对外经 127.0.0.1 TCP JSON-RPC 与 MCP（`tools/gs3d_mcp`）暴露，语义只有一份，见 [docs/architecture-target.md](docs/architecture-target.md)。
 
 ## R3 单一渲染核心（gs3d_engine）
 - **核心且唯一**原生渲染路径为单进程 `gs3d_engine_*`；**禁止**纯 Dart 软件点云预览，也**禁止** spawn 双进程 Viewer；

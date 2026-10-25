@@ -168,7 +168,26 @@ void _controlPlaneE2E() {
         final names = actions
             .map((a) => (a as Map)['name'] as String)
             .toSet();
-        expect(names, containsAll(['camera.input', 'camera.reset']));
+        // 动作集是「引擎真实能力」的清单：这里断言完整集合，防止某个
+        // 注册函数悄悄掉链子（例如提前 return 少注册一族动作）。
+        expect(names, {
+          'camera.input',
+          'camera.reset',
+          'camera.look_at',
+          'dataset.load',
+          'dataset.load_sample',
+          'dataset.load_synthetic',
+          'dataset.unload',
+          'render.set_point_size',
+          'render.set_colormap_index',
+          'render.set_point_shape',
+          'render.set_value_clip',
+          'render.set_view_scale',
+          'render.set_background',
+          'viewport.resize',
+          'diagnostics.get',
+          'frame.capture_png',
+        });
 
         final described = await call({
           'jsonrpc': '2.0',
@@ -198,6 +217,50 @@ void _controlPlaneE2E() {
         });
         expect(unknown['result']['ok'], isFalse);
         expect(unknown['result']['code'], 'unknown_action');
+
+        // 只读状态回读：agent 判断「改完之后到底变成什么」的依据。
+        final diagnostics = await call({
+          'jsonrpc': '2.0',
+          'id': 5,
+          'method': 'actions.invoke',
+          'params': {'action': 'diagnostics.get'},
+        });
+        final diagState = diagnostics['result']['state'] as Map;
+        expect(diagState['has_dataset'], isTrue);
+        expect(diagState['render']['point_size'], isA<num>());
+        expect(diagState['camera']['position'], isA<List>());
+
+        // 真实变更 + 回读：ok 必须来自状态不变量，而不是「没抛异常」。
+        final sized = await call({
+          'jsonrpc': '2.0',
+          'id': 6,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'render.set_point_size',
+            'params': {'size': 3.5},
+          },
+        });
+        expect(sized['result']['ok'], isTrue, reason: '$sized');
+        final afterSize = await call({
+          'jsonrpc': '2.0',
+          'id': 7,
+          'method': 'actions.invoke',
+          'params': {'action': 'diagnostics.get'},
+        });
+        expect(afterSize['result']['state']['render']['point_size'], 3.5);
+
+        // 非法参数由注册表拒绝并给出 invalid_params（不是静默夹取）。
+        final bad = await call({
+          'jsonrpc': '2.0',
+          'id': 8,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'render.set_point_shape',
+            'params': {'shape': 9},
+          },
+        });
+        expect(bad['result']['ok'], isFalse);
+        expect(bad['result']['code'], 'invalid_params');
 
         engine.controlStop();
         expect(engine.controlEndpoint()['enabled'], isFalse);
@@ -274,7 +337,16 @@ void _mcpFacadeE2E() {
         final toolNames = (toolsList['result']['tools'] as List)
             .map((t) => (t as Map)['name'] as String)
             .toList();
-        expect(toolNames, containsAll(['camera.input', 'camera.reset']));
+        expect(toolNames.length, 16, reason: 'tools/list 必须与引擎动作集同源');
+        expect(
+          toolNames,
+          containsAll([
+            'camera.input',
+            'camera.reset',
+            'diagnostics.get',
+            'frame.capture_png',
+          ]),
+        );
         final schema = (toolsList['result']['tools'] as List)
             .cast<Map<String, dynamic>>()
             .firstWhere((t) => t['name'] == 'camera.input')['inputSchema']

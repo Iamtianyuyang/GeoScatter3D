@@ -34,6 +34,7 @@ target_link_libraries(gs3d_engine_core PUBLIC
 set(GS3D_FFI_SOURCES
     geoscatter3d_ffi.cpp
     Gs3dEngineApi.cpp
+    EngineActions.cpp
 )
 
 if(ANDROID)
