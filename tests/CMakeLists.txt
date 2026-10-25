@@ -503,6 +503,23 @@ add_test(
     COMMAND GeoScatter3DJsonRpcTests
 )
 
+# 单一语义命令层：动作注册表是 FFI/TCP/MCP/CLI 共用的唯一实现。
+add_executable(GeoScatter3DActionRegistryTests
+    ActionRegistryTests.cpp
+)
+target_include_directories(GeoScatter3DActionRegistryTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/include
+    ${NLOHMANN_JSON_INCLUDE_DIR}
+)
+target_link_libraries(GeoScatter3DActionRegistryTests PRIVATE
+    gs3d_command
+    Catch2::Catch2WithMain
+)
+add_test(
+    NAME GeoScatter3D.ActionRegistry
+    COMMAND GeoScatter3DActionRegistryTests
+)
+
 add_executable(GeoScatter3DControlPlaneTests
     ControlPlaneTests.cpp
 )

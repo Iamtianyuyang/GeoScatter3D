@@ -1,0 +1,99 @@
+#pragma once
+
+/*
+ * 语义命令层：动作注册表。
+ *
+ * 设计目标（见 docs/architecture-target.md §2）：动作的名称、参数 schema、
+ * 执行线程亲和、成功判据与回读字段，只在这里定义一次；FFI、TCP JSON-RPC、
+ * MCP、CLI 都只是把同一个请求送到 ActionRegistry::invoke()。传输层不得
+ * 复制语义，也不得维护第二份动作表。
+ *
+ * 约定：
+ * - invoke() 是唯一变更入口；任何绕过它的写路径都是缺陷。
+ * - ok=true 必须由该动作声明的不变量决定，而不是「没抛异常」。
+ * - 未注册的动作返回 ok=false + 明确错误，绝不静默成功。
+ */
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace gs3d::command {
+
+/// 动作必须在哪条线程上执行。main/render 亲和的命令由调用方投递到对应
+/// 线程队列（例如 EngineHost::invoke），解析与网络线程只做 framing。
+enum class ThreadAffinity {
+    main,
+    render,
+    any,
+};
+
+[[nodiscard]] std::string_view to_string(ThreadAffinity affinity) noexcept;
+
+struct ActionSpec {
+    /// 全局唯一动作名，形如 "camera.input"。
+    std::string name;
+    /// 一行说明（MCP tools/list 与 actions.list 共用）。
+    std::string summary;
+    /// 参数 JSON Schema（MCP inputSchema 直接复用）。
+    nlohmann::json params_schema = nlohmann::json::object();
+    /// 成功回读字段的 JSON Schema。
+    nlohmann::json result_schema = nlohmann::json::object();
+    ThreadAffinity affinity = ThreadAffinity::main;
+};
+
+struct ActionResult {
+    /// 由动作声明的不变量决定；被拒绝或未生效的变更必须为 false。
+    bool ok = false;
+    /// 提交后的状态片段（before/after 至少给出 after）。
+    nlohmann::json state = nullptr;
+    /// 非致命告警（参数被夹取、退化路径等）。
+    std::vector<std::string> warnings;
+    /// 证据：截图 id、统计值等可复核产物。
+    nlohmann::json evidence = nullptr;
+    /// ok=false 时的错误信息。
+    std::string error;
+};
+
+using ActionHandler = std::function<ActionResult(const nlohmann::json& params)>;
+
+class ActionRegistry {
+public:
+    /// 注册动作。名字已存在、或 handler 为空时返回 false（不覆盖已有语义）。
+    bool register_action(ActionSpec spec, ActionHandler handler);
+
+    [[nodiscard]] bool contains(std::string_view name) const;
+    [[nodiscard]] std::size_t size() const;
+
+    /// 动作清单：仅 name/summary/affinity，供发现端点使用。
+    [[nodiscard]] nlohmann::json list() const;
+
+    /// 单个动作的完整描述（含两份 schema）；未注册返回 null。
+    [[nodiscard]] nlohmann::json describe(std::string_view name) const;
+
+    /// 唯一执行入口。未注册 → ok=false，error="unknown action: <name>"。
+    [[nodiscard]] ActionResult invoke(
+        std::string_view name,
+        const nlohmann::json& params
+    );
+
+private:
+    struct Entry {
+        ActionSpec spec;
+        ActionHandler handler;
+    };
+
+    mutable std::mutex mutex_;
+    std::map<std::string, Entry, std::less<>> entries_;
+};
+
+/// ActionResult → 统一信封 JSON（JSON-RPC result 与 MCP CallToolResult 共用）。
+[[nodiscard]] nlohmann::json to_json(const ActionResult& result);
+
+} // namespace gs3d::command

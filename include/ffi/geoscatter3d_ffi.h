@@ -348,6 +348,24 @@ GS3D_FFI_API int32_t gs3d_engine_camera_input(
     float rotate_dx, float rotate_dy,
     float pan_dx, float pan_dy, float scroll_y);
 
+/*
+ * 语义命令层（ActionRegistry）——见 docs/architecture-target.md §2。
+ * 名字、参数 schema、执行线程亲和与成功判据只在 C++ 注册表里定义一次；
+ * FFI / TCP 控制面 / MCP / CLI 都是它的传输。新增动作只需在宿主注册，
+ * 不需要在 Dart 或传输侧再加一份分支。
+ *
+ * 返回值均为进程/线程内保留的 JSON 文本，调用方不得释放，下次同类调用即失效。
+ * 未就绪/句柄为空时返回 {"ok":false,"error":...}。
+ */
+/// 动作清单：{"ok":true,"actions":[{"name","summary","affinity"}]}
+GS3D_FFI_API const char* gs3d_engine_actions_list(gs3d_engine* e);
+/// 单个动作描述（含 params_schema）：{"ok":true,"action":{...}}；未知动作 ok=false。
+GS3D_FFI_API const char* gs3d_engine_action_describe(
+    gs3d_engine* e, const char* name);
+/// 执行动作：params_json 为 JSON 对象文本（NULL 视为 {}）。
+GS3D_FFI_API const char* gs3d_engine_action_execute(
+    gs3d_engine* e, const char* name, const char* params_json);
+
 /// 渲染一帧离屏 RGBA8（同步兼容路径，调用线程阻塞在渲染线程上）。
 /// 成功后 out_w/out_h 有效。新前端应改用 request_frame + read_frame_rgba。
 GS3D_FFI_API int32_t gs3d_engine_render_rgba(

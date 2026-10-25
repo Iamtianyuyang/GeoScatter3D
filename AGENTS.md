@@ -62,7 +62,9 @@
      ```powershell
      ctest --test-dir tmp/build-win -C Release --output-on-failure
      ```
-     必须 100% 通过（当前基准：43/43）；
+     必须 100% 通过（当前基准：32/32，实测 2026-10-25；旧文档写的 43/43 与默认
+     构建选项不符，`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 下不含已移除 GLFW
+     Viewer 的历史用例）；
    - **一键打包部署**：
      ```powershell
      ./scripts/build_flutter_windows.ps1 -Config Release
