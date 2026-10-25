@@ -3,26 +3,27 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import '../ffi/geoscatter3d_service.dart';
-import '../ffi/gs3d_engine.dart';
+import '../presentation/viewport_controller.dart';
+import '../presentation/viewport_debug_config.dart';
 import '../theme/app_tokens.dart';
 
 /// 视口只投影服务状态并转发输入；不直接调度原生引擎。
+///
+/// 依赖面收紧到 [ViewportController]：本文件不再引用 `ffi/` 下的任何类型，
+/// 也不负责创建/释放实现（所有权在组合根或 MainShell）。
 class ViewportCanvas extends StatefulWidget {
-  final Gs3dEngine? engine;
-  final GeoScatter3dService? service;
+  final ViewportController service;
   final bool autoLoadSample;
   final bool embedded;
   final EdgeInsets controlInsets;
 
   const ViewportCanvas({
     super.key,
-    this.engine,
-    this.service,
+    required this.service,
     this.autoLoadSample = true,
     this.embedded = false,
     this.controlInsets = EdgeInsets.zero,
-  }) : assert(engine == null || service == null);
+  });
 
   @override
   State<ViewportCanvas> createState() => _ViewportCanvasState();
@@ -30,14 +31,14 @@ class ViewportCanvas extends StatefulWidget {
 
 class _ViewportCanvasState extends State<ViewportCanvas>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final GeoScatter3dService _service;
+  late final ViewportController _service;
   late final Ticker _ticker;
   double _lastScale = 1;
 
   @override
   void initState() {
     super.initState();
-    _service = widget.service ?? GeoScatter3dService(engine: widget.engine);
+    _service = widget.service;
     WidgetsBinding.instance.addObserver(this);
     _ticker = createTicker((_) => _service.renderNextFrame())..start();
     _service.initialize(loadSample: widget.autoLoadSample);
@@ -63,7 +64,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
-    if (widget.service == null) _service.dispose();
+    // 生命周期归持有者：本组件只停止自己的 Ticker 与观察者。
     super.dispose();
   }
 

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../presentation/viewport_controller.dart';
 import 'gs3d_engine.dart';
 import 'present_surface.dart';
 
@@ -28,22 +29,12 @@ const int kBenchZoomSteps = int.fromEnvironment('GS3D_BENCH_ZOOM');
 /// 从引擎诊断读取（每 30 tick ≈ 0.5s@60Hz，一次 FFI JSON 往返）。
 const int kPresentTelemetryTicks = 30;
 
-/// 调试/自动化控制面：`--dart-define=GS3D_DEBUG_CONTROLS=true`。
-///
-/// 为什么需要它：视口的缩放/平移是 Flutter 的 `GestureDetector.onScaleUpdate`
-/// （双指）与 `Listener.onPointerSignal`（鼠标滚轮）—— **外部自动化注入不进去**
-/// （Maestro 只有 tap/swipe，`adb shell input` 没有 pinch，鼠标/触控板 roll 事件
-/// 引擎也不消费）。于是真机排障时相机没法被脚本控制。打开这个开关后，视口右下角
-/// 会出现带无障碍标签的相机按钮（放大/缩小/复位），并把内核的瓦片/LOD 选取状态
-/// 以文本暴露出来，Maestro 就能通过 `tapOn: "放大"` + `assertVisible` 完整驱动与断言。
-/// 默认关闭，生产 UI 不受影响。
-const bool kDebugControls = bool.fromEnvironment('GS3D_DEBUG_CONTROLS');
-
-/// 相机按钮每按一次推进的缩放量（与滚轮一步等价）。
-const double kDebugZoomStep = 3.0;
-
 /// 唯一视口状态中枢；拥有引擎、帧和控制动作，Widget 不直接执行 FFI。
-class GeoScatter3dService extends ChangeNotifier {
+///
+/// 本类是 [ViewportController] 的生产实现：`widgets/`、`layouts/` 只通过
+/// 该抽象接口使用它，命令面与 C++ 侧 `ActionRegistry` 保持同名。
+class GeoScatter3dService extends ChangeNotifier
+    implements ViewportController {
   GeoScatter3dService({
     Gs3dEngine? engine,
     Future<Gs3dEngine> Function()? createEngine,
@@ -95,39 +86,55 @@ class GeoScatter3dService extends ChangeNotifier {
   double _renderTimeMs = 0;
   String _gpuName = 'Vulkan GPU';
 
+  @override
   ui.Image? get frame => _frame;
+  @override
   String? get error => _error;
+  @override
   bool get ready => _ready && !_disposed && _error == null;
+  @override
   int get pointCount => _pointCount;
 
   /// 数据集总量（源点）；无 LOD 时等于 [pointCount]。
+  @override
   int get sourcePointCount => _sourcePointCount;
 
   /// LOD 摘要（源点数远大于绘制量时才非空），用于 HUD 展示缩放后的规模。
+  @override
   String get lodSummary => _lodSummary;
 
   /// 调试用内核选取状态（tile/LOD 合成），`GS3D_DEBUG_CONTROLS` 打开时展示。
   /// 格式：`cover=0 below=1243 tile=357/357 clip=1 lod=2/3`
+  @override
   String get debugStats => _debugStats;
+  @override
   int get frameNumber => _frameNumber;
+  @override
   double get fps => _fps;
+  @override
   double get frameTimeMs => _frameTimeMs;
 
   /// 原生渲染线程的帧耗时（毫秒）；与 UI 端解码/绘制解耦。
+  @override
   double get renderTimeMs => _renderTimeMs;
+  @override
   String get gpuName => _gpuName;
 
   /// Flutter 纹理 id；null 表示没有零拷贝通路（视图层回退到 RawImage）。
   /// 注意 0 是合法纹理 id，不可用 0 当哨兵值。
+  @override
   int? get textureId => _textureId;
 
   /// 是否已接管为零拷贝呈现（引擎直接 present 到 Flutter 纹理）。
   bool get zeroCopyPresent => _textureId != null;
 
   /// 当前取帧通路的展示名（HUD/诊断用）。
+  @override
   String get renderPath => _textureId != null ? '零拷贝纹理' : 'RGBA 回读';
+  @override
   String get status => _error != null ? '引擎失败' : (_ready ? '就绪' : '正在初始化...');
 
+  @override
   Future<void> initialize({bool loadSample = true}) async {
     if (_started || _disposed) return;
     _started = true;
@@ -397,6 +404,7 @@ class GeoScatter3dService extends ChangeNotifier {
   ///
   /// [pixelRatio] 是设备 dpr（`MediaQuery.devicePixelRatioOf`）：零拷贝通路的纹理
   /// 按 `逻辑尺寸 × dpr` 建，与物理屏幕 1:1；回读通路仍按逻辑像素渲染。
+  @override
   void requestSize(ui.Size size, {double pixelRatio = 1.0}) {
     if (!_disposed &&
         size.width.isFinite &&
@@ -421,6 +429,7 @@ class GeoScatter3dService extends ChangeNotifier {
     );
   }
 
+  @override
   void setPaused(bool paused) {
     _paused = paused;
     _windowFrames = 0;
@@ -433,6 +442,7 @@ class GeoScatter3dService extends ChangeNotifier {
   /// 旧实现把整个 Vulkan 提交 + 回读（~20ms）按死在 UI isolate 上，
   /// 手势与动画都要等它；回读路径仍只做一次 memcpy + 解码，
   /// present 路径则完全不做像素回读。
+  @override
   Future<void> renderNextFrame() async {
     if (!ready || _rendering || _paused) return;
     _rendering = true;
@@ -563,6 +573,7 @@ class GeoScatter3dService extends ChangeNotifier {
   }
 
   /// 当前最小控制面只开放相机输入与复位；未实现的动作必须明确拒绝。
+  @override
   void executeAction(String action, [Map<String, double> values = const {}]) {
     if (!ready) throw StateError('引擎尚未就绪');
     double value(String key) {
@@ -587,6 +598,7 @@ class GeoScatter3dService extends ChangeNotifier {
     }
   }
 
+  @override
   void shutdown() {
     if (_disposed) return;
     _disposed = true;

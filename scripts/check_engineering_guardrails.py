@@ -38,6 +38,18 @@ IGNORE_SCOPE_PROBES = (
     "examples/guardrail-session.log",
     "src/data/guardrail-new-source.cpp",
 )
+
+# 呈现层不得直接依赖原生传输实现（R2：图形句柄零穿透）。
+# `widgets/` 与 `layouts/` 只能看到 presentation/viewport_controller.dart。
+FLUTTER_PRESENTATION_DIRS = (
+    "ui_flutter/lib/src/layouts/",
+    "ui_flutter/lib/src/widgets/",
+)
+FLUTTER_FORBIDDEN_IMPORT_TOKENS = (
+    "../ffi/",
+    "package:ui_flutter/src/ffi/",
+    "dart:ffi",
+)
 LINE_BUDGETS = {
     "src/app/ViewerApp.cpp": 912,
     "ViewerApp::run()": 716,
@@ -272,6 +284,33 @@ def check_android_release_contract(
             violations.append("Android release build must use the production release signing config")
 
 
+def check_flutter_presentation_boundary(
+    root: pathlib.Path,
+    tracked: list[pathlib.PurePosixPath],
+    violations: list[str],
+) -> None:
+    """禁止 Flutter 呈现层直接引用 ffi/ 或 dart:ffi。"""
+    for path in tracked:
+        path_string = path.as_posix()
+        if not path_string.startswith(FLUTTER_PRESENTATION_DIRS):
+            continue
+        if path.suffix != ".dart":
+            continue
+        content = (root / path).read_text(encoding="utf-8")
+        for line in content.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("import "):
+                continue
+            for token in FLUTTER_FORBIDDEN_IMPORT_TOKENS:
+                if token in stripped:
+                    violations.append(
+                        "flutter presentation boundary: "
+                        f"{path_string} imports {token} "
+                        "(use presentation/viewport_controller.dart)"
+                    )
+                    break
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
     tracked = tracked_files(root)
@@ -328,6 +367,7 @@ def main() -> int:
             violations.append(f"overly broad ignore rule: {candidate}")
 
     check_android_release_contract(root, violations)
+    check_flutter_presentation_boundary(root, tracked, violations)
 
     viewer_path = root / "src/app/ViewerApp.cpp"
     app_config_path = root / "src/app/AppConfig.cpp"

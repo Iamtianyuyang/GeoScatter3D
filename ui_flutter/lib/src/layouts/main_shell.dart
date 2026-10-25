@@ -2,20 +2,27 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../ffi/geoscatter3d_service.dart';
+import '../presentation/viewport_controller.dart';
+import '../presentation/viewport_controller_factory.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/telemetry_hud.dart';
 import '../widgets/viewport_canvas.dart';
 
 /// 全屏点云工作台：画布是底层，导航、工具和状态均为按需浮层。
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, this.viewport, this.service});
+  const MainShell({
+    super.key,
+    this.viewport,
+    this.service,
+    this.createController,
+  });
 
   /// 测试可注入轻量占位；正式应用默认创建真实 Vulkan 视口。
   final Widget? viewport;
 
   /// 外部已有状态中枢时可注入；否则由 Shell 负责创建与释放。
-  final GeoScatter3dService? service;
+  final ViewportController? service;
+  final ViewportController Function()? createController;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -26,13 +33,15 @@ class _MainShellState extends State<MainShell> {
   int? _rightDrawerIndex;
   bool? _bottomExpanded;
   late final bool _ownsService;
-  late final GeoScatter3dService _service;
+  late final ViewportController _service;
 
   @override
   void initState() {
     super.initState();
     _ownsService = widget.service == null;
-    _service = widget.service ?? GeoScatter3dService();
+    _service =
+        widget.service ??
+        (widget.createController ?? createViewportController)();
   }
 
   @override
@@ -490,7 +499,7 @@ class _BottomStatusBar extends StatelessWidget {
     required this.onToggle,
   });
 
-  final GeoScatter3dService service;
+  final ViewportController service;
   final VoidCallback onToggle;
 
   @override
@@ -549,7 +558,7 @@ class _CollapsedBottomStatusBar extends StatelessWidget {
     required this.onToggle,
   });
 
-  final GeoScatter3dService service;
+  final ViewportController service;
   final VoidCallback onToggle;
 
   @override
