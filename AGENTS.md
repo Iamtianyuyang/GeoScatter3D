@@ -50,8 +50,8 @@
      cd ui_flutter
      flutter test
      ```
-    必须全部通过（当前基准：41 通过 / 3 跳过；`GS3D_ENGINE_E2E=1` 时
-    44 通过 / 0 跳过，实测 2026-10-25），且测试后 `git status` 必须保持 Clean；
+    必须全部通过（当前基准：41 通过 / 4 跳过；`GS3D_ENGINE_E2E=1` 时
+    45 通过 / 0 跳过，实测 2026-10-25），且测试后 `git status` 必须保持 Clean；
     注意：E2E 用例加载的是已部署的 `gs3d_ffi.dll`（路径优先级高于
     `tmp/build-win`），C-ABI 新增符号后必须先重新部署，否则旧 DLL 会因
     `lookupFunction` 找不到符号而让 E2E 假红；

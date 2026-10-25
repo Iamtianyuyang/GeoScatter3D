@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/src/ffi/gs3d_engine.dart';
 
 void main() {
+  _controlPlaneE2E();
   testWidgets('native readback, orbit, reset and resize are valid', (
     tester,
   ) async {
@@ -105,4 +108,104 @@ void main() {
         ? '需要 GS3D_ENGINE_E2E=1 及已部署的原生 Vulkan 库'
         : false,
   );
+}
+
+/// 控制面 E2E：agent/MCP 通路的最小闭环证明。
+///
+/// MCP facade 只是 stdio 到本 TCP 通道的转发器，所以这里验证更底层的契约：
+/// 引擎能开控制面 → 端点可发现 → `actions.list` 与 `actions.invoke` 在
+/// 127.0.0.1 上真正可用 → 动作确实驱动了渲染内核（相机复位不报错）。
+void _controlPlaneE2E() {
+  testWidgets('control plane exposes actions over 127.0.0.1 TCP', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final endpointFile = File(
+        '${Directory.systemTemp.path}/gs3d-control-e2e.json',
+      );
+      if (endpointFile.existsSync()) endpointFile.deleteSync();
+      final engine = Gs3dEngine.create(width: 256, height: 256);
+      Socket? socket;
+      try {
+        expect(engine.loadSample(), 0, reason: engine.lastError);
+
+        final started = engine.controlStart(
+          port: 0,
+          endpointPath: endpointFile.path,
+        );
+        expect(started['enabled'], isTrue, reason: '$started');
+        final port = started['endpoint']['port'] as int;
+        expect(port, greaterThan(0));
+        expect(started['endpoint']['transport'], 'tcp-jsonrpc');
+        expect(started['endpoint']['pid'], isPositive);
+
+        // 端点文件必须写出来，CLI / MCP facade 靠它发现端口。
+        expect(endpointFile.existsSync(), isTrue);
+        final onDisk = endpointFile.readAsStringSync();
+        expect(onDisk, contains('"port":$port'));
+
+        socket = await Socket.connect('127.0.0.1', port);
+        final lines = socket
+            .cast<List<int>>()
+            .transform(const Utf8Decoder())
+            .transform(const LineSplitter());
+        final incoming = StreamIterator<String>(lines);
+
+        Future<Map<String, dynamic>> call(Map<String, Object?> request) async {
+          socket!.write('${jsonEncode(request)}\n');
+          await socket.flush();
+          expect(await incoming.moveNext(), isTrue);
+          return jsonDecode(incoming.current) as Map<String, dynamic>;
+        }
+
+        final listed = await call({
+          'jsonrpc': '2.0',
+          'id': 1,
+          'method': 'actions.list',
+        });
+        final actions = listed['result']['actions'] as List;
+        final names = actions
+            .map((a) => (a as Map)['name'] as String)
+            .toSet();
+        expect(names, containsAll(['camera.input', 'camera.reset']));
+
+        final described = await call({
+          'jsonrpc': '2.0',
+          'id': 2,
+          'method': 'actions.describe',
+          'params': {'action': 'camera.reset'},
+        });
+        expect(described['result']['action']['name'], 'camera.reset');
+        expect(
+          described['result']['action']['params_schema'],
+          isA<Map<String, dynamic>>(),
+        );
+
+        final invoked = await call({
+          'jsonrpc': '2.0',
+          'id': 3,
+          'method': 'actions.invoke',
+          'params': {'action': 'camera.reset'},
+        });
+        expect(invoked['result']['ok'], isTrue, reason: '$invoked');
+
+        final unknown = await call({
+          'jsonrpc': '2.0',
+          'id': 4,
+          'method': 'actions.invoke',
+          'params': {'action': 'camera.ghost'},
+        });
+        expect(unknown['result']['ok'], isFalse);
+        expect(unknown['result']['code'], 'unknown_action');
+
+        engine.controlStop();
+        expect(engine.controlEndpoint()['enabled'], isFalse);
+        expect(endpointFile.existsSync(), isFalse);
+      } finally {
+        await socket?.close();
+        engine.dispose();
+        if (endpointFile.existsSync()) endpointFile.deleteSync();
+      }
+    });
+  }, skip: Platform.environment['GS3D_ENGINE_E2E'] != '1');
 }

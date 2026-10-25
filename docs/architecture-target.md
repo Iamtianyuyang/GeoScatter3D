@@ -78,8 +78,12 @@ public:
   不在 C++ 内实现 HTTP/SSE 服务器：当前 `ControlPlane` 已是 127.0.0.1 TCP +
   换行分隔 JSON-RPC，再加一层 HTTP 只是多一处 framing，不增加语义能力。
 - 端点发现：引擎/应用启动控制面成功后写 `tmp/gs3d-control.json`
-  （`{"pid":…,"port":…,"started_at":…,"version":…}`，`tmp/` 已被 gitignore）。
+  （`{"pid":…,"port":…,"transport":"tcp-jsonrpc"}`，`tmp/` 已被 gitignore）。
   `gs3d_mcp` 读它连接，避免固定端口冲突。文件缺失 = 应用没开控制面，报结构化错误。
+- 已实现（S3a）：`gs3d_engine_control_start/stop/endpoint` C-ABI；
+  `GS3D_CONTROL_PORT`（`auto` 或数值）可让引擎在创建时自动开启。控制面
+  由专用 drain 线程每 10ms `poll()`，动作再经 `EngineHost::invoke` 落到渲染
+  线程——因此不会在渲染线程上自旋等待自己。
 - `tools/list` 与 `actions.list` 必须**完全一致**（同一份 schema 生成，不做二次翻译）；
   一致性由集成测试断言，而不是靠约定。
 - 只暴露包装过的真实能力；未实现的动作不出现在 `tools/list`（当前只有
@@ -112,7 +116,8 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S0 | 文档基线修正（测试数、绑定文件名、动作数） | `AGENTS.md` 与实测一致 | 本次完成 |
 | S1 | Dart 呈现层抽象接口 + 边界护栏 | `flutter test` 40 通过/3 跳过不变；护栏能挡住违规 import | 本次完成 |
 | S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 待做 |
-| S3 | `tools/gs3d_mcp` + 端点发现文件 | `tools/list` 与 `actions.list` 逐字段一致 | 待做 |
+| S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
+| S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 待做 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 未排期 |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、

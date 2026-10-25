@@ -241,6 +241,39 @@ class Gs3dEngine {
     }
   }
 
+  /// 当前控制面端点（未启动时 enabled=false）。
+  ///
+  /// 这是 agent/MCP 的发现入口：拿到 port 后连 127.0.0.1 的 TCP JSON-RPC。
+  Map<String, dynamic> controlEndpoint() {
+    _checkDisposed();
+    return _decodeEnvelope(_bindings.controlEndpoint(_ptr).toDartString());
+  }
+
+  /// 启动本地控制面；[port] 为 0 时由系统分配。
+  /// [endpointPath] 为 null 时由原生层写 tmp/gs3d-control.json。
+  Map<String, dynamic> controlStart({
+    int port = 0,
+    String? endpointPath,
+  }) {
+    _checkDisposed();
+    final pathPtr = endpointPath != null
+        ? endpointPath.toNativeUtf8()
+        : ffi.Pointer<Utf8>.fromAddress(0);
+    try {
+      return _decodeEnvelope(
+        _bindings.controlStart(_ptr, port, pathPtr).toDartString(),
+      );
+    } finally {
+      if (pathPtr.address != 0) calloc.free(pathPtr);
+    }
+  }
+
+  /// 停止控制面并删除端点文件（幂等）。
+  void controlStop() {
+    if (_disposed) return;
+    _bindings.controlStop(_ptr);
+  }
+
   /// 解码统一信封；非法/空响应不得当成成功。
   Map<String, dynamic> _decodeEnvelope(String raw) {
     if (raw.isEmpty) return {'ok': false, 'error': '空的动作响应'};

@@ -1,3 +1,4 @@
+#include "command/ActionRegistry.hpp"
 #include "control/Base64.hpp"
 #include "control/ControlPlane.hpp"
 #include "control/PanelComponents.hpp"
@@ -397,6 +398,140 @@ TEST_CASE("TCP round trip: toggle panel and read state", "[control_plane][tcp]")
     const nlohmann::json response = nlohmann::json::parse(line);
     CHECK(response["result"]["visible"] == true);
     CHECK(state.panels.performance == true);
+
+    plane.stop();
+}
+
+// ── 语义命令层（ActionRegistry）经控制面暴露 ──────────────────────────
+
+namespace {
+
+gs3d::command::ActionSpec make_demo_spec(std::string name) {
+    gs3d::command::ActionSpec spec;
+    spec.name = std::move(name);
+    spec.summary = "测试动作";
+    spec.params_schema = nlohmann::json{{"type", "object"}};
+    spec.result_schema = nlohmann::json{{"type", "object"}};
+    return spec;
+}
+
+} // namespace
+
+TEST_CASE("Dispatcher: actions.list exposes the semantic registry", "[control_plane][actions]") {
+    AppState state;
+    ComponentRegistry registry = make_registry(state);
+    gs3d::command::ActionRegistry actions;
+    REQUIRE(actions.register_action(
+        make_demo_spec("camera.reset"),
+        [](const nlohmann::json&) {
+            gs3d::command::ActionResult result;
+            result.ok = true;
+            result.state = {{"applied", true}};
+            return result;
+        }
+    ));
+
+    ControlDispatcher dispatcher(registry, {}, &actions);
+    const auto response = dispatcher.handle_request(
+        1, R"({"jsonrpc":"2.0","id":7,"method":"actions.list"})"
+    );
+    REQUIRE(response.has_value());
+    const nlohmann::json body = nlohmann::json::parse(response->payload);
+    CHECK(body["id"] == 7);
+    REQUIRE(body["result"]["actions"].is_array());
+    REQUIRE(body["result"]["actions"].size() == 1);
+    CHECK(body["result"]["actions"][0]["name"] == "camera.reset");
+    CHECK(body["result"]["actions"][0]["affinity"] == "main");
+}
+
+TEST_CASE("Dispatcher: actions.invoke forwards the registry envelope", "[control_plane][actions]") {
+    AppState state;
+    ComponentRegistry registry = make_registry(state);
+    gs3d::command::ActionRegistry actions;
+    REQUIRE(actions.register_action(
+        make_demo_spec("camera.reset"),
+        [](const nlohmann::json&) {
+            gs3d::command::ActionResult result;
+            result.ok = true;
+            result.state = {{"applied", true}};
+            return result;
+        }
+    ));
+
+    ControlDispatcher dispatcher(registry, {}, &actions);
+    const auto ok = dispatcher.handle_request(
+        1,
+        R"({"jsonrpc":"2.0","id":1,"method":"actions.invoke","params":{"action":"camera.reset"}})"
+    );
+    REQUIRE(ok.has_value());
+    const nlohmann::json ok_body = nlohmann::json::parse(ok->payload);
+    CHECK(ok_body["result"]["ok"] == true);
+    CHECK(ok_body["result"]["state"]["applied"] == true);
+
+    // 未知动作：结果仍是 JSON-RPC 成功，但内部 ok=false + 机器码，
+    // 否则 MCP 侧拿不到 unknown_action 只能去匹配文本。
+    const auto unknown = dispatcher.handle_request(
+        1,
+        R"({"jsonrpc":"2.0","id":2,"method":"actions.invoke","params":{"action":"camera.ghost"}})"
+    );
+    REQUIRE(unknown.has_value());
+    const nlohmann::json unknown_body = nlohmann::json::parse(unknown->payload);
+    CHECK(unknown_body["result"]["ok"] == false);
+    CHECK(unknown_body["result"]["code"] == "unknown_action");
+}
+
+TEST_CASE("Dispatcher: actions.* is unavailable without a registry", "[control_plane][actions]") {
+    AppState state;
+    ComponentRegistry registry = make_registry(state);
+    ControlDispatcher dispatcher(registry);
+
+    const auto response = dispatcher.handle_request(
+        1, R"({"jsonrpc":"2.0","id":3,"method":"actions.list"})"
+    );
+    REQUIRE(response.has_value());
+    const nlohmann::json body = nlohmann::json::parse(response->payload);
+    CHECK(body.contains("error"));
+    CHECK(body["error"]["code"] == gs3d::control::kJsonRpcMethodNotFound);
+}
+
+TEST_CASE("TCP round trip: actions.list and actions.invoke over 127.0.0.1", "[control_plane][tcp][actions]") {
+    AppState state;
+    ComponentRegistry registry = make_registry(state);
+    gs3d::command::ActionRegistry actions;
+    REQUIRE(actions.register_action(
+        make_demo_spec("camera.reset"),
+        [](const nlohmann::json&) {
+            gs3d::command::ActionResult result;
+            result.ok = true;
+            result.state = {{"applied", true}};
+            return result;
+        }
+    ));
+    ControlPlane plane(registry, {}, &actions);
+    std::string error;
+    REQUIRE(plane.start(0, error));
+    const TestSocket socket = test_socket_connect(plane.bound_port());
+    REQUIRE(socket != kTestInvalidSocket);
+
+    REQUIRE(test_socket_send(
+        socket,
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"actions.list\"}\n"
+    ));
+    const std::string listed = poll_until_response(plane, socket);
+    REQUIRE_FALSE(listed.empty());
+    const nlohmann::json listed_body = nlohmann::json::parse(listed);
+    REQUIRE(listed_body["result"]["actions"].size() == 1);
+    CHECK(listed_body["result"]["actions"][0]["name"] == "camera.reset");
+
+    REQUIRE(test_socket_send(
+        socket,
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"actions.invoke\","
+        "\"params\":{\"action\":\"camera.reset\"}}\n"
+    ));
+    const std::string invoked = poll_until_response(plane, socket);
+    REQUIRE_FALSE(invoked.empty());
+    const nlohmann::json invoked_body = nlohmann::json::parse(invoked);
+    CHECK(invoked_body["result"]["ok"] == true);
 
     plane.stop();
 }

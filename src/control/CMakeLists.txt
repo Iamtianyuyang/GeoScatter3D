@@ -21,6 +21,7 @@ target_include_directories(gs3d_control PUBLIC
 target_link_libraries(gs3d_control PUBLIC
     gs3d_app_support
     gs3d_platform
+    gs3d_command
     Threads::Threads
 )
 

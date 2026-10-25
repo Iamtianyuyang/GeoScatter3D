@@ -149,6 +149,24 @@ typedef DartActionExecute = ffi.Pointer<Utf8> Function(
   ffi.Pointer<Utf8> paramsJson,
 );
 
+/// 控制面：本地 TCP + JSON-RPC（MCP/CLI 走同一条通路）。
+typedef CControlEndpoint = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
+typedef DartControlEndpoint = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
+
+typedef CControlStart = ffi.Pointer<Utf8> Function(
+  Gs3dEnginePtr e,
+  ffi.Uint16 port,
+  ffi.Pointer<Utf8> endpointPath,
+);
+typedef DartControlStart = ffi.Pointer<Utf8> Function(
+  Gs3dEnginePtr e,
+  int port,
+  ffi.Pointer<Utf8> endpointPath,
+);
+
+typedef CControlStop = ffi.Void Function(Gs3dEnginePtr e);
+typedef DartControlStop = void Function(Gs3dEnginePtr e);
+
 typedef CRequestFrame = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartRequestFrame = int Function(Gs3dEnginePtr e);
 
@@ -220,6 +238,9 @@ class Gs3dBindings {
   late final DartActionsList actionsList;
   late final DartActionDescribe actionDescribe;
   late final DartActionExecute actionExecute;
+  late final DartControlEndpoint controlEndpoint;
+  late final DartControlStart controlStart;
+  late final DartControlStop controlStop;
   late final DartGetDiagnosticsJson getDiagnosticsJson;
   late final DartLastError lastError;
   late final DartPointCount pointCount;
@@ -300,6 +321,15 @@ class Gs3dBindings {
     );
     actionExecute = lib.lookupFunction<CActionExecute, DartActionExecute>(
       'gs3d_engine_action_execute',
+    );
+    controlEndpoint = lib.lookupFunction<CControlEndpoint, DartControlEndpoint>(
+      'gs3d_engine_control_endpoint',
+    );
+    controlStart = lib.lookupFunction<CControlStart, DartControlStart>(
+      'gs3d_engine_control_start',
+    );
+    controlStop = lib.lookupFunction<CControlStop, DartControlStop>(
+      'gs3d_engine_control_stop',
     );
     getDiagnosticsJson = lib
         .lookupFunction<CGetDiagnosticsJson, DartGetDiagnosticsJson>(

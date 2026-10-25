@@ -1,20 +1,29 @@
 #include "ffi/geoscatter3d_ffi.h"
 
 #include "command/ActionRegistry.hpp"
+#include "control/ComponentRegistry.hpp"
+#include "control/ControlPlane.hpp"
 #include "ffi/EngineHost.hpp"
 #include "ffi/HeadlessRenderKernel.hpp"
+#include "util/Log.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <thread>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace {
@@ -63,6 +72,19 @@ struct gs3d_engine {
     gs3d::ffi::EngineHost host;
     /// 单一语义命令层：FFI / TCP 控制面 / MCP / CLI 共用同一份动作表。
     gs3d::command::ActionRegistry actions;
+
+    /*
+     * 可选控制面（S3）：GS3D_CONTROL_PORT 非空时启动。
+     * poll 义务由专用 drain 线程承担：它不碰 Vulkan，只把请求交给分发器；
+     * 动作再经 host.invoke 投递到渲染线程执行（与 ThreadAffinity 一致，
+     * 也不会在渲染线程上自旋等待自己）。
+     */
+    std::unique_ptr<gs3d::control::ComponentRegistry> control_registry;
+    std::unique_ptr<gs3d::control::ControlPlane> control;
+    std::thread control_drain;
+    std::atomic<bool> control_stop{false};
+    std::string control_endpoint_path;
+    std::string control_endpoint_json;
 };
 
 namespace {
@@ -184,6 +206,118 @@ bool register_camera_actions(gs3d_engine& engine) {
     );
 }
 
+std::int64_t current_pid() {
+#ifdef _WIN32
+    return static_cast<std::int64_t>(GetCurrentProcessId());
+#else
+    return static_cast<std::int64_t>(getpid());
+#endif
+}
+
+/// 控制面端口解析：GS3D_CONTROL_PORT 未设/为空 → 不启动；0 或 auto → 系统分配。
+bool resolve_control_port(std::uint16_t& port) {
+    const char* raw = std::getenv("GS3D_CONTROL_PORT");
+    if (raw == nullptr || raw[0] == '\0') return false;
+    if (std::string(raw) == "auto") {
+        port = 0;
+        return true;
+    }
+    const int value = std::atoi(raw);
+    if (value < 0 || value > 65535) return false;
+    port = static_cast<std::uint16_t>(value);
+    return true;
+}
+
+/// 端点发现文件路径：GS3D_CONTROL_ENDPOINT 可覆盖，默认 tmp/gs3d-control.json。
+std::string control_endpoint_path() {
+    const char* raw = std::getenv("GS3D_CONTROL_ENDPOINT");
+    if (raw != nullptr && raw[0] != '\0') return raw;
+    return (std::filesystem::path("tmp") / "gs3d-control.json").string();
+}
+
+/*
+ * 启动控制面并写出端点文件。
+ * 任何一步失败都只降级单向日志：控制面不可用时引擎仍以纯 FFI 方式可用
+ * （与 materialControlPlane 的既有约定一致）。
+ */
+bool start_control_plane(
+    gs3d_engine& engine, std::uint16_t port, std::string endpoint_path) {
+    if (engine.control) return true;  // 幂等
+
+    engine.control_registry =
+        std::make_unique<gs3d::control::ComponentRegistry>();
+    engine.control = std::make_unique<gs3d::control::ControlPlane>(
+        *engine.control_registry,
+        gs3d::control::CaptureCallbacks{},
+        &engine.actions
+    );
+    std::string error;
+    if (!engine.control->start(port, error)) {
+        gs3d::util::log::warning()
+            << "[Gs3dEngine] 控制面启动失败，继续以纯 FFI 运行: " << error
+            << '\n';
+        engine.control.reset();
+        engine.control_registry.reset();
+        return false;
+    }
+
+    engine.control_stop.store(false);
+    engine.control_drain = std::thread([&engine] {
+        while (!engine.control_stop.load()) {
+            if (engine.control) engine.control->poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    });
+
+    if (endpoint_path.empty()) endpoint_path = control_endpoint_path();
+    engine.control_endpoint_path = std::move(endpoint_path);
+    engine.control_endpoint_json = nlohmann::json{
+        {"pid", current_pid()},
+        {"port", engine.control->bound_port()},
+        {"transport", "tcp-jsonrpc"},
+    }
+                                            .dump();
+    std::error_code ec;
+    const auto parent = std::filesystem::path(
+                            engine.control_endpoint_path)
+                            .parent_path();
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+    }
+    std::ofstream out(engine.control_endpoint_path);
+    if (out) {
+        out << engine.control_endpoint_json;
+    }
+    return true;
+}
+
+/// 环境变量驱动的自动启动（ViewerApp / CLI 用）。
+void start_control_plane_from_env(gs3d_engine& engine) {
+    std::uint16_t port = 0;
+    if (!resolve_control_port(port)) return;
+    (void)start_control_plane(engine, port, std::string{});
+}
+
+void stop_control_plane(gs3d_engine& engine) {
+    engine.control_stop.store(true);
+    if (engine.control_drain.joinable()) {
+        engine.control_drain.join();
+    }
+    if (engine.control) {
+        engine.control->stop();
+        engine.control.reset();
+    }
+    engine.control_registry.reset();
+    if (!engine.control_endpoint_path.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(engine.control_endpoint_path, ec);
+    }
+    // 清空发现信息：stop 后 controlEndpoint() 必须如实报 enabled=false，
+    // 否则调用方会把已关闭的端口当成可用端点。
+    engine.control_endpoint_json.clear();
+    engine.control_endpoint_path.clear();
+}
+
 }  // namespace
 
 extern "C" {
@@ -228,6 +362,7 @@ gs3d_engine* gs3d_engine_create(const gs3d_engine_config* cfg) {
             g_engine_global_error = "failed to register engine actions";
             return nullptr;
         }
+        start_control_plane_from_env(*engine);
         return engine.release();
     } catch (const std::exception& ex) {
         g_engine_global_error = ex.what();
@@ -250,7 +385,50 @@ gs3d_engine* gs3d_engine_create_simple(uint32_t width, uint32_t height) {
 }
 
 void gs3d_engine_destroy(gs3d_engine* e) {
+    if (e == nullptr) return;
+    stop_control_plane(*e);
     delete e;
+}
+
+const char* gs3d_engine_control_endpoint(gs3d_engine* e) {
+    if (e == nullptr) {
+        return retain_cstr(
+            nlohmann::json{{"enabled", false}, {"error", "null engine"}}.dump()
+        );
+    }
+    if (e->control_endpoint_json.empty()) {
+        return retain_cstr(nlohmann::json{{"enabled", false}}.dump());
+    }
+    return retain_cstr(
+        nlohmann::json{{"enabled", true},
+                       {"endpoint", nlohmann::json::parse(
+                                        e->control_endpoint_json)}}
+            .dump()
+    );
+}
+
+const char* gs3d_engine_control_start(
+    gs3d_engine* e, uint16_t port, const char* endpoint_path) {
+    if (e == nullptr) {
+        return retain_cstr(
+            nlohmann::json{{"enabled", false}, {"error", "null engine"}}.dump()
+        );
+    }
+    const std::string path =
+        endpoint_path == nullptr ? std::string{} : std::string(endpoint_path);
+    if (!start_control_plane(*e, port, path)) {
+        return retain_cstr(
+            nlohmann::json{{"enabled", false},
+                           {"error", "control plane start failed"}}
+                .dump()
+        );
+    }
+    return gs3d_engine_control_endpoint(e);
+}
+
+void gs3d_engine_control_stop(gs3d_engine* e) {
+    if (e == nullptr) return;
+    stop_control_plane(*e);
 }
 
 int32_t gs3d_engine_load_dataset(gs3d_engine* e, const char* path) {

@@ -366,6 +366,19 @@ GS3D_FFI_API const char* gs3d_engine_action_describe(
 GS3D_FFI_API const char* gs3d_engine_action_execute(
     gs3d_engine* e, const char* name, const char* params_json);
 
+/// 控制面端点（发现用）：{"enabled":bool,"endpoint":{"pid","port","transport"}}。
+/// 仅当控制面已启动（环境变量或显式 control_start）时 enabled=true。
+GS3D_FFI_API const char* gs3d_engine_control_endpoint(gs3d_engine* e);
+
+/// 显式启动本地控制面（127.0.0.1 TCP + 换行分隔 JSON-RPC）。
+/// [port] 为 0 时由系统分配；[endpoint_path] 为 NULL 时写 tmp/gs3d-control.json。
+/// 返回端点 JSON 文本（同上），失败时 enabled=false 并带 error。幂等。
+GS3D_FFI_API const char* gs3d_engine_control_start(
+    gs3d_engine* e, uint16_t port, const char* endpoint_path);
+
+/// 停止控制面并删除端点文件（幂等；引擎销毁时自动调用）。
+GS3D_FFI_API void gs3d_engine_control_stop(gs3d_engine* e);
+
 /// 渲染一帧离屏 RGBA8（同步兼容路径，调用线程阻塞在渲染线程上）。
 /// 成功后 out_w/out_h 有效。新前端应改用 request_frame + read_frame_rgba。
 GS3D_FFI_API int32_t gs3d_engine_render_rgba(

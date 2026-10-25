@@ -135,9 +135,10 @@ std::string require_string_param(
 
 ControlDispatcher::ControlDispatcher(
     ComponentRegistry& registry,
-    CaptureCallbacks capture
+    CaptureCallbacks capture,
+    command::ActionRegistry* actions
 )
-    : registry_(registry), capture_(std::move(capture)) {}
+    : registry_(registry), capture_(std::move(capture)), actions_(actions) {}
 
 std::optional<ControlResponse> ControlDispatcher::handle_request(
     const std::uint64_t connection_id,
@@ -311,21 +312,64 @@ nlohmann::json ControlDispatcher::dispatch_method(const JsonRpcRequest& request)
             nlohmann::json{{"value", request.params["value"]}}
         );
     }
+    if (request.method == "actions.list") {
+        require_actions(request.method);
+        return {{"ok", true}, {"actions", actions_->list()}};
+    }
+    if (request.method == "actions.describe") {
+        require_actions(request.method);
+        const std::string name = require_string_param(request.params, "action");
+        nlohmann::json spec = actions_->describe(name);
+        if (spec.is_null()) {
+            throw ComponentError(
+                kJsonRpcInvalidParams,
+                "unknown action: " + name
+            );
+        }
+        return {{"ok", true}, {"action", spec}};
+    }
+    if (request.method == "actions.invoke") {
+        require_actions(request.method);
+        const std::string name = require_string_param(request.params, "action");
+        const nlohmann::json params =
+            request.params.contains("params")
+                ? request.params["params"]
+                : nlohmann::json::object();
+        if (!params.is_object()) {
+            throw ComponentError(
+                kJsonRpcInvalidParams,
+                "actions.invoke requires an object \"params\""
+            );
+        }
+        // 语义完整来自注册表：未知动作/被拒绝都由它给出 code+error，
+        // 这里不把失败改写成 JSON-RPC 错误（否则 MCP 侧拿不到机器码）。
+        return command::to_json(actions_->invoke(name, params));
+    }
     throw ComponentError(
         kJsonRpcMethodNotFound,
         "method not found: " + request.method
     );
 }
 
+void ControlDispatcher::require_actions(const std::string& method) const {
+    if (actions_ == nullptr) {
+        throw ComponentError(
+            kJsonRpcMethodNotFound,
+            method + " is unavailable: no action registry attached"
+        );
+    }
+}
+
 // ── ControlPlane（TCP 服务） ───────────────────────────────────────────
 
 ControlPlane::ControlPlane(
     ComponentRegistry& registry,
-    CaptureCallbacks capture
+    CaptureCallbacks capture,
+    command::ActionRegistry* actions
 )
     : registry_(registry),
       capture_(std::move(capture)),
-      dispatcher_(registry_, capture_) {}
+      dispatcher_(registry_, capture_, actions) {}
 
 ControlPlane::~ControlPlane() {
     stop();
