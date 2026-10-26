@@ -13,6 +13,7 @@ import 'package:ui_flutter/src/theme/app_theme.dart';
 import 'package:ui_flutter/src/theme/app_tokens.dart';
 
 import 'support/fake_viewport.dart';
+import 'support/native_like.dart';
 
 Future<void> _settle(WidgetTester tester, String tag) async {
   for (var i = 0; i < 10; i++) {
@@ -58,7 +59,7 @@ void main() {
       mode: brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
     );
     addTearDown(controller.dispose);
-    final service = FakeViewport();
+    final service = FakeViewport(handler: nativeLike);
     await tester.pumpWidget(
       AppThemeScope(
         controller: controller,

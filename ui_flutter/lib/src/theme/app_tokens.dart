@@ -130,6 +130,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
     brandMarkSizePhone: 33,
     brandNamePhone: 14,
     brandSubPhone: 8,
+    pointSizeMin: 0.5,
+    pointSizeMax: 8,
+    pointSizeStep: 0.1,
+    heightMultMin: 0.1,
+    heightMultMax: 4,
+    heightMultStep: 0.05,
     grabHandleWidth: 40,
     grabHandleHeight: 4,
   );
@@ -855,6 +861,12 @@ class AppSizeTokens {
     required this.brandMarkSizePhone,
     required this.brandNamePhone,
     required this.brandSubPhone,
+    required this.pointSizeMin,
+    required this.pointSizeMax,
+    required this.pointSizeStep,
+    required this.heightMultMin,
+    required this.heightMultMax,
+    required this.heightMultStep,
     required this.grabHandleWidth,
     required this.grabHandleHeight,
   });
@@ -938,6 +950,15 @@ class AppSizeTokens {
   final double brandMarkSizePhone;
   final double brandNamePhone;
   final double brandSubPhone;
+
+  /// 点大小滑标的取值范围（稿 01 端点标注 0.5 px / 8 px；上限只是 UI 量程，
+  /// 真正的合法性由 native 判定）。
+  final double pointSizeMin;
+  final double pointSizeMax;
+  final double pointSizeStep;
+  final double heightMultMin;
+  final double heightMultMax;
+  final double heightMultStep;
   final double grabHandleWidth;
   final double grabHandleHeight;
 
@@ -1035,6 +1056,12 @@ class AppSizeTokens {
       brandMarkSizePhone: mix(a.brandMarkSizePhone, b.brandMarkSizePhone),
       brandNamePhone: mix(a.brandNamePhone, b.brandNamePhone),
       brandSubPhone: mix(a.brandSubPhone, b.brandSubPhone),
+      pointSizeMin: mix(a.pointSizeMin, b.pointSizeMin),
+      pointSizeMax: mix(a.pointSizeMax, b.pointSizeMax),
+      pointSizeStep: mix(a.pointSizeStep, b.pointSizeStep),
+      heightMultMin: mix(a.heightMultMin, b.heightMultMin),
+      heightMultMax: mix(a.heightMultMax, b.heightMultMax),
+      heightMultStep: mix(a.heightMultStep, b.heightMultStep),
       grabHandleWidth: mix(a.grabHandleWidth, b.grabHandleWidth),
       grabHandleHeight: mix(a.grabHandleHeight, b.grabHandleHeight),
     );

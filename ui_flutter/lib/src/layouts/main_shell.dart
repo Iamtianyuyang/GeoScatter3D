@@ -5,6 +5,7 @@ import '../presentation/viewport_controller.dart';
 import '../presentation/viewport_controller_factory.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/appearance_panel.dart';
 import '../widgets/axis_gizmo.dart';
 import '../widgets/inspector_panel.dart';
 import '../widgets/shell_chrome.dart';

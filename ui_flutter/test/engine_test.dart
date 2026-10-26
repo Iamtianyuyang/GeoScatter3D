@@ -165,9 +165,7 @@ void _controlPlaneE2E() {
           'method': 'actions.list',
         });
         final actions = listed['result']['actions'] as List;
-        final names = actions
-            .map((a) => (a as Map)['name'] as String)
-            .toSet();
+        final names = actions.map((a) => (a as Map)['name'] as String).toSet();
         // 动作集是「引擎真实能力」的清单：这里断言完整集合，防止某个
         // 注册函数悄悄掉链子（例如提前 return 少注册一族动作）。
         expect(names, {
@@ -209,10 +207,18 @@ void _controlPlaneE2E() {
           });
           final schema =
               (describedAction['result']['action']['result_schema']
-                  as Map)['properties'] as Map<String, dynamic>;
+                      as Map)['properties']
+                  as Map<String, dynamic>;
           expect(
             schema.keys,
-            containsAll(['ok', 'code', 'state', 'warnings', 'evidence', 'error']),
+            containsAll([
+              'ok',
+              'code',
+              'state',
+              'warnings',
+              'evidence',
+              'error',
+            ]),
             reason: '$actionName 的信封 schema 不完整',
           );
           expect(schema['ok']['type'], 'boolean');
@@ -272,8 +278,10 @@ void _controlPlaneE2E() {
           'params': {'action': 'diagnostics.get'},
         });
         final declaredStateKeys =
-            (((diagDeclared['result']['action']['result_schema'] as Map)
-                        ['properties'] as Map)['state'] as Map)['properties']
+            (((diagDeclared['result']['action']['result_schema']
+                            as Map)['properties']
+                        as Map)['state']
+                    as Map)['properties']
                 as Map;
         expect(
           diagState.keys.toSet(),
@@ -281,7 +289,8 @@ void _controlPlaneE2E() {
           reason: 'diagnostics.get 的实际返回与 result_schema 漂移',
         );
         final declaredCameraKeys =
-            ((declaredStateKeys['camera'] as Map)['properties'] as Map).keys.toSet();
+            ((declaredStateKeys['camera'] as Map)['properties'] as Map).keys
+                .toSet();
         expect(
           (diagState['camera'] as Map).keys.toSet(),
           declaredCameraKeys,
@@ -309,6 +318,108 @@ void _controlPlaneE2E() {
           'params': {'action': 'diagnostics.get'},
         });
         expect(afterSize['result']['state']['render']['point_size'], 3.5);
+
+        // ── task-4 契约：显示域每一项动作在真引擎上的正/负向语义 ──
+        // 界面上每个控件都走这些动作，所以这里的拒绝必须是真的拒绝，
+        // 而不是前端夹取出来的"看起来合法"。
+        Future<Map<String, dynamic>> invoke(
+          String action, [
+          Map<String, Object?> params = const {},
+        ]) async {
+          final reply = await call({
+            'jsonrpc': '2.0',
+            'id': 60,
+            'method': 'actions.invoke',
+            'params': {'action': action, 'params': params},
+          });
+          return reply['result'] as Map<String, dynamic>;
+        }
+
+        for (final index in <int>[0, 8]) {
+          final mapped = await invoke('render.set_colormap_index', {
+            'index': index,
+          });
+          expect(mapped['ok'], isTrue, reason: '色表 $index 必须可用：$mapped');
+          expect(mapped['state']['colormap_index'], index);
+          final readBack = await invoke('diagnostics.get');
+          expect(
+            readBack['state']['render']['colormap_index'],
+            index,
+            reason: '色表切换要能被诊断读回',
+          );
+        }
+
+        final zeroSize = await invoke('render.set_point_size', {'size': 0});
+        expect(zeroSize['ok'], isFalse, reason: 'size=0 不许被静默接受');
+        expect(zeroSize['code'], 'invalid_params');
+
+        final shapeOut = await invoke('render.set_point_shape', {'shape': 9});
+        expect(shapeOut['ok'], isFalse, reason: 'shape=9 越界必须被拒：$shapeOut');
+        expect(shapeOut['code'], 'invalid_params');
+        // 拒绝之后当前形状不能被改动（前端因此可以安全地保留旧值显示）。
+        final afterShape = await invoke('diagnostics.get');
+        expect(
+          afterShape['state']['render']['point_shape'],
+          anyOf(0, 1, 2, 3),
+          reason: '越界请求之后形状仍是合法值：${afterShape['state']['render']}',
+        );
+
+        final shaped = await invoke('render.set_point_shape', {'shape': 2});
+        expect(shaped['ok'], isTrue);
+        expect(shaped['state']['point_shape'], 2);
+
+        final exaggerated = await invoke('render.set_height_exaggeration', {
+          'mult': 2,
+        });
+        expect(exaggerated['ok'], isTrue);
+        expect(exaggerated['state']['height_mult'], 2);
+        final badMult = await invoke('render.set_height_exaggeration', {
+          'mult': 0,
+        });
+        expect(badMult['ok'], isFalse, reason: '高程夸张必须 > 0');
+        expect(badMult['code'], 'invalid_params');
+
+        // 背景色：原生把 RGBA 原样回读，界面显示"当前背景（原生回读）"。
+        final background = await invoke('render.set_background', {
+          'r': 0.03,
+          'g': 0.07,
+          'b': 0.12,
+          'a': 1.0,
+        });
+        expect(background['ok'], isTrue);
+        expect(background['state']['background'], <double>[
+          0.03,
+          0.07,
+          0.12,
+          1.0,
+        ], reason: "背景要能被读回，界面才有资格显示当前值");
+
+        // 数值裁切：bool 参数经 JSON 通道原样到达。
+        final clipped = await invoke('render.set_value_clip', {
+          'enabled': true,
+          'min': 1.0,
+          'max': 9.0,
+        });
+        expect(clipped['ok'], isTrue, reason: '$clipped');
+        expect(clipped['state']['value_clip_enabled'], isTrue);
+        expect(clipped['state']['value_clip_min'], 1.0);
+        expect(clipped['state']['value_clip_max'], 9.0);
+        final unclip = await invoke('render.set_value_clip', {
+          'enabled': false,
+          'min': 1.0,
+          'max': 9.0,
+        });
+        expect(unclip['state']['value_clip_enabled'], isFalse);
+
+        // 导航球：0..5 全部可用，且回读把轴号原样带回来（界面中心字母靠它）。
+        for (final axis in <int>[4, 5, 0, 1, 2, 3]) {
+          final turned = await invoke('camera.gizmo_axis', {'axis': axis});
+          expect(turned['ok'], isTrue, reason: '轴 $axis 必须可达：$turned');
+          expect(turned['state']['axis'], axis);
+        }
+        final badAxis = await invoke('camera.gizmo_axis', {'axis': 6});
+        expect(badAxis['ok'], isFalse, reason: '轴 6 越界必须被拒');
+        expect(badAxis['code'], 'invalid_params');
 
         // 新增族：属性源选择 + 拾取 + 缓存 + 导出。
         final heightSource = await call({
@@ -358,7 +469,10 @@ void _controlPlaneE2E() {
         final statsState = stats['result']['state'] as Map;
         final statCount = statsState['count'] as int;
         expect(statCount, greaterThan(0));
-        expect(statsState['min'] as num, lessThanOrEqualTo(statsState['max'] as num));
+        expect(
+          statsState['min'] as num,
+          lessThanOrEqualTo(statsState['max'] as num),
+        );
         expect(statsState['mean'] as num, isNotNull);
         expect(statsState['std_dev'] as num, greaterThanOrEqualTo(0));
         final histogram = (statsState['histogram'] as List).cast<int>();
@@ -401,8 +515,14 @@ void _controlPlaneE2E() {
         // 副作用必须可验证：相机真的动了，且新的位姿被回读出来。
         expect(gizmoState['camera']['position'], isA<List>());
         expect(
-          (gizmoState['camera']['position'] as List).map((v) => (v as num).round()).toList(),
-          isNot((beforeGizmo['position'] as List).map((v) => (v as num).round()).toList()),
+          (gizmoState['camera']['position'] as List)
+              .map((v) => (v as num).round())
+              .toList(),
+          isNot(
+            (beforeGizmo['position'] as List)
+                .map((v) => (v as num).round())
+                .toList(),
+          ),
           reason: '预置视角没有改变相机位姿',
         );
         // 越界一律拒绝，不夹到最近的合法视角。
@@ -474,10 +594,7 @@ void _controlPlaneE2E() {
         final exportedFile = File(exportPath);
         expect(exportedFile.existsSync(), isTrue);
         expect(exportedFile.lengthSync(), greaterThan(16));
-        expect(
-          exportedFile.readAsLinesSync().first,
-          'x,y,z,value',
-        );
+        expect(exportedFile.readAsLinesSync().first, 'x,y,z,value');
         exportedFile.deleteSync();
 
         // 视觉证据：先真实出一帧，再让 frame.capture_png 把最近一帧编码成 PNG。
@@ -501,10 +618,16 @@ void _controlPlaneE2E() {
         final pngBytes = base64Decode(evidence['base64'] as String);
         expect(pngBytes.length, byteLength);
         // PNG 签名 89 50 4E 47 0D 0A 1A 0A
-        expect(
-          pngBytes.sublist(0, 8),
-          [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
-        );
+        expect(pngBytes.sublist(0, 8), [
+          0x89,
+          0x50,
+          0x4E,
+          0x47,
+          0x0D,
+          0x0A,
+          0x1A,
+          0x0A,
+        ]);
         // IHDR：宽度与高度为大端 32 位，位于偏移 16/20。
         int readUint32(List<int> b, int offset) =>
             (b[offset] << 24) |
@@ -667,10 +790,13 @@ void _mcpFacadeE2E() {
             'frame.capture_png',
           ]),
         );
-        final schema = (toolsList['result']['tools'] as List)
-            .cast<Map<String, dynamic>>()
-            .firstWhere((t) => t['name'] == 'camera.input')['inputSchema']
-            as Map<String, dynamic>;
+        final schema =
+            (toolsList['result']['tools'] as List)
+                    .cast<Map<String, dynamic>>()
+                    .firstWhere(
+                      (t) => t['name'] == 'camera.input',
+                    )['inputSchema']
+                as Map<String, dynamic>;
         expect(
           (schema['properties'] as Map<String, dynamic>).keys,
           containsAll(['rotDx', 'rotDy', 'panDx', 'panDy', 'scrollY']),
@@ -678,8 +804,9 @@ void _mcpFacadeE2E() {
 
         // 一致性不是靠约定：每个工具的 inputSchema / outputSchema 必须与
         // 注册表声明逐字段相等（facade 只做转发，不翻译、不裁剪）。
-        for (final tool in (toolsList['result']['tools'] as List)
-            .cast<Map<String, dynamic>>()) {
+        for (final tool
+            in (toolsList['result']['tools'] as List)
+                .cast<Map<String, dynamic>>()) {
           expect(
             tool['outputSchema'],
             isA<Map<String, dynamic>>(),
@@ -702,10 +829,7 @@ void _mcpFacadeE2E() {
           'jsonrpc': '2.0',
           'id': 3,
           'method': 'tools/call',
-          'params': {
-            'name': 'camera.reset',
-            'arguments': <String, Object?>{},
-          },
+          'params': {'name': 'camera.reset', 'arguments': <String, Object?>{}},
         });
         expect(called['result']['isError'], isFalse, reason: '$called');
         // structuredContent 是按 result_schema 校验过的类型化结果。
@@ -725,10 +849,7 @@ void _mcpFacadeE2E() {
           'jsonrpc': '2.0',
           'id': 4,
           'method': 'tools/call',
-          'params': {
-            'name': 'camera.ghost',
-            'arguments': <String, Object?>{},
-          },
+          'params': {'name': 'camera.ghost', 'arguments': <String, Object?>{}},
         });
         expect(rejected['result']['isError'], isTrue);
         final rejectedEnvelope =
@@ -791,14 +912,18 @@ void _mcpFacadeE2E() {
           stderrEncoding: utf8,
         );
         expect(status.exitCode, 0, reason: '${status.stderr}');
-        final report = jsonDecode(status.stdout as String) as Map<String, dynamic>;
+        final report =
+            jsonDecode(status.stdout as String) as Map<String, dynamic>;
         expect(report['reachable'], isTrue);
         expect(report['action_count'], 25);
         expect(report['endpoint_source'], endpointFile.path);
         // 端点里的 pid 就是当前测试进程：残留判定走真进程表，不是猜的。
         expect(report['endpoint_pid'], pid);
-        expect(report.containsKey('code'), isFalse,
-            reason: '宓主存活时不得误报 stale_endpoint');
+        expect(
+          report.containsKey('code'),
+          isFalse,
+          reason: '宓主存活时不得误报 stale_endpoint',
+        );
 
         /*
          * 残留端点：上一轮被强杀/关窗留下的文件（引擎只在 controlStop 时删）。
@@ -866,7 +991,8 @@ void _mcpFacadeE2E() {
         // ① 成功：退出码 0，ok=true，并回读提交后的状态。
         final cliList = await cli(['--actions']);
         expect(cliList.exitCode, 0, reason: '${cliList.stderr}');
-        final cliActions = jsonDecode(cliList.stdout as String)['actions'] as List;
+        final cliActions =
+            jsonDecode(cliList.stdout as String)['actions'] as List;
         expect(cliActions.length, 25, reason: 'CLI 必须看到同一份动作集');
         expect(
           cliActions.every((a) => (a as Map)['bound'] == true),
@@ -874,9 +1000,18 @@ void _mcpFacadeE2E() {
           reason: '引擎宿主上这些动作都应已绑定执行体',
         );
 
-        final cliInvoke = await cli(['--invoke', 'render.set_point_size', '{"size":2.25}']);
-        expect(cliInvoke.exitCode, 0, reason: '${cliInvoke.stdout}${cliInvoke.stderr}');
-        final cliEnvelope = jsonDecode(cliInvoke.stdout as String) as Map<String, dynamic>;
+        final cliInvoke = await cli([
+          '--invoke',
+          'render.set_point_size',
+          '{"size":2.25}',
+        ]);
+        expect(
+          cliInvoke.exitCode,
+          0,
+          reason: '${cliInvoke.stdout}${cliInvoke.stderr}',
+        );
+        final cliEnvelope =
+            jsonDecode(cliInvoke.stdout as String) as Map<String, dynamic>;
         expect(cliEnvelope['ok'], isTrue);
         expect(cliEnvelope['state']['point_size'], 2.25);
 

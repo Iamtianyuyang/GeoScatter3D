@@ -20,12 +20,17 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
     this.failure,
     this.datasetLabelText = 'terrain.gs3d',
     this.statusText,
+    this.handler,
   });
 
   final List<ActionCall> calls = <ActionCall>[];
   @override
   final bool ready;
   final ActionOutcome? failure;
+
+  /// 可注入的"引擎行为"：返回回读 state 或拒绝信封，用来模拟原生语义。
+  final ActionOutcome? Function(String action, Map<String, Object?> params)?
+  handler;
   final String datasetLabelText;
   final String? statusText;
   Map<String, Object?>? diagnosticsSnapshot;
@@ -36,6 +41,8 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
     Map<String, Object?> params = const {},
   ]) {
     calls.add(ActionCall(action, Map<String, Object?>.of(params)));
+    final injected = handler?.call(action, params);
+    if (injected != null) return injected;
     return failure ?? const ActionOutcome(ok: true, state: {'applied': true});
   }
 

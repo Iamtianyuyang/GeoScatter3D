@@ -82,37 +82,6 @@ class DataPanel extends StatelessWidget {
   }
 }
 
-/// 显示与外观（内容由 task-4 接通）。
-class AppearancePanel extends StatelessWidget {
-  const AppearancePanel({super.key, required this.service});
-
-  final ViewportController service;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: service,
-      builder: (context, child) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: const <Widget>[
-          PanelSection(
-            title: 'POINT RENDERING',
-            trailing: StatusTag(label: '待接线'),
-            children: <Widget>[
-              NoticeBox(
-                lede: '说明',
-                text:
-                    '：以上参数 Native 已支持，Flutter 界面尚需通过 '
-                    'executeAction 连接，色表名称采用前端固定映射。',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 拾取与区域统计（内容由 task-6 接通）。
 class AnalysisPanel extends StatelessWidget {
   const AnalysisPanel({super.key, required this.service});
