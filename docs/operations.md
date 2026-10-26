@@ -25,9 +25,9 @@
 
 | 枚举值 | 配置字符串 | 设计意图（源码注释） | 入口文件 | 当前完成度 |
 |---|---|---|---|---|
-| `kWorkbench` (0) | `workbench` | 方案 A：菜单栏 + 左右停靠面板 + 状态栏 | `src/ui/UiRoot.cpp`（docking 编排）、`src/ui/AppChrome.cpp`（顶栏/状态栏/菜单） | **唯一实际渲染的布局** |
-| `kFloatingDock` (1) | `floating-dock` | 方案 B：视口全沉浸 + 底部悬浮胶囊 Dock + 弹出卡片（Telegram 风），所有面板功能收进 Dock 弹出卡片 | `include/ui/layouts/floating_dock/FloatingDockLayout.hpp` + `src/ui/layouts/floating_dock/FloatingDockLayout.cpp`（`draw_floating_dock_overlay`） | 已由布局注册表分发 |
-| `kAnalysisRail` (2) | `analysis-rail` / `rail` | 方案 C：暗色图标轨 + 互斥抽屉 + 右侧分析卡片 | `include/ui/layouts/analysis_rail/AnalysisRailLayout.hpp` + `src/ui/layouts/analysis_rail/AnalysisRailLayout.cpp`（`draw_analysis_rail_overlay`） | 已由布局注册表分发 |
+| `kWorkbench` (0) | `workbench` | 方案 A：菜单栏 + 左右停靠面板 + 状态栏 | **历史入口**：`src/ui/UiRoot.cpp`、`src/ui/AppChrome.cpp`（随 ImGui 前端删除）。枚举与解析仍在：`include/app/AppState.hpp:26` `UiLayoutMode` / `ui_layout_from_string` | **唯一有视觉效果的布局**（界面由 Flutter 呈现） |
+| `kFloatingDock` (1) | `floating-dock` | 方案 B：视口全沉浸 + 底部悬浮胶囊 Dock | **历史入口**：`src/ui/layouts/floating_dock/FloatingDockLayout.cpp`（已删除）；注册表分发仍在 `src/ui/layouts/LayoutRegistry.cpp` | 仅注册表条目，无绘制代码 |
+| `kAnalysisRail` (2) | `analysis-rail` / `rail` | 方案 C：暗色图标轨 + 互斥抽屉 | **历史入口**：`src/ui/layouts/analysis_rail/AnalysisRailLayout.cpp`（已删除）；同上仍由 `LayoutRegistry.cpp` 分发 | 仅注册表条目，无绘制代码 |
 
 **完成度结论（TIA-151 实测）**：TIA-111（commit 4a6fa80）已移除
 `UiRoot::draw()` 的三布局分发，当前代码里 `ui_layout_mode` 只有两处读取：
@@ -53,7 +53,7 @@
 
 ### 1.2 主题：5 套（代码默认深色，配置默认浅色覆盖）
 
-`ThemeId` 枚举（`include/ui/Theme.hpp:14-23`），token 定义 `src/ui/Theme.cpp`：
+`ThemeId` 枚举（`include/ui/Theme.hpp:14-23`），token 定义 `src/ui/color/Theme.cpp`：
 
 | ThemeId | 配置 id | 菜单名（中文） | 明暗 (`dark`) | 默认性 |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@
 
 - 切换入口：菜单 视图→主题（`AppChrome.cpp` `draw_theme_menu`，5 套全列）；
   运行期切换写入 `%APPDATA%\geoscatter3d\preferences.toml` / Linux
-  `~/.config/geoscatter3d/preferences.toml` 的 `[ui]` 段，不回写 `viewer.toml`。
+  `user_config_directory()/preferences.toml`（`src/app/config/UserPreferences.cpp:19`：Windows 为 `%APPDATA%\geoscatter3d\`，POSIX 为 `~/.config/geoscatter3d/`，可用 `GS3D_USER_CONFIG_DIR` 覆盖） 的 `[ui]` 段，不回写 `viewer.toml`。
 - 控制面 `menu.view.theme` 的 `set_value` 按 `value % 4` 归一
   （`src/control/MenuComponents.cpp`），**只能到达主题 0-3，高对比 (4) 不可达**
   —— 已知边界，驱动时注意。
@@ -82,16 +82,16 @@
 `AppState::panels`（构造上保证一致，`tests/ComponentRegistryTests.cpp` 强制
 1:1 覆盖）：
 
-| PanelId | 控制面 id | 名称 | 默认可见 | 实现文件 |
+| PanelId | 控制面 id | 名称 | 默认可见 | 现状载体 / 历史实现 |
 |---|---|---|---|---|
-| `kDataset` | `panel.dataset` | 项目 | 开 | `src/ui/DatasetPanel.cpp` |
-| `kRenderSettings` | `panel.render_settings` | 属性 | 开 | `src/ui/RenderSettingsPanel.cpp` |
-| `kNavigationMap` | `panel.navigation_map` | 导航图 | 开 | `src/ui/NavigationMapPanel.cpp` |
-| `kMeasurement` | `panel.measurement` | 测量 | 开 | `src/ui/MeasurementPanel.cpp` |
-| `kRegionStats` | `panel.region_stats` | 区域统计 | 开 | `src/ui/RegionStatsPanel.cpp` |
-| `kPerformance` | `panel.performance` | 性能（帧率/流式诊断） | 关 | `src/ui/AuxiliaryPanels.cpp` |
-| `kTileInspector` | `panel.tile_inspector` | 瓦片（调试） | 关 | `src/ui/AuxiliaryPanels.cpp` |
-| `kLodView` | `panel.lod_view` | 细节层级（调试） | 关 | `src/ui/AuxiliaryPanels.cpp` |
+| `kDataset` | `panel.dataset` | 项目 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.dataset` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kRenderSettings` | `panel.render_settings` | 属性 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.render_settings` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kNavigationMap` | `panel.navigation_map` | 导航图 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.navigation_map` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kMeasurement` | `panel.measurement` | 测量 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.measurement` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kRegionStats` | `panel.region_stats` | 区域统计 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.region_stats` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kPerformance` | `panel.performance` | 性能（帧率/流式诊断） | 关 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.performance` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kTileInspector` | `panel.tile_inspector` | 瓦片（调试） | 关 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.tile_inspector` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kLodView` | `panel.lod_view` | 细节层级（调试） | 关 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.lod_view` 反射）；**历史**：ImGui 绘制文件已删除 |
 
 默认可见性定义：`AppState.hpp` `PanelVisibilityState`（业务面板开、性能/调试面板关，
 TIA-92 决策）。日志面板已下线，不在注册表中。
@@ -127,7 +127,10 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 读写 `AppState`，不直接触碰渲染资源；渲染状态由 `ViewerFrameStateSynchronizer`
 每帧镜像进 `AppState`。
 
-**一次帧循环里 UI 与渲染的交接**（`ViewerApp::run()`，逐行核验）：
+**一次帧循环里 UI 与渲染的交接**（**历史**：以下为已删除的
+`ViewerApp::run()` ImGui 主循环逐行核验记录，保留是为了说明 `AppState` 的写入次序；
+现行帧编排在 `src/ffi/EngineHost.cpp` 渲染线程循环，`ViewportFrameRenderer` /
+`ViewerFrameStateSynchronizer` 等载体已不存在）：
 
 1. `frame_state_synchronizer.synchronize()`：真实渲染状态（fps/可见点数/瓦片/相机）
    写入 `AppState`；
@@ -175,6 +178,10 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 
 ### 3.2 命令行参数表
 
+> 下表**整体属于历史**：`src/main.cpp` 与原生 exe 已于 2026-10-26 删除，表内参数
+> 当前没有任何代码解析（实测 `grep -- "--no-welcome"` 在 src/ 为 0 命中）。
+> TOML 侧键仍由 `src/app/AppConfig.cpp` + `src/app/config/*` 解析。
+
 | 参数 | 含义（实现位置：`src/app/AppConfig.cpp` / `src/main.cpp`） |
 |---|---|
 | `--config <path>` / `-c` | 指定 TOML 配置（默认 `config/viewer.toml`） |
@@ -183,10 +190,10 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 | `--csv <file>` | CSV 输入，启动时转换生成 GS3D + LOD/tile |
 | `--dat <file>` | 同 csv，分隔符自动检测（逗号/制表/空白） |
 | `--validation` | 启用 Vulkan validation layers（调试用） |
-| `--control-plane` | 启用控制面，默认端口 **12735**（只绑 127.0.0.1） |
+| `--control-plane` | 启用控制面，默认端口 **12735**（只绑 127.0.0.1）。**已无实现**：现行开法是环境变量 `GS3D_CONTROL_PORT` 或 `gs3d_engine_control_start()`，见 §4.5 |
 | `--control-plane=PORT` / `--control-plane PORT` | 指定端口（下个参数为纯数字时视为端口） |
 | `--headless` | 隐藏窗口运行（渲染/截图路径与 GUI 一致；需要可用 GPU 与桌面会话）。**同时忽略持久化布局** `ui_layout_ini_path`（TIA-151：该 ini 可能记录其他视口上的窗口，ImGui 多视口会为它们创建可见原生窗口——既闯入桌面又让主窗口截图缺内容） |
-| `--no-welcome` | 跳过欢迎窗口直接进入查看器（**自动化流程必须带**，见第 5 节） |
+| `--no-welcome` | 跳过欢迎窗口直接进入查看器。**已无实现**：欢迎窗口随原生 exe 删除，现行自动化规范见 §5（默认不启动 GUI Runner） |
 
 端口被占用时控制面启动失败但应用继续以 GUI 方式运行，不崩溃（实测日志行为）。
 
@@ -298,8 +305,10 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
   先 `toggle` 再 `screenshot`，截图里就能看到效果（帧同步，不会截到上一帧）。
   （UI 保存面板路径的截图才裁剪到活动主视口画布区域；控制面截图不裁剪。）
 - `toggle`/`set_value`/`click` 在帧边界应用，返回时已生效（结果含新状态）。
-- `--headless` 下控制面与截图路径完全一致（实测 2054x1242 PNG 正常回读；
-  隐藏窗口时 swapchain acquire/present 正常，validation layers 无 VUID 报错）。
+- **历史**：旧条文记录 `--headless` 下控制面与截图路径完全一致（实测
+  2054x1242 PNG 正常回读、swapchain acquire/present 无 VUID 报错）。`--headless`
+  与该 swapchain 截图路径已随原生 viewer 删除；现行离屏取证走已注册动作
+  `frame.capture_png`（原生显存回读）或 Dart `RepaintBoundary`。
 - 组件清单以 `list_components` 实时返回为准；29 个组件 = 8 面板 + viewport.main
   + 9 菜单 + 6 工具栏 + 状态栏 + 2 overlay + 导航球 + 视口画布。
 
@@ -311,11 +320,15 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
 1. **禁止任何 OS 级桌面/窗口截屏**：BitBlt / PrintWindow / 截图工具
    （PowerToys、微信、PIL ImageGrab 等）一律不得用于取证截图；也不得让
    窗口获得前台焦点。
-2. **取图一律走控制面 `screenshot`（swapchain 回读）**，输出=完整客户区、
-   与实际渲染分辨率一致、不受遮挡影响。
-3. **全程隐藏窗口**：自动化启动必须 `--headless`（窗口创建即隐藏，
-   `GLFW_VISIBLE=false`）+ `--no-welcome`；`--headless` 已保证不加载
-   持久化布局、不创建可见原生窗口（TIA-151 实测：运行期间枚举顶层窗口
+2. **取图一律走原生回读通道**：已注册动作 `frame.capture_png`（引擎显存回读，
+   证据进 `evidence.base64`）或 Dart 侧 `RepaintBoundary` 内存回读；输出与实际渲染
+   分辨率一致、不受遮挡影响。**历史**：旧条文写的控制面 `screenshot`
+   （swapchain 全幅回读）已随 viewer 删除——当前宿主注入空 `CaptureCallbacks`，
+   该方法返回 `-32000 "screenshot unavailable (no capture backend)"`（见 §4.9）。
+3. **自动化默认不启动 GUI Runner**：需要真引擎证据走
+   `GS3D_ENGINE_E2E=1 flutter test`（引擎在测试进程内起落，无窗口可抢焦点）。
+   **历史**：旧条文要求 `--headless`（`GLFW_VISIBLE=false`）+ `--no-welcome`，
+   这两个开关连同原生 exe 一起删除，现在没有任何东西解析它们（TIA-151 实测：运行期间枚举顶层窗口
    全部 `IsWindowVisible=False`、`MainWindowHandle=0`）。
 4. 验证窗口未出现（运行期间可执行）：
 

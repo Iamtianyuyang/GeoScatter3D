@@ -2,6 +2,10 @@
 
 > 本文档为 GeoScatter3D 项目在接入 `cpp-cuda-vulkan-studio` 治理体系后的**核心规则与中间产物规范**（Rules Intermediate Artifact）。
 > 本规范统摄所有参与本项目的智能体与开发人员，定义不可违背红线、架构解耦标准、过程状态机及技术叠加层契约。
+> **规则单一真相**：红线、四道质量门禁与控制面动作契约以仓库根 `AGENTS.md` 为准；
+> 本文件承载 CppStudio 治理状态机与技术叠加层细则；文档地图见
+> [`docs/index.md`](index.md)。标有 **历史** 的条目保留事故背景，但其指令对象已不存在，
+> 不得照做（例：`--no-welcome`、控制面 `quit`/`screenshot`、`--headless`、ImGui `ui_scale`）。
 
 ---
 
@@ -37,9 +41,9 @@ CppStudio state: <Standard|Investigative|Governed|Recovery>; reason=<依据>; ev
 
 | 编号 | 核心红线 | 详细要求与历史背景 |
 | :--- | :--- | :--- |
-| **#1** | **自动化驱动退出规范** | 自动化驱动必须带 `--no-welcome` 启动，必须通过控制面 `quit` 正常退出；退出后必须验证 `GeoScatter3D.exe` 进程已完全销毁，严禁残留僵尸进程（背景：TIA-150 曾堆叠 7 个卡在欢迎界面的后台进程锁死显存）。 |
-| **#2** | **严禁操作系统级桌面截屏** | 自动化验证取图**唯一合法途径**是控制面 `screenshot` 命令（通过 Vulkan swapchain 全幅回读客户区）；**严禁**使用 BitBlt、PrintWindow、OS 级截屏工具或抢夺前台焦点；自动化必须全流程带 `--headless` 运行（背景：TIA-151 截屏曾闯入用户工作桌面）。 |
-| **#3** | **UI 缩放与 Vulkan 链解耦** | `ui_scale_multiplier` 仅作用于 ImGui 字体与控件尺寸（`ScaleAllSizes`），**严禁**流入 Vulkan 离屏 Framebuffer、Swapchain、管线视口和拾取回读的像素尺寸计算链。 |
+| **#1** | **自动化进程善后** | 当前唯一宿主是 Flutter Runner `ui_flutter.exe`（引擎在同进程内，无子进程）。自动化**默认不启动 GUI Runner**：需要真引擎证据走 `GS3D_ENGINE_E2E=1 flutter test`。确需启动时后台拉起并记 PID、不抢前台焦点，收尾必须 `Get-Process -Name ui_flutter` 为空，并清掉残留端点文件 `Release/tmp/gs3d-control.json`（关窗与强杀都不删它，只有 `controlStop()`/引擎销毁会删）。**历史**：旧条文要求 `--no-welcome` 启动 + 控制面 `quit` 退出 + 核对 `GeoScatter3D.exe` 消亡——原生 exe、欢迎窗口与 `quit` 方法均已随前端全量迁移到 Flutter 而删除。背景仍有效：TIA-150 曾堆叠 7 个后台进程锁死显存。 |
+| **#2** | **严禁操作系统级桌面截屏** | 取图**唯一合法途径**是已注册动作 `frame.capture_png`（原生显存回读，证据进 `evidence.base64`）或 Dart 侧 `RepaintBoundary` 内存回读；**严禁** BitBlt、PrintWindow、OS 级截屏工具与抢夺前台焦点。**历史**：旧条文指定的控制面 `screenshot` 方法与 `--headless` 隐藏窗口随 viewer 一起删除——当前宿主注入空 `CaptureCallbacks`，该 TCP 方法返回 `-32000 "screenshot unavailable (no capture backend)"`（见 docs/operations.md §4.9 第 2 条）。背景：TIA-151 截屏曾闯入用户工作桌面。 |
+| **#3** | **UI 缩放与渲染尺寸链解耦** | **历史**：`ui_scale_multiplier` 原指 ImGui 的 `ScaleAllSizes` 外观系数，该实现已随 viewer 删除。现行等价红线：Flutter 侧「逻辑像素 × `devicePixelRatio`」只用于算出交给引擎的**物理像素尺寸**（`ui_flutter/lib/src/widgets/viewport_canvas.dart`），并经已注册动作 `render.set_view_scale` 提交；**严禁**把任何 UI 外观缩放系数混进引擎几何/拾取回读的像素计算。 |
 | **#4** | **GPU Pick 单次运行稳定性** | 渲染输出写出的 `point_id`（1-based）仅保证**在当前单次进程生命周期内稳定**，严禁将其作为持久化 ID 写入文件、工程快照或跨进程引用。 |
 | **#5** | **格式版本强校验** | 强制采用显式小端 IEEE-754 GS3D v2 格式；LOD v1 已经全面废弃，读取端遇 v1 必须显式报错拒绝；Tile 读取端必须按数据头声明的 `point_stride` 逐块强校验，严禁静默容忍 stride 不匹配或空洞数据。 |
 | **#6** | **废弃配置严禁死灰复燃** | `max_visible_tiles` 与 `auto_save_sidecar` 已被永久废弃；禁止在配置、代码中重新引入无消费者消费的配置参数。 |
@@ -47,8 +51,8 @@ CppStudio state: <Standard|Investigative|Governed|Recovery>; reason=<依据>; ev
 | **#8** | **立即模式 UI 心智模型** | UI 每帧从零构建，严禁在 UI 回调中保存控件指针或持久对象；耗时计算禁止放在 ImGui 绘制循环内；所有业务状态必须由外部模型持有。 |
 | **#9** | **ImGui ID 栈与配对严谨性** | 循环与动态列表中必须使用 `PushID`/`PopID` 或带 `##` 唯一标识；`Begin` 返回 false 时仍须调用 `End()`；而 `BeginChild` / `BeginTable` / `BeginPopup` 返回 false 时严禁调用对应 `End`。 |
 | **#10** | **数据层依赖单向性** | `data` 模块是基础文件格式与内存数据抽象层，**绝对禁止**反向 `#include "preprocess/..."`；公共统计结构必须统一下沉到 `data` 或 `core`。 |
-| **#11** | **图形句柄不穿透到业务与 UI** | `AppState.hpp` 及各 UI 面板头文件**禁止直接包含 `<vulkan/vulkan.h>`**；纹理对象在 UI 层一律以不透明类型（`ImTextureID` 或 `uint64_t`）传递。 |
-| **#12** | **工程护栏与行数预算** | `scripts/check_engineering_guardrails.py` 设定的单文件行数预算（`ViewerApp.cpp: 912`, `ViewerApp::run(): 716`, `UiRoot.cpp: 1207`, `AppConfig.cpp: 763`）是硬性上限；重构与新增代码只允许下降，严禁超标。 |
+| **#11** | **图形句柄不穿透到业务与 UI** | `AppState.hpp` 及呈现层头文件**禁止直接包含 `<vulkan/vulkan.h>`**；纹理一律以不透明句柄 `include/core/TextureHandle.hpp` 传递。**历史**：旧条文里的 `ImTextureID` 属已删除的 ImGui 前端。 |
+| **#12** | **工程护栏与行数预算** | `scripts/check_engineering_guardrails.py` 的行数预算是硬性上限，只允许下降。当前生效项：`LINE_BUDGETS = {src/app/AppConfig.cpp: 763}`、`AGGREGATE_LINE_BUDGETS = {include/app/AppState.hpp: 660}`、`FFI_METHOD_BRANCH_BASELINE = {src/ffi/geoscatter3d_ffi.cpp: 12}`。**历史**：`ViewerApp.cpp: 912` / `ViewerApp::run(): 716` / `UiRoot.cpp: 1207` / `ViewerAppGpuPick.hpp: 530` / `ViewerAppTileStreaming.cpp: 1030` 已随 viewer 死代码删除，预算项同步移除（护栏脚本自己会因预算目标缺失而报错，这就是它承重的证明）。 |
 
 ---
 
@@ -59,11 +63,13 @@ CppStudio state: <Standard|Investigative|Governed|Recovery>; reason=<依据>; ev
 ```mermaid
 flowchart TD
     subgraph CurrentCoupling["当前高耦合现状"]
-        VULKAN["<vulkan/vulkan.h>"] --> APPSTATE["AppState 上帝对象 (666 lines)"]
+        %% 下图为 2026-08 的依赖快照（仅历史）：ViewerApp/UI 面板/休眠代码
+        %% 已随前端迁移到 Flutter 删除；StatisticsPass 反向包含已改为 include/data/DataSchema.hpp
+        VULKAN["<vulkan/vulkan.h>"] --> APPSTATE["AppState 聚合根 (实测 640 行)"]
         APPSTATE <--> UI["UI 面板 (37处依赖)"]
         DORMANT["方案 B/C 休眠代码 (5500+ lines)"] --> UI
-        APPSTATE <--> VIEWER["ViewerApp::run() (700 lines)"]
-        PRE["preprocess/StatisticsPass.hpp"] --> DATA["data/CsvChunkReader.cpp"]
+        APPSTATE <--> VIEWER["ViewerApp::run() (已删除)"]
+        PRE["preprocess/StatisticsPass.hpp (已无此反向包含)"] --> DATA["data/DataSchema.hpp"]
     end
 
     subgraph TargetDecoupled["解耦目标架构"]
@@ -83,15 +89,14 @@ flowchart TD
   2. 提取 `DatasetSummary`（点数、边界、字段通道）；
   3. 将抽屉、卡片动效等瞬态 UI 变量从 `AppState` 下放至对应 UI 局部上下文，避免任何 UI 样式调整导致全工程重新编译。
 
-### 2. 休眠代码（方案 B & C）归档隔离
-- **现状**：悬浮 Dock 与分析舱实现均已归入 `ui/layouts/`，保留布局注册表分发；布局目录不应承担渲染资源或持久化状态。
-- **解耦动作**：
-  1. 彻底断开 `UiRoot` 对两套备选布局的调用；
-  2. 将两套布局代码移入 `experimental/` 或打标签历史归档，从 `gs3d_app` 编译依赖中移除；
-  3. 清理 `AppState` 中的 `AnalysisRailUiState` 与 `DockUiState`。
+### 2. 休眠代码（方案 B & C）归档隔离 —— **前提已消失（2026-10-26）**
+- 本节要求断开的 `UiRoot`、要移出 `gs3d_app` 的两套备选布局绘制代码，均已随 GLFW/ImGui viewer 一起从仓库删除（`gs3d_app` 目标本身也早已不在任何 CMake 里）。
+- **仍然有效的事实**：`config/viewer.toml [window] layout` 键仍被 `AppConfig` 解析（注册表分发保留），但只有 `workbench` 有视觉效果——见 docs/config-reference.md:50 与 docs/operations.md §1.1。
+- 保留本节作为裁决记录，不再当作待办。
 
-### 3. 主循环流水线化（Frame Pipeline）
-- **现状**：`ViewerApp::run()` 单函数 689 行处理 7 项异构职责。
+### 3. 主循环流水线化（Frame Pipeline）—— **前提已消失（2026-10-26）**
+- 本节针对的 `ViewerApp::run()`（曾 689 行 / 7 项异构职责）连同 `src/app/ViewerApp*.cpp` 已整体删除；帧编排现在只有一份，在 `src/ffi/EngineHost.cpp` 的渲染线程循环，Stage 3/4 的语义由 `HeadlessRenderKernel` 与 `src/ffi/EngineActions.cpp` 的已注册动作承担。
+- 原文的六段式划分作为设计意图保留，**不再**是待执行项：
 - **解耦动作**：
   1. 定义 `IFrameStage` 或显式流水线分步：
      - `Stage 1: ProcessInputAndControlPlane()`

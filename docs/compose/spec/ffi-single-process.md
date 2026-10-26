@@ -222,3 +222,8 @@ GS3D_FFI_API const char* gs3d_engine_last_error(gs3d_engine* e);
 - [x] T8: architecture / 集成审计更新 — acceptance: architecture.md / flutter-integration-audit.md 描述单进程默认路径与三层回退 (covers: S2.1, S2.8)
 
 依赖：T1 → T2a → T5/T6；T2b 可紧随 T2a；T7 完整依赖 T5+T6。
+
+> **后续状态（2026-10-26）**：上文"移除 `GeoScatter3D.exe` 或删除 ViewerBridge 符号（保留兼容）"
+> 这一项已执行——原生 viewer 可执行、`src/main.cpp` 与 `ViewerApp*` 死代码已删除
+> （提交 5986ec2 / d2feb02）；A 组 `ViewerBridge` 兼容符号仍保留在 `gs3d_ffi.dll` 中
+> （由 `FFI_METHOD_BRANCH_BASELINE=12` 棘轮冻结，见 AGENTS.md §二.2）。

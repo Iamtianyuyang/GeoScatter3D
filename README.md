@@ -165,6 +165,8 @@ GeoScatter3D/
 
 ## 四、文档与参考索引
 
+- **文档地图（谁当前有效、谁只是历史存档）**：详见 [docs/index.md](docs/index.md)——先读它，再决定要不要往下读；
+
 - **Flutter 前端详细文档**：详见 [ui_flutter/README.md](ui_flutter/README.md)（含详细组件结构、按键映射与交互设计规范）；
 - **系统架构与历史演进**：详见 [docs/architecture.md](docs/architecture.md)；
 - **配置项详细参考**：详见 [docs/config-reference.md](docs/config-reference.md)；

@@ -4,7 +4,6 @@
       "Bash(git restore *)",
       "Bash(grep -E '\\\\.\\(cpp|hpp|h|glsl|vert|frag|toml|md\\)$')",
       "WebSearch",
-      "Bash(cmake --build cmake-build-debug --target GeoScatter3D)",
       "Bash(glslc --version)",
       "Bash(glslangValidator --version)",
       "Bash(glslangValidator -V assets/shaders/point.vert -o assets/shaders/point.vert.spv)",
@@ -75,8 +74,7 @@
       "Bash(find /home/tianyy -name potree -o -name cesium 2>/dev/null | head -20)",
       "Read(//home/tianyy/**)",
       "Bash(find /home -type d -name \"potree\" -o -name \"cesium*\" -o -name \"PDAL\" 2>/dev/null | head -20)",
-      "Read(//home/**)",
-      "Bash(cmake -B cmake-build-debug -S .)"
+      "Read(//home/**)"
     ]
   }
 }

@@ -48,8 +48,8 @@ Flutter UI / GeoScatter3dService
 
 ## 前端设计体系（2026-09-10）
 
-- **单一令牌源**：`lib/src/theme/gs3d_tokens.dart` 是唯一视觉常量来源，
-  分层为 `Gs3dPalette`（原始色板）→ `Gs3dTokens`（语义令牌）→
+- **单一令牌源**：`lib/ui_flutter/lib/src/theme/app_tokens.dart` 是唯一视觉常量来源，
+  分层为 `AppTokens`（原始色板）→ `AppTokens`（语义令牌）→
   `Gs3dType`（光学字号阶梯）→ `Gs3dMaterial`（玻璃/阴影）→
   `Gs3dMotion`（弹簧物理/动量投射）→ `Gs3dA11y`（无障碍上下文）。
   `Gs3dDark` 承载暗色分析舱色阶。

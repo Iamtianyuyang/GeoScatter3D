@@ -3,7 +3,7 @@
 > 核对基准: 2026-08-16, main@8162b1a (TIA-111 之后；主题/布局现状已按
 > 代码核验，见 [operations.md](operations.md) 第 1 节)。
 > 解析实现: `src/app/AppConfig.cpp` (input/csv_convert) 与
-> `src/app/AppConfigViewerToml.cpp` (其余小节)。
+> `src/app/config/AppConfigViewerToml.cpp` (其余小节)。
 > 默认模板: `config/viewer.toml`; 可提交样例: `config/sample-viewer.toml`。
 
 所有相对路径按 `ResourcePath` 搜索根依次解析 (`src/app/ResourcePath.cpp`):
@@ -46,7 +46,7 @@
 | `title` | string | GeoScatter3D 三维散点查看器 | 窗口标题 |
 | `resizable` | bool | true | 窗口可缩放 |
 | `ui_scale_multiplier` | float | 1.15 | PPI 推导 ui_scale 之上的用户舒适系数, 最终 `clamp(ppi_scale × multiplier, 1.0, 2.5)` |
-| `theme` | string | `carbon-blue` | UI 主题，共 **5 套**（`include/ui/Theme.hpp`、`src/ui/Theme.cpp`）：`carbon-blue` (碳蓝·浅色) / `carbon-blue-dark` (碳蓝 2.0·深色) / `deep-graphite` (石墨·深色) / `instrument-amber` (仪器琥珀·深色) / `high-contrast` (高对比·浅色)。**代码默认是深色 `kCarbonBlueDark`** (`src/ui/Theme.cpp:294`)，本文件默认值将其覆盖为浅色 `carbon-blue`。运行期可在 视图→主题 菜单切换（5 套全列），写入用户偏好 `[ui] theme` 后优先于本文件；不回写本文件 |
+| `theme` | string | `carbon-blue` | UI 主题，共 **5 套**（`include/ui/Theme.hpp`、`src/ui/color/Theme.cpp`）：`carbon-blue` (碳蓝·浅色) / `carbon-blue-dark` (碳蓝 2.0·深色) / `deep-graphite` (石墨·深色) / `instrument-amber` (仪器琥珀·深色) / `high-contrast` (高对比·浅色)。**代码默认是深色 `kCarbonBlueDark`** (`src/ui/color/Theme.cpp`（实测 kCarbonBlueDark 为该文件默认主题分支）)，本文件默认值将其覆盖为浅色 `carbon-blue`。运行期可在 视图→主题 菜单切换（5 套全列），写入用户偏好 `[ui] theme` 后优先于本文件；不回写本文件 |
 | `layout` | string | `workbench` | 顶层布局键（`workbench` / `floating-dock` / `analysis-rail`），解析见 `AppState.hpp` `ui_layout_from_string`。**TIA-111 后仅 workbench 实际渲染**：floating-dock / analysis-rail 的绘制代码无调用点（休眠），该键在 HEAD 上无视觉效果（实测三值启动窗口像素一致）。详见 [operations.md](operations.md) §1.1 |
 
 ## [vulkan]
@@ -141,7 +141,7 @@
 运行期修改不回写 `viewer.toml`, 而是写入用户偏好文件:
 Linux `$XDG_CONFIG_HOME/geoscatter3d/preferences.toml` (默认
 `~/.config/geoscatter3d/`), Windows `%APPDATA%\geoscatter3d\preferences.toml`
-(实现: `src/app/UserPreferences.cpp`)。当前键:
+(实现: `src/app/config/UserPreferences.cpp`)。当前键:
 
 | 小节 | 键 | 说明 |
 |---|---|---|

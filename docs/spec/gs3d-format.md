@@ -245,7 +245,7 @@ magic 为 8 字节 `'G' 'S' '3' 'D' 'T' 'I' 'L' '\0'` (`GS3D_TILE_DATA_MAGIC`)�
 ## 4. Bundle 目录布局
 
 预处理器 (`GeoScatter3DPreprocess`) 产出目录式 bundle
-(`<name>.gs3d.bundle/`, 见 `src/app/PreprocessedBundle.cpp`):
+(`<name>.gs3d.bundle/`, 见 `src/app/session/PreprocessedBundle.cpp`):
 
 ```
 <name>.gs3d.bundle/

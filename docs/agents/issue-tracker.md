@@ -1,4 +1,10 @@
-# Issue tracker: Multica 平台
+# Issue tracker: Multica 平台 —— **仅历史，勿照做**
+
+> 本文写于 2026-08-14。`Multica` 在**当前** AGENTS.md / README.md /
+> CLAUDE.md / docs 根目录文档中 **0 命中**，相关规则已在
+> `2ea65f5 docs(agent): update AGENTS.md for Flutter Desktop architecture
+> and remove legacy Multica rules` 中移除；且本目录没有任何文件引用这两份
+> agents 文档（实测引用数 0）。现行协作与验收规则见仓库根 `AGENTS.md`。
 
 > 核对: 2026-08-14。项目任务跟踪已迁移至 **Multica** 平台（GitHub 仓库仅作
 > 代码托管与 PR 评审）。本文档供技能/代理读取，说明当前实际工作流。
