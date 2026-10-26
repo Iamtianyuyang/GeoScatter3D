@@ -1,7 +1,7 @@
 # 文档地图
 
-> 覆盖依据：`find docs -name '*.md'` 去掉本页后实得 **13** 个文件，本表逐条
-> 列出，计数对账 = 当前有效 8 + 仅历史 5 = 13。
+> 覆盖依据：`find docs -name '*.md'` 去掉本页后实得 **14** 个文件，本表逐条
+> 列出，计数对账 = 当前有效 9 + 仅历史 5 = 14。
 - **代码布局（2026-10-26 起）**：原生内核在 `native/include/` 与 `native/src/`；文档与规格
   中若出现裸 `src/`、`include/`，除标注为历史的段落外，一律指 `native/` 下对应目录。
 
@@ -16,7 +16,7 @@
 - 标 **仅历史** 的文件是裁决与事故记录，**不得当作规格或指令**执行。
 - `docs/agents/` 整目录属于已移除的 Multica / superpowers 工作流时代。
 
-## 当前有效（8）
+## 当前有效（9）
 
 | 文档 | 行数 | 状态 | 依据 / 本轮处置 |
 |---|---|---|---|
@@ -25,6 +25,7 @@
 | [`docs/architecture.md`](docs/architecture.md) | 336 | **当前有效** | 架构与现状；本轮订正模块表/目录树/风险 1/主题段/所有权段（被引 10 处） |
 | [`docs/config-reference.md`](docs/config-reference.md) | 164 | **当前有效** | viewer.toml 键参考；自注"仅 workbench 有视觉效果"，键仍被 AppConfig 解析 |
 | [`docs/flutter-integration-audit.md`](docs/flutter-integration-audit.md) | 121 | **当前有效** | 接入记录，首行即声明当前权威路径为单进程 FFI、双进程 Viewer 桥已删除 |
+| [`docs/donors/render-readback-and-present.md`](donors/render-readback-and-present.md) | — | **当前有效** | 呈现/回读通路的外部方案调研与瓶颈记录：两个已修瓶颈的实测证据、候选判决（VMA/Tracy/vkgs 可用或暂缓；GPL/LGPL/AGPL 因许可不兼容排除）、桌面零拷贝被 Flutter embedder 类型集合卡住的事实、剩余排序与复现命令 |
 | [`docs/operations.md`](docs/operations.md) | 548 | **当前有效** | 构建/运行/控制面/MCP/进程善后；§3 加"哪个宿主是活的"横幅、§5 重写、§6 出处改指现状 |
 | [`docs/spec/gs3d-format.md`](docs/spec/gs3d-format.md) | 272 | **当前有效** | GS3D / LOD / Tile 二进制格式规范，被格式测试与多处文档交叉引用 |
 | [`docs/spec/vulkan-core.md`](docs/spec/vulkan-core.md) | 162 | **当前有效** | Vulkan 核心分层规范；"窗口呈现层"段已改为该类已删除、边界规则继续有效 |
