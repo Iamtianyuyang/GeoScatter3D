@@ -685,6 +685,64 @@ void _mcpFacadeE2E() {
         expect(report['action_count'], 23);
         expect(report['endpoint_source'], endpointFile.path);
 
+        // CLI 传输（同一份注册表，不经 MCP 客户端）：三条退出路径。
+        Future<ProcessResult> cli(List<String> args) => Process.run(
+          mcpExe,
+          [...args, '--endpoint', endpointFile.path],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+
+        // ① 成功：退出码 0，ok=true，并回读提交后的状态。
+        final cliList = await cli(['--actions']);
+        expect(cliList.exitCode, 0, reason: '${cliList.stderr}');
+        final cliActions = jsonDecode(cliList.stdout as String)['actions'] as List;
+        expect(cliActions.length, 23, reason: 'CLI 必须看到同一份动作集');
+        expect(
+          cliActions.every((a) => (a as Map)['bound'] == true),
+          isTrue,
+          reason: '引擎宿主上这些动作都应已绑定执行体',
+        );
+
+        final cliInvoke = await cli(['--invoke', 'render.set_point_size', '{"size":2.25}']);
+        expect(cliInvoke.exitCode, 0, reason: '${cliInvoke.stdout}${cliInvoke.stderr}');
+        final cliEnvelope = jsonDecode(cliInvoke.stdout as String) as Map<String, dynamic>;
+        expect(cliEnvelope['ok'], isTrue);
+        expect(cliEnvelope['state']['point_size'], 2.25);
+
+        // ② 未注册动作：退出码 1 + code=unknown_action，绝不兜底成成功。
+        final cliUnknown = await cli(['--invoke', 'camera.ghost']);
+        expect(cliUnknown.exitCode, 1);
+        final unknownEnvelope =
+            jsonDecode(cliUnknown.stdout as String) as Map<String, dynamic>;
+        expect(unknownEnvelope['ok'], isFalse);
+        expect(unknownEnvelope['code'], 'unknown_action');
+
+        // ③ 非法参数：注册表校验拒绝（不静默夹取），同样退出码 1。
+        final cliBadParams = await cli([
+          '--invoke',
+          'render.set_point_shape',
+          '{"shape":9}',
+        ]);
+        expect(cliBadParams.exitCode, 1);
+        final badEnvelope =
+            jsonDecode(cliBadParams.stdout as String) as Map<String, dynamic>;
+        expect(badEnvelope['ok'], isFalse);
+        expect(badEnvelope['code'], 'invalid_params');
+
+        // 传输层错误用退出码 2 与动作失败（1）区分开。
+        final cliNoEndpoint = await Process.run(
+          mcpExe,
+          ['--actions', '--endpoint', 'tmp/definitely-absent.json'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(cliNoEndpoint.exitCode, 2);
+        expect(
+          (jsonDecode(cliNoEndpoint.stdout as String) as Map)['code'],
+          'transport',
+        );
+
         // --list-tools 走服务器默认能力，也要带 outputSchema。
         final probe = await Process.run(
           mcpExe,

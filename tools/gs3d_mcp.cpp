@@ -236,7 +236,10 @@ nlohmann::json probe_actions(gs3d::mcp::Backend& backend, std::string& error) {
 int main(int argc, char** argv) {
     std::string endpoint_path = "tmp/gs3d-control.json";
     int explicit_port = 0;
-    enum class Mode { serve, status, list_tools } mode = Mode::serve;
+    enum class Mode { serve, status, list_tools, actions, invoke } mode =
+        Mode::serve;
+    std::string invoke_name;
+    std::string invoke_params_json;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--endpoint" && i + 1 < argc) {
@@ -247,6 +250,19 @@ int main(int argc, char** argv) {
             mode = Mode::status;
         } else if (arg == "--list-tools") {
             mode = Mode::list_tools;
+        } else if (arg == "--actions") {
+            mode = Mode::actions;
+        } else if (arg == "--invoke") {
+            if (i + 1 >= argc) {
+                std::cerr << "gs3d_mcp: --invoke 需要动作名" << std::endl;
+                return usage();
+            }
+            mode = Mode::invoke;
+            invoke_name = argv[++i];
+            // 参数 JSON 只有在不以 - 开头时才吃掉，避免吞掉下一个开关。
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                invoke_params_json = argv[++i];
+            }
         } else if (arg == "--help" || arg == "-h") {
             return usage();
         }
@@ -261,6 +277,64 @@ int main(int argc, char** argv) {
         }
         return read_endpoint_file(endpoint_path, endpoint, endpoint_error);
     }();
+
+    if (mode == Mode::actions || mode == Mode::invoke) {
+        /*
+         * CLI 传输（docs/architecture-target.md §3）：与 MCP 走完全相同的
+         * actions.* 方法，只是换成人/脚本直接调用的外壳。这里不出现任何
+         * 动作名、参数默认值或夹取规则——那些只在 C++ 注册表里有一份。
+         */
+        if (!endpoint_ok) {
+            std::cout << nlohmann::json{{"ok", false},
+                                        {"code", "transport"},
+                                        {"error", endpoint_error}}
+                             .dump(2)
+                      << std::endl << std::flush;
+            return 2;
+        }
+        nlohmann::json params = nlohmann::json::object();
+        if (!invoke_params_json.empty()) {
+            try {
+                params = nlohmann::json::parse(invoke_params_json);
+            } catch (const std::exception& failure) {
+                // 命令行上的 JSON 非法属于使用错误（2），不是动作被拒绝（1）。
+                std::cout << nlohmann::json{{"ok", false},
+                                            {"code", "invalid_params"},
+                                            {"error",
+                                             std::string("params is not valid JSON: ") +
+                                                 failure.what()}}
+                                 .dump(2)
+                          << std::endl << std::flush;
+                return 2;
+            }
+            if (!params.is_object()) {
+                std::cout << nlohmann::json{{"ok", false},
+                                            {"code", "invalid_params"},
+                                            {"error", "params must be a JSON object"}}
+                                 .dump(2)
+                          << std::endl << std::flush;
+                return 2;
+            }
+        }
+        TcpBackend backend(endpoint);
+        try {
+            const nlohmann::json payload = mode == Mode::actions
+                ? backend.call("actions.list", nullptr)
+                : backend.call("actions.invoke",
+                               nlohmann::json{{"action", invoke_name},
+                                              {"params", params}});
+            std::cout << payload.dump(2) << std::endl << std::flush;
+            // ok 决定退出码：未知动作/非法参数/被拒绝都是 1，并在 stdout 带 code。
+            return payload.value("ok", false) ? 0 : 1;
+        } catch (const gs3d::mcp::BackendError& failure) {
+            std::cout << nlohmann::json{{"ok", false},
+                                        {"code", "transport"},
+                                        {"error", failure.message}}
+                             .dump(2)
+                      << std::endl << std::flush;
+            return 2;
+        }
+    }
 
     if (mode != Mode::serve) {
         nlohmann::json report{{"endpoint_source", explicit_port > 0

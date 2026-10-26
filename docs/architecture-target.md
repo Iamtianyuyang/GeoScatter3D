@@ -123,12 +123,32 @@ AGENTS.md R3「单进程 gs3d_engine 是唯一原生渲染路径、禁止双进�
 
 ## 3. 传输矩阵
 
-| 传输 | 入口 | 目标形态 |
+状态列为实测结论（不是计划）；未做的行如实写"未做"，不再留承诺性描述。
+
+| 传输 | 入口 | 状态 |
 |---|---|---|
-| FFI（Flutter） | 新增 `gs3d_engine_execute_action(e, name, params_json)`；`gs3d_ffi_execute_command` 改为委托 `ActionRegistry` | 与 MCP 同源；A 组只读查询保留 |
-| TCP JSON-RPC（已有 `control/ControlPlane`） | `execute` → `ActionRegistry::invoke`；新增 `actions.list` / `actions.describe` | 语义不再走 `ComponentRegistry` 的分支判断 |
-| MCP（新 `tools/gs3d_mcp`） | stdio MCP server → 既有 TCP JSON-RPC | `tools/list` 由 `actions.list` 生成；`tools/call` 1:1 转发 |
-| CLI | `gs3d_engine --invoke <name> '<json>'` | 人工/脚本复现 MCP 同一条命令（harness 要求保留非 MCP 通道） |
+| FFI（Flutter） | `gs3d_engine_actions_list` / `gs3d_engine_action_describe` / `gs3d_engine_action_execute`；Dart `GeoScatter3dService.executeAction` 只做转发 | 已实现 |
+| TCP JSON-RPC（`control/ControlPlane`） | 新增 `actions.list` / `actions.describe` / `actions.invoke`，语义全部委托 `ActionRegistry` | 已实现 |
+| TCP（历史 UI 组件通道） | `execute` / `toggle` / `set_value` / `get_state` 仍走 `ComponentRegistry` | 并存，见下方"未做" |
+| MCP（`tools/gs3d_mcp`，stdio） | `tools/list` 由 `actions.list`+`actions.describe` 生成（含 `inputSchema`/`outputSchema`）；`tools/call` 1:1 转发并校验 `structuredContent` | 已实现 |
+| CLI（同一个可执行文件） | `gs3d_mcp --actions`、`gs3d_mcp --invoke <name> ['<json>']` | 已实现 |
+| 自检 | `gs3d_mcp --status`、`--list-tools`（一次性命令，不经 MCP 客户端） | 已实现 |
+
+CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unknown_action` /
+`invalid_params` / `rejected`，原因在 stdout 的 `code`）；`2` 传输或使用错误
+（连不上控制面、命令行 JSON 非法、缺动作名）。把"动作失败"和"通道不通"分成
+两个码，脚本才不会把网络问题当成产品缺陷去重试。
+
+**未做（诚实记录，避免文档承诺高于实现）**：
+
+1. `gs3d_ffi_execute_command`（A 组本地查询：`ping` /
+   `get_dataset_summary` / `performance.get_metrics` 等）仍保留自己的
+   if-chain，没有改成委托 `ActionRegistry`。它的 `performance.get_metrics`
+   返回的是占位值（`fps=0`、`cache_hit_rate=99.2`），与
+   `diagnostics.get` 的真实读数并存——这是已知的一处语义重复，需要单独一片
+   把它要么接进注册表、要么删掉，不在本轮范围内。
+2. `ComponentRegistry` 那条 UI 组件通道与 `ActionRegistry` 并存；收敛它属于
+   S4（当前无故障驱动，见 §7）。
 
 ### 3.1 MCP facade 的具体形态（决策）
 
