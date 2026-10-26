@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
@@ -38,16 +39,82 @@ class _ViewportCanvasState extends State<ViewportCanvas>
   late final Ticker _ticker;
   double _lastScale = 1;
 
+  /*
+   * 静止时停表（B2b）。实测：引擎已经不做任何事（B2 后 idle_fps=0）时，
+   * 只要这个 Ticker 还活着，框架每个 vsync 都会调度一帧，整个进程仍占
+   * ~30% 单核；把窗口最小化后降到 0.26% —— 说明那 30% 是“空转的帧调度”，
+   * 不是引擎也不是 renderNextFrame 本身的工作量。
+   *
+   * 停机不等于没人拉帧：停表期间由心跳 Timer 继续拉，因此控制面（MCP / CLI）
+   * 从外部改场景也能在心跳周期内被拉到，不会“外面改了画面不动”。
+   */
+  static const int _idleTicksToPause = 3;
+  static const Duration _idleHeartbeat = Duration(milliseconds: 150);
+  int _idleTicks = 0;
+  int _lastFrameNumber = 0;
+  Timer? _idlePumpTimer;
+
   @override
   void initState() {
     super.initState();
     _service = widget.service;
     WidgetsBinding.instance.addObserver(this);
-    _ticker = createTicker((_) => _service.renderNextFrame())..start();
+    _ticker = createTicker(_onTick)..start();
+    // 服务侧任何状态变更（渲染参数、数据集、拾取结果…）都必须立刻恢复满速帧泵。
+    _service.addListener(_resumePump);
+    _lastFrameNumber = _service.frameNumber;
     _service.initialize(loadSample: widget.autoLoadSample);
   }
 
+  void _onTick(Duration elapsed) {
+    _service.renderNextFrame();
+    final advanced = _service.frameNumber != _lastFrameNumber;
+    if (advanced) {
+      _idleTicks = 0;
+      _lastFrameNumber = _service.frameNumber;
+      return;
+    }
+    /*
+     * 只在“确实出过帧”之后才计静止。否则一个从不推进 frameNumber 的
+     * 替身（测试里的 FakeViewport）会被当成“画面静止”，把帧泵停掉并起一个
+     * 周期 Timer——测试环境里凭空多出常驻定时器，而且“从未出帧”与
+     * “出完帧后静止”本来就是两回事。
+     */
+    if (_service.frameNumber <= 0) {
+      return;
+    }
+    _idleTicks += 1;
+    if (_idleTicks >= _idleTicksToPause) {
+      _pausePump();
+    }
+  }
+
+  void _pausePump() {
+    if (_ticker.isActive) {
+      _ticker.stop();
+    }
+    _idlePumpTimer ??= Timer.periodic(_idleHeartbeat, (_) {
+      _service.renderNextFrame();
+      if (_service.frameNumber != _lastFrameNumber) {
+        // 心跳真的拉到了新帧（典型：控制面从外部改了相机/参数）→ 回到满速。
+        _resumePump();
+      }
+    });
+  }
+
+  void _resumePump() {
+    _idleTicks = 0;
+    _lastFrameNumber = _service.frameNumber;
+    _idlePumpTimer?.cancel();
+    _idlePumpTimer = null;
+    if (!_ticker.isActive) {
+      _ticker.start();
+    }
+  }
+
   void _action(String action, [Map<String, double> values = const {}]) {
+    // 输入先恢复满速帧泵：即使服务侧还没 ready，也不能因为并停表而漏掉这一动作的回读。
+    _resumePump();
     if (!_service.ready) return;
     try {
       _service.executeAction(action, values);
@@ -61,11 +128,17 @@ class _ViewportCanvasState extends State<ViewportCanvas>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _service.setPaused(state != AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed) {
+      // 从后台回来：交换链/尺寸可能已变，必须重新满速拉帧。
+      _resumePump();
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _idlePumpTimer?.cancel();
+    _service.removeListener(_resumePump);
     _ticker.dispose();
     // 生命周期归持有者：本组件只停止自己的 Ticker 与观察者。
     super.dispose();
@@ -153,6 +226,8 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                   key: const ValueKey('viewport_gestures'),
                   behavior: HitTestBehavior.opaque,
                   onTapUp: (details) {
+                    // 点选也是一次场景变更（拾取标记/面板数据），先恢复帧泵。
+                    _resumePump();
                     // 点选 = 拾取；拖拽走 onScaleUpdate，不会被当成点选。
                     _service.pickAt(
                       details.localPosition,
