@@ -495,11 +495,21 @@ class PanelSlider extends StatelessWidget {
                 trailing!,
                 SizedBox(width: tokens.spacing.md),
               ],
-              Text(
-                valueText,
-                key: ValueKey('slider_value_$label'),
-                style: tokens.typography.metricUnit.copyWith(
-                  color: tokens.colors.accent,
+              // 值必须单行：实测 '1.5 px' 会被挤成两行（Row 里无 nowrap 约束），
+              // 面板右缘出现"1.5 / px"断行（标准 A 逐张复核抓到）。
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    valueText,
+                    key: ValueKey('slider_value_$label'),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: tokens.typography.metricUnit.copyWith(
+                      color: tokens.colors.accent,
+                    ),
+                  ),
                 ),
               ),
             ],

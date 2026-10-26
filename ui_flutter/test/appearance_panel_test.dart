@@ -299,4 +299,19 @@ void main() {
     expect(find.text('—'), findsWidgets);
     expect(find.text('1.00 ×'), findsNothing);
   });
+
+  testWidgets('滑标值必须单行显示（D-049）', (tester) async {
+    await pumpPanel(tester);
+    final value = find.text('1.5 px');
+    expect(value, findsOneWidget);
+    final box = tester.getSize(value);
+    final line =
+        AppTokens.dark.typography.metricUnit.fontSize! *
+        AppTokens.dark.typography.metricUnit.height!;
+    expect(
+      box.height,
+      lessThanOrEqualTo(line * 1.35),
+      reason: '值文本高度 ${box.height}px 超过单行 ${line.toStringAsFixed(1)}px → 断行了',
+    );
+  });
 }
