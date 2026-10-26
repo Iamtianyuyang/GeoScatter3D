@@ -36,7 +36,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <vector>
 
@@ -64,9 +66,31 @@ inline constexpr double kMaxMedianFrameMs = 60.0;
 // keep 约 0.35ms，会被 0.20ms 上限抓住。
 inline constexpr double kMaxMedianKeepMs = 0.20;
 // 预热帧：第一帧含管线/显存分配一次性开销，不计入中位数
-inline constexpr int kWarmupFrames = 6;
-inline constexpr int kMeasuredFrames = 24;
-inline constexpr std::uint64_t kSyntheticPoints = 200'000;
+//
+// 下面三个量改为“默认值不变 + 环境变量旋钮”。原因：实测发现
+// 24 帧的样本下 median_gpu_ms 跳机间极差 38%、median_total_ms 27%，
+// 拿它判“≥5% 改善”就是自欺。旋钮让取证能拉到几百帧而不改变
+// 默认卡点语义（不设环境变量时与历史完全一致）。
+//   GS3D_BENCH_WARMUP / GS3D_BENCH_FRAMES / GS3D_BENCH_POINTS
+inline /*constexpr*/ const int kWarmupFrames = [] {
+    const char* v = std::getenv("GS3D_BENCH_WARMUP");
+    return (v && *v) ? std::atoi(v) : 6;
+}();
+inline /*constexpr*/ const int kMeasuredFrames = [] {
+    const char* v = std::getenv("GS3D_BENCH_FRAMES");
+    return (v && *v) ? std::atoi(v) : 24;
+}();
+inline /*constexpr*/ const std::uint64_t kSyntheticPoints = [] {
+    const char* v = std::getenv("GS3D_BENCH_POINTS");
+    return (v && *v) ? std::strtoull(v, nullptr, 10) : 200'000ULL;
+}();
+
+/// 最小值：延迟类基准的抗噪统计量。跳机/后台任务只会把单帧
+/// 抽高不会抽低，所以“最好一帧”比中位数更能反映代码变化。
+[[nodiscard]] double min_of(std::vector<double> values) {
+    if (values.empty()) return 0.0;
+    return *std::min_element(values.begin(), values.end());
+}
 
 [[nodiscard]] double median(std::vector<double> values) {
     if (values.empty()) return 0.0;
@@ -91,7 +115,17 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
         config.shader_dir = shader_dir.string();
     }
 
-    if (host.start(config) != 0) {
+    /*
+     * 启动分解（免费：只多三次 steady_clock）。
+     * 真机实测 Popen→控制面可见 ≈1.11s，但 Runner 日志没时间戳，无法归因；
+     * 把引擎侧 start/load/首帧 单独量出来，才能判断那 1.1s 里有多少是 Vulkan 初始化。
+     */
+    const auto t_start0 = std::chrono::steady_clock::now();
+    const int start_rc = host.start(config);
+    const double start_ms = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - t_start0)
+                                .count();
+    if (start_rc != 0) {
         // 无 Vulkan 运行时（CI 容器、无 GPU 的机器）：跳过而不是假红。
         // 但跳过必须留下原因，不能让人误以为性能已验证。
         WARN("skip [perf]: no Vulkan runtime on this machine; last_error="
@@ -99,9 +133,27 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
         return;
     }
 
+    const auto t_load0 = std::chrono::steady_clock::now();
     REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
                 return kernel.load_synthetic(kSyntheticPoints);
             }) == 0);
+    const double load_ms = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - t_load0)
+                               .count();
+
+    /*
+     * 预算旋钮（GS3D_BENCH_BUDGET）。没它这个基准测不到顶点通路：自动预算 =
+     * 像素/6（1280×720 约 153k），实测无论源是 20 万、100 万还是 1000 万点，
+     * drawn 都被 LOD 选到 ≤162k，帧成本完全拉不开（0.52–0.60ms）。
+     * 想拿“点数敏感度”排序候选，必须能把预算顶上去。
+     */
+    if (const char* b = std::getenv("GS3D_BENCH_BUDGET"); b && *b) {
+        const auto budget = std::strtoull(b, nullptr, 10);
+        REQUIRE(host.invoke([budget](gs3d::ffi::HeadlessRenderKernel& k) {
+                    k.set_point_budget(budget);
+                    return 0;
+                }) == 0);
+    }
 
     // 回读一帧需要的缓冲：留 4 倍余量，避免 view_scale 之类改动把测试挤爆。
     std::vector<std::uint8_t> buffer(
@@ -186,14 +238,26 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
             : 0.0;
 
     // 机器可读基线行：更新阈值就抄这一行。
+    // min_* 与 median_* 都给：跨机/跳机比较用 min（抗噪），卡点阀值用 median（保守）。
     std::printf(
         "GS3D_BENCH frames=%zu bytes=%llu drawn=%llu "
         "median_total_ms=%.3f median_gpu_ms=%.3f median_read_ms=%.3f "
         "median_keep_ms=%.3f median_to_ui_ms=%.3f read_gbps=%.3f "
+        "min_total_ms=%.3f min_gpu_ms=%.3f min_read_ms=%.3f "
+        "start_ms=%.1f load_ms=%.1f first_frame_ms=%.3f "
+        "warmup=%d points=%llu budget=%llu "
         "ui_reads=%d no_frame=%d\n",
         total_ms.size(), static_cast<unsigned long long>(readback_bytes),
         static_cast<unsigned long long>(drawn_points), med_total, med_gpu,
-        med_read, med_keep, median(to_ui_ms), read_gbps, ui_reads, no_frame);
+        med_read, med_keep, median(to_ui_ms), read_gbps,
+        min_of(total_ms), min_of(gpu_ms), min_of(read_ms),
+        start_ms, load_ms, total_ms.empty() ? 0.0 : total_ms.front(), kWarmupFrames,
+        static_cast<unsigned long long>(kSyntheticPoints),
+        static_cast<unsigned long long>(
+            std::getenv("GS3D_BENCH_BUDGET")
+                ? std::strtoull(std::getenv("GS3D_BENCH_BUDGET"), nullptr, 10)
+                : 0ULL),
+        ui_reads, no_frame);
     std::fflush(stdout);
     (void)skipped;
 
