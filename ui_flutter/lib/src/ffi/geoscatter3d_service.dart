@@ -34,8 +34,7 @@ const int kPresentTelemetryTicks = 30;
 ///
 /// 本类是 [ViewportController] 的生产实现：`widgets/`、`layouts/` 只通过
 /// 该抽象接口使用它，命令面与 C++ 侧 `ActionRegistry` 保持同名。
-class GeoScatter3dService extends ChangeNotifier
-    implements ViewportController {
+class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   GeoScatter3dService({
     Gs3dEngine? engine,
     Future<Gs3dEngine> Function()? createEngine,
@@ -66,6 +65,7 @@ class GeoScatter3dService extends ChangeNotifier
   int _sourcePointCount = 0;
   String _lodSummary = '';
   String _debugStats = '';
+  Map<String, Object?> _diagnostics = const {};
   int _frameNumber = 0;
   int _lastSequence = 0;
   int? _textureId;
@@ -106,6 +106,10 @@ class GeoScatter3dService extends ChangeNotifier
   /// 格式：`cover=0 below=1243 tile=357/357 clip=1 lod=2/3`
   @override
   String get debugStats => _debugStats;
+
+  /// 引擎诊断快照（缓存值），结构对齐 `diagnostics.get`。
+  @override
+  Map<String, Object?> get diagnostics => _diagnostics;
   @override
   int get frameNumber => _frameNumber;
   @override
@@ -174,7 +178,7 @@ class GeoScatter3dService extends ChangeNotifier
       }
       _sourcePointCount = engine.sourcePointCount;
       _pointCount = engine.drawnPointCount;
-      _refreshLodSummary(engine);
+      _refreshDiagnosticsSnapshot(engine);
       for (var step = 0; step < kBenchZoomSteps; step++) {
         engine.cameraInput(scrollY: 3.0);
       }
@@ -311,14 +315,24 @@ class GeoScatter3dService extends ChangeNotifier
         ' drawn=${intOf('drawn_points')}';
   }
 
-  /// 由引擎诊断的 LOD 状态生成规模摘要；小数据集返回空串（HUD 不显示）。
-  void _refreshLodSummary(Gs3dEngine engine) {
-    _applyLodSummary(engine.diagnostics);
+  /// 刷新只读诊断快照（≈1Hz）：检查器读 [diagnostics]，绝不在 `build()` 里
+  /// 碰 FFI（R1）。一次 JSON 同时得到 LOD 摘要与调试串，比三个 getter 各读一次便宜。
+  ///
+  /// 刻意不走 [ _applyDiagnostics]：回读通路的 fps / 帧耗时以本地出帧节拍为准，
+  /// 不能被诊断里的引擎值覆盖。
+  void _refreshDiagnosticsSnapshot(Gs3dEngine engine) {
+    final snapshot = engine.diagnostics;
+    if (snapshot.isEmpty) return;
+    _diagnostics = Map<String, Object?>.of(snapshot);
+    _applyLodSummary(snapshot);
+    _debugStats = _formatDebugStats(snapshot['lod']);
   }
 
   /// 从一份已取回的诊断 JSON 刷新遥测（present 模式下每 30 tick 调一次）。
   void _applyDiagnostics(Map<String, dynamic> diagnostics) {
     if (diagnostics.isEmpty) return;
+    // 整份快照缓存下来：检查器读 [diagnostics]，绝不在 build() 里调 FFI（R1）。
+    _diagnostics = Map<String, Object?>.of(diagnostics);
     _applyLodSummary(diagnostics);
     _debugStats = _formatDebugStats(diagnostics['lod']);
     final lod = diagnostics['lod'];
@@ -329,10 +343,7 @@ class GeoScatter3dService extends ChangeNotifier
     }
     final fps = (diagnostics['fps'] as num?)?.toDouble() ?? 0;
     final frameMs = (diagnostics['frame_time_ms'] as num?)?.toDouble() ?? 0;
-    _telemetry.applyEngineDiagnostics(
-      fps: fps,
-      nativeFrameTimeMs: frameMs,
-    );
+    _telemetry.applyEngineDiagnostics(fps: fps, nativeFrameTimeMs: frameMs);
   }
 
   void _applyLodSummary(Map diagnostics) {
@@ -511,7 +522,7 @@ class GeoScatter3dService extends ChangeNotifier
       if (_frameNumber % 30 == 0) {
         _pointCount = _engine!.drawnPointCount;
         _sourcePointCount = _engine!.sourcePointCount;
-        _refreshLodSummary(_engine!);
+        _refreshDiagnosticsSnapshot(_engine!);
       }
       notifyListeners();
       previous?.dispose();
@@ -563,24 +574,42 @@ class GeoScatter3dService extends ChangeNotifier
     }
   }
 
-  /// 执行一个原子动作。
+  /// 执行一个原子动作并返回统一结果（**不抛异常**）。
   ///
   /// 动作表与参数校验的唯一真相在 C++ `ActionRegistry`（见
-  /// `docs/architecture-target.md`）：本方法只做两件事：
-  /// 1. 提前拦住非有限数值（避免把 NaN/Inf 交给原生层）；
-  /// 2. 把信封里的 `code` 映射回 Dart 异常类型，不靠错误文本匹配。
+  /// `docs/architecture-target.md`）：本方法只做三件事，不含任何动作语义：
+  /// 1. 引擎不可用 -> `engine_unavailable`（明确失败，不静默成功）；
+  /// 2. 拦住非有限数值（NaN/Inf 不许穿过 ABI，数组元素也查）；
+  /// 3. 把 native 信封原样转成 [ActionOutcome]，`state` 即回读后的权威值。
   @override
-  void executeAction(String action, [Map<String, double> values = const {}]) {
-    if (!ready) throw StateError('引擎尚未就绪');
-    for (final entry in values.entries) {
-      if (!entry.value.isFinite) {
-        throw ArgumentError.value(entry.value, entry.key, '必须为有限值');
-      }
+  ActionOutcome invoke(
+    String action, [
+    Map<String, Object?> params = const {},
+  ]) {
+    if (!ready) {
+      return const ActionOutcome.unavailable('引擎尚未就绪');
     }
-    final envelope = _engine!.executeAction(action, values);
-    if (envelope['ok'] == true) return;
-    final message = '${envelope['error'] ?? '动作被拒绝: $action'}';
-    switch (envelope['code']) {
+    final bad = _firstNonFinite(params);
+    if (bad != null) {
+      return ActionOutcome(
+        ok: false,
+        code: 'invalid_params',
+        message: '参数 $bad 必须是有限值',
+      );
+    }
+    return ActionOutcome.fromEnvelope(_engine!.executeAction(action, params));
+  }
+
+  /// [invoke] 的抛异常便捷壳：手势/滚轮这类不消费回包的调用用它。
+  ///
+  /// 只做 `code` -> Dart 异常类型的映射，不靠错误文本匹配；语义仍来自 C++。
+  @override
+  void executeAction(String action, [Map<String, Object?> params = const {}]) {
+    if (!ready) throw StateError('引擎尚未就绪');
+    final outcome = invoke(action, params);
+    if (outcome.ok) return;
+    final message = outcome.message ?? '动作被拒绝: $action';
+    switch (outcome.code) {
       case 'unknown_action':
         throw UnsupportedError(message);
       case 'invalid_params':
@@ -589,6 +618,36 @@ class GeoScatter3dService extends ChangeNotifier
         throw StateError(message);
     }
   }
+
+  /// 递归找第一个非有限数值（数组参数如 `camera.look_at.position` 也要拦住）。
+  static String? _firstNonFinite(Map<String, Object?> params) {
+    String? walk(Object? value, String path) {
+      if (value is num) {
+        return value is double && !value.isFinite ? path : null;
+      }
+      if (value is List) {
+        for (var index = 0; index < value.length; index++) {
+          final bad = walk(value[index], '$path[$index]');
+          if (bad != null) return bad;
+        }
+        return null;
+      }
+      if (value is Map) {
+        for (final entry in value.entries) {
+          final bad = walk(entry.value, '$path.${entry.key}');
+          if (bad != null) return bad;
+        }
+      }
+      return null;
+    }
+
+    for (final entry in params.entries) {
+      final bad = walk(entry.value, entry.key);
+      if (bad != null) return bad;
+    }
+    return null;
+  }
+
   @override
   void shutdown() {
     if (_disposed) return;

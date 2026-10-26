@@ -226,7 +226,7 @@ class Gs3dEngine {
   /// rejected）决定语义，避免靠错误文本匹配。
   Map<String, dynamic> executeAction(
     String name, [
-    Map<String, num> params = const {},
+    Map<String, Object?> params = const {},
   ]) {
     _checkDisposed();
     final namePtr = name.toNativeUtf8();
@@ -251,10 +251,7 @@ class Gs3dEngine {
 
   /// 启动本地控制面；[port] 为 0 时由系统分配。
   /// [endpointPath] 为 null 时由原生层写 tmp/gs3d-control.json。
-  Map<String, dynamic> controlStart({
-    int port = 0,
-    String? endpointPath,
-  }) {
+  Map<String, dynamic> controlStart({int port = 0, String? endpointPath}) {
     _checkDisposed();
     final pathPtr = endpointPath != null
         ? endpointPath.toNativeUtf8()

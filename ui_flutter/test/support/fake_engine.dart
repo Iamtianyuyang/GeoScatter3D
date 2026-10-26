@@ -142,7 +142,7 @@ class FakeEngine implements Gs3dEngine {
   }
 
   /// 已下发的动作调用（名字 + 参数），用于断言服务层确实把动作交给了引擎。
-  final List<(String, Map<String, num>)> actionCalls = [];
+  final List<(String, Map<String, Object?>)> actionCalls = [];
 
   /// 引擎动作表的替身行为：与 C++ `ActionRegistry` 一致：
   /// `camera.input` / `camera.reset` 已注册，其余返回 unknown_action。
@@ -153,19 +153,19 @@ class FakeEngine implements Gs3dEngine {
   @override
   Map<String, dynamic> executeAction(
     String name, [
-    Map<String, num> params = const {},
+    Map<String, Object?> params = const {},
   ]) {
-    actionCalls.add((name, Map<String, num>.of(params)));
+    actionCalls.add((name, Map<String, Object?>.of(params)));
     final extra = extraActions[name];
     if (extra != null) return extra;
     switch (name) {
       case 'camera.input':
         input = {
-          'rotDx': (params['rotDx'] ?? 0).toDouble(),
-          'rotDy': (params['rotDy'] ?? 0).toDouble(),
-          'panDx': (params['panDx'] ?? 0).toDouble(),
-          'panDy': (params['panDy'] ?? 0).toDouble(),
-          'scrollY': (params['scrollY'] ?? 0).toDouble(),
+          'rotDx': (params['rotDx'] as num? ?? 0).toDouble(),
+          'rotDy': (params['rotDy'] as num? ?? 0).toDouble(),
+          'panDx': (params['panDx'] as num? ?? 0).toDouble(),
+          'panDy': (params['panDy'] as num? ?? 0).toDouble(),
+          'scrollY': (params['scrollY'] as num? ?? 0).toDouble(),
         };
         return {
           'ok': true,

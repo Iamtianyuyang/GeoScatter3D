@@ -195,58 +195,149 @@ void main() {
     },
   );
 
-  test(
-    '动作表由引擎提供，Dart 不再硬编码动作名',
-    () async {
+  test('动作表由引擎提供，Dart 不再硬编码动作名', () async {
+    final engine = FakeEngine();
+    final service = GeoScatter3dService(engine: engine);
+    addTearDown(service.dispose);
+    await service.initialize();
+
+    // 引擎侧新增一个动作（模拟 C++ 注册表里新注册的 action）：
+    // 旧实现会在 Dart 的 switch 里抛 UnsupportedError，因为那里没有它。
+    engine.extraActions['dataset.export'] = {
+      'ok': true,
+      'state': {'applied': true},
+      'warnings': <String>[],
+    };
+    service.executeAction('dataset.export', {'format': 1});
+    expect(engine.actionCalls.last.$1, 'dataset.export');
+    expect(engine.actionCalls.last.$2['format'], 1);
+
+    // 未注册的动作由引擎报 unknown_action，服务层映射成 UnsupportedError。
+    expect(() => service.executeAction('camera.bogus'), throwsUnsupportedError);
+    // 引擎拒绝（code=rejected）映射成 StateError，不是 UnsupportedError。
+    engine.extraActions['dataset.fail'] = {
+      'ok': false,
+      'code': 'rejected',
+      'error': 'dataset.fail rejected (code -2)',
+    };
+    expect(
+      () => service.executeAction('dataset.fail'),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('code -2'),
+        ),
+      ),
+    );
+    // 引擎报 invalid_params 映射成 ArgumentError。
+    engine.extraActions['camera.zoom'] = {
+      'ok': false,
+      'code': 'invalid_params',
+      'error': 'camera.zoom: scale must be finite',
+    };
+    expect(() => service.executeAction('camera.zoom'), throwsArgumentError);
+  });
+
+  group('invoke：JSON 参数契约与三态结果（设计稿 §5 不伪装成功）', () {
+    test('引擎不可用是 engine_unavailable，不抛也不静默成功', () async {
+      final service = GeoScatter3dService(engine: FakeEngine());
+      addTearDown(service.dispose);
+      final outcome = service.invoke('camera.reset');
+      expect(outcome.ok, isFalse);
+      expect(outcome.code, 'engine_unavailable');
+      expect(outcome.state, isEmpty);
+    });
+
+    test('未注册动作 -> unknown_action；非法参数 -> invalid_params', () async {
       final engine = FakeEngine();
       final service = GeoScatter3dService(engine: engine);
       addTearDown(service.dispose);
       await service.initialize();
 
-      // 引擎侧新增一个动作（模拟 C++ 注册表里新注册的 action）：
-      // 旧实现会在 Dart 的 switch 里抛 UnsupportedError，因为那里没有它。
-      engine.extraActions['dataset.export'] = {
-        'ok': true,
-        'state': {'applied': true},
-        'warnings': <String>[],
-      };
-      service.executeAction('dataset.export', {'format': 1});
-      expect(engine.actionCalls.last.$1, 'dataset.export');
-      expect(engine.actionCalls.last.$2['format'], 1);
+      final unknown = service.invoke('no.such.action');
+      expect(unknown.ok, isFalse);
+      expect(unknown.code, 'unknown_action');
 
-      // 未注册的动作由引擎报 unknown_action，服务层映射成 UnsupportedError。
-      expect(
-        () => service.executeAction('camera.bogus'),
-        throwsUnsupportedError,
-      );
-      // 引擎拒绝（code=rejected）映射成 StateError，不是 UnsupportedError。
-      engine.extraActions['dataset.fail'] = {
-        'ok': false,
-        'code': 'rejected',
-        'error': 'dataset.fail rejected (code -2)',
-      };
-      expect(
-        () => service.executeAction('dataset.fail'),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('code -2'),
-          ),
-        ),
-      );
-      // 引擎报 invalid_params 映射成 ArgumentError。
-      engine.extraActions['camera.zoom'] = {
+      engine.extraActions['render.set_point_shape'] = {
         'ok': false,
         'code': 'invalid_params',
-        'error': 'camera.zoom: scale must be finite',
+        'error': 'render.set_point_shape: shape must be 0..3',
       };
+      final rejected = service.invoke('render.set_point_shape', {'shape': 9});
+      expect(rejected.ok, isFalse);
+      expect(rejected.code, 'invalid_params');
+      // 关键：shape=9 到了引擎但没被应用，Dart 也没替它"夹取"成合法值。
+      expect(engine.actionCalls.last.$2['shape'], 9);
+      expect(rejected.state, isEmpty, reason: '失败不许带回读状态，否则 UI 会以为生效');
+    });
+
+    test('bool / String / List 参数原样下发（稿 §6A 的解锁）', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+      engine.extraActions['render.set_value_clip'] = {
+        'ok': true,
+        'state': {'value_clip_enabled': true, 'value_clip_min': 1.0},
+      };
+      engine.extraActions['dataset.load'] = {
+        'ok': true,
+        'state': {'applied': true, 'path': r'C:\data.gs3d'},
+      };
+      engine.extraActions['camera.look_at'] = {
+        'ok': true,
+        'state': {'applied': true},
+      };
+
+      final clip = service.invoke('render.set_value_clip', {
+        'enabled': true,
+        'min': 1.0,
+        'max': 2.0,
+      });
+      expect(clip.ok, isTrue);
+      expect(engine.actionCalls.last.$2['enabled'], isTrue);
+      // 回读：UI 的最终显示值只能来自 state，不能来自本地猜测。
+      expect(clip.state['value_clip_enabled'], isTrue);
+
       expect(
-        () => service.executeAction('camera.zoom'),
-        throwsArgumentError,
+        service.invoke('dataset.load', {'path': r'C:\data.gs3d'}).ok,
+        isTrue,
       );
-    },
-  );
+      expect(engine.actionCalls.last.$2['path'], r'C:\data.gs3d');
+
+      service.invoke('camera.look_at', {
+        'position': <num>[1, 2, 3],
+        'target': <num>[0, 0, 0],
+      });
+      expect(engine.actionCalls.last.$2['position'], <num>[1, 2, 3]);
+    });
+
+    test('数组里的 NaN 也拦在 ABI 之前，并回报 invalid_params', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+      final calls = engine.actionCalls.length;
+      final outcome = service.invoke('camera.look_at', {
+        'position': <num>[double.nan, 0, 0],
+      });
+      expect(outcome.ok, isFalse);
+      expect(outcome.code, 'invalid_params');
+      expect(outcome.message, contains('position[0]'));
+      expect(engine.actionCalls.length, calls, reason: '非法值不许下发给引擎');
+    });
+
+    test('diagnostics 是缓存快照，面板读它不再碰 FFI', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      expect(service.diagnostics, isEmpty, reason: '未就绪时不许有假读数');
+      await service.initialize();
+      expect(service.diagnostics, isNotEmpty);
+      expect(service.diagnostics.containsKey('lod'), isTrue);
+    });
+  });
 
   group('零拷贝呈现通路', () {
     test('拿到视口尺寸后接管纹理，present 模式不再回读像素', () async {
