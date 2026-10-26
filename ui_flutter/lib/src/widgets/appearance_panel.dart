@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../presentation/viewport_controller.dart';
 import '../theme/app_colormaps.dart';
+import '../theme/app_render_presets.dart';
 import '../theme/app_tokens.dart';
 import 'inspector_kit.dart';
 
@@ -329,14 +330,14 @@ class _AppearancePanelState extends State<AppearancePanel> {
                 spacing: tokens.spacing.sm,
                 runSpacing: tokens.spacing.sm,
                 children: <Widget>[
-                  for (final preset in _backgroundPresets)
+                  for (final preset in backgroundPresets)
                     _BackgroundChip(
                       preset: preset,
                       enabled: enabled,
                       onTap: () => _submit('render.set_background', {
-                        'r': preset.rgb.$1,
-                        'g': preset.rgb.$2,
-                        'b': preset.rgb.$3,
+                        'r': preset.r,
+                        'g': preset.g,
+                        'b': preset.b,
                         'a': 1.0,
                       }, what: '背景色'),
                     ),
@@ -395,20 +396,6 @@ class _AppearancePanelState extends State<AppearancePanel> {
   }
 }
 
-class _BackgroundPreset {
-  const _BackgroundPreset(this.name, this.rgb);
-
-  final String name;
-  final (double, double, double) rgb;
-}
-
-const List<_BackgroundPreset> _backgroundPresets = <_BackgroundPreset>[
-  _BackgroundPreset('深场', (0.031, 0.071, 0.122)),
-  _BackgroundPreset('中性', (0.10, 0.11, 0.13)),
-  _BackgroundPreset('雾白', (0.894, 0.933, 0.949)),
-  _BackgroundPreset('纯黑', (0.0, 0.0, 0.0)),
-];
-
 class _BackgroundChip extends StatelessWidget {
   const _BackgroundChip({
     required this.preset,
@@ -416,14 +403,16 @@ class _BackgroundChip extends StatelessWidget {
     required this.onTap,
   });
 
-  final _BackgroundPreset preset;
+  final RenderBackgroundPreset preset;
   final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final (r, g, b) = preset.rgb;
+    final r = preset.r;
+    final g = preset.g;
+    final b = preset.b;
 
     return Semantics(
       button: true,

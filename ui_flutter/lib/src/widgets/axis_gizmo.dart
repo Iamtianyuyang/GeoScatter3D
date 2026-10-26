@@ -113,9 +113,7 @@ class _GizmoPole extends StatelessWidget {
           padding: EdgeInsets.all(tokens.spacing.sm),
           child: Text(
             label,
-            style: tokens.typography.metricUnit.copyWith(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
+            style: tokens.typography.gizmoLabel.copyWith(
               color: enabled
                   ? tokens.colors.textPrimary
                   : tokens.colors.textMuted,
@@ -225,9 +223,7 @@ class GizmoCoreLetter extends StatelessWidget {
       child: Center(
         child: AnimatedDefaultTextStyle(
           duration: resolveMotion(context, tokens.motion.fast),
-          style: tokens.typography.metricUnit.copyWith(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
+          style: tokens.typography.gizmoCore.copyWith(
             color: tokens.colors.textPrimary,
           ),
           child: Text(AxisGizmo.letterFor(activeAxis)),

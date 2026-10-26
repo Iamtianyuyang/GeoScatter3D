@@ -441,7 +441,7 @@ class _Bar extends StatelessWidget {
       padding: EdgeInsets.only(left: tokens.sizes.statusGapCompact),
       child: Container(
         width: tokens.sizes.hairline,
-        height: 19,
+        height: tokens.sizes.statusDividerHeight,
         color: tokens.colors.border,
       ),
     );

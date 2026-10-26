@@ -14,7 +14,7 @@
   （命令层与传输的单一真相）、[`operations.md`](operations.md)（构建/运行/控制面/
   MCP 接入/进程善后）。
 - **只改前端视觉时再加一份**：[`frontend-design-system.md`](frontend-design-system.md)
-  （「small & beautiful · 流体玻璃」的色板、材质档位、尺度/字阶/动效与组件契约；
+  （「悬浮仪器岛 · Liquid Glass」的色板、材质档位、尺度/字阶/动效与组件契约；
   令牌的实现真相在 `ui_flutter/lib/src/theme/app_tokens.dart`）。
 - 标 **仅历史** 的文件是裁决与事故记录，**不得当作规格或指令**执行。
 - `docs/agents/` 整目录属于已移除的 Multica / superpowers 工作流时代。
@@ -23,7 +23,7 @@
 
 | 文档 | 行数 | 状态 | 依据 / 本轮处置 |
 |---|---|---|---|
-| [`docs/frontend-design-system.md`](docs/frontend-design-system.md) | 356 | **当前有效** | 前端视觉唯一规范：流体玻璃三档（静态 chrome 模拟玻璃 / 浮层真模糊 / 降级）、深浅双主题色板、尺度·字阶·动效水位与组件契约；每个视觉值都对应 `AppTokens` 字段 |
+| [`docs/frontend-design-system.md`](docs/frontend-design-system.md) | 473 | **当前有效** | 前端视觉唯一规范：悬浮仪器岛信息架构（三域 rail + 悬浮检查器 + 六向导航球 + 视口浮层）、L0–L3 材质分档与帧预算不变量（chrome 零模糊、检查器唯一真模糊、动态层 ≤2）、深浅双主题色板与按稿对齐的尺度/字阶/动效、组件契约、「不伪装成功」的读数与回读规则、9 色表前端固定映射的局限与已知引擎缺口、三档适配水位、保真收敛结论 |
 | [`docs/RULES.md`](docs/RULES.md) | 155 | **当前有效** | CppStudio 治理状态机 + 技术叠加层 + 12 条事故红线；红线 #1/#2/#3 与 §三.2/§三.3 已标注"历史/前提已消失" |
 | [`docs/architecture-target.md`](docs/architecture-target.md) | 376 | **当前有效** | 单一命令层 + 多传输 + 宿主清单与 Runner 真机验证；AGENTS.md R2 点名引用 |
 | [`docs/architecture.md`](docs/architecture.md) | 336 | **当前有效** | 架构与现状；本轮订正模块表/目录树/风险 1/主题段/所有权段（被引 10 处） |

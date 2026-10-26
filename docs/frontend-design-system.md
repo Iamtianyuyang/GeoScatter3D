@@ -1,353 +1,473 @@
-# 前端设计系统：small & beautiful · 流体玻璃
+# 前端设计系统：悬浮仪器岛 · Liquid Glass
 
-> **状态：当前有效（2026-10-26 起）**。本页是 GeoScatter3D 前台视觉的唯一规范真相。
-> 令牌的实现真相在 [`ui_flutter/lib/src/theme/app_tokens.dart`](../ui_flutter/lib/src/theme/app_tokens.dart)，
-> 材质绘制在 [`ui_flutter/lib/src/widgets/glass_surface.dart`](../ui_flutter/lib/src/widgets/glass_surface.dart)。
-> 本页出现的**每一个视觉值都能在 AppTokens 里找到同名字段**；反过来，任何只写在
-> 页面里、令牌里没有的数字，都属于文档缺陷，必须订正而不是照抄进代码。
+> **状态：当前有效（2026-10-26 起，第三轮重构后）**。本页是 GeoScatter3D 前台视觉的唯一规范真相。
+> 设计来源是外部方案包 `examples/GeoScatter3D_LiquidGlass/`（`DESIGN_SPEC.md` + 4 张参考图 +
+> `interactive_prototype.html` 的精确 CSS）。该目录**不入库、也不加忽略规则**
+> （AGENTS §5 禁止为了让 `git status` 干净而添加忽略项），因此本页就是它落进仓库的唯一真相载体：
+> 稿里每个绝对值都能在 [`app_tokens.dart`](../ui_flutter/lib/src/theme/app_tokens.dart) 找到同名字段。
+> 材质绘制在 [`glass_surface.dart`](../ui_flutter/lib/src/widgets/glass_surface.dart)。
+>
+> 反向规则不变：**只写在页面里、令牌里没有的数字属于文档缺陷**，必须订正而不是照抄进代码。
+> 第二轮（§2.2 的可读性预算、§2.3 的构图缺陷 C1–C6）的**结论仍然有效**，但其具体数值已被本轮
+> 按稿替换；被替换处下面都写明「口径修正」，不留两套数。
 
-红线出处见根 [`AGENTS.md`](../AGENTS.md)（R1 状态中枢、R2 图形句柄零穿透、R5 无头/善后）。
-本页只讲呈现层，不改变任何控制面动作语义。
-
----
-
-## 1. small & beautiful：四条密度原则
-
-1. **视口永远是一等公民。** 所有 chrome 都是浮层，不占据布局：面板开合不改变
-   `center_viewport_panel` 的尺寸（由 `test/main_shell_test.dart` 断言）。
-2. **信息层级靠字号与透明度，不靠框线。** 一个数字要更显眼就升一档字阶
-   （`typography.metricHero` → `metric` → `value`），而不是加边框、加底色。
-3. **控件做小，命中区做大。** 视觉尺寸 `sizes.controlButtonSize`(36) 与
-   图标 `sizes.controlIconSize`(20)，命中区始终是
-   `sizes.tapTarget`(44)——无障碍下限不随密度缩小。
-4. **每屏只允许一种玻璃语言。** 同一个浮层里不叠加多种面板风格；相机控制与
-   调试读数共用一层材质（见 §6 视口控制条）。
+红线出处见根 [`AGENTS.md`](../AGENTS.md)（R1 状态中枢、R2 图形句柄零穿透、R3 单一渲染核心、
+R5 无头/善后）。本页只讲呈现层，不改变任何控制面动作语义。
 
 ---
 
-## 2. 玻璃三档（帧预算口径）
+## 0. 信息架构：三个工作域，不做假功能
 
-视口由 `gs3d_engine` 出图，UI 不得抢走引擎帧预算。`BackdropFilter` 会强制其
-下方内容逐帧重采样，因此按表面性质分档，档位由令牌决定而不是由组件自行决定：
+```
+视口（唯一底层画布，Positioned.fill，永不被 chrome 挤占）
+├── 顶栏胶囊      品牌方块 + 面包屑「工作台 › 当前域 / 数据源」+ 主题 / 诊断 / 检查器
+├── 左侧 rail     数据 DATA · 显示 APPEARANCE · 分析 ANALYSIS（图标 + 中文标签）
+├── 概览卡        CURRENT DATASET（真读数；宽度 < 1100 收起）
+├── 导航球        六向 camera.gizmo_axis（0..5 = -X/+X/-Y/+Y/-Z/+Z）
+├── 检查器        右侧悬浮（窄档=底部浮层）；唯一允许实时模糊的面
+├── 视口浮层      复位 / 标准视角 / 诊断
+└── 状态条        左身份（就绪 + 通路 · GPU）/ 右仪表（FPS·帧耗时·可见点·引擎）
+```
 
-| 档位 | 用在哪些表面 | 实时模糊 | 令牌依据 |
-|---|---|---|---|
-| **静态 chrome** | 顶栏、左右/底部 dock、浮动面板、底部状态条、面板内卡片 | **禁止** | `glass.blur.chromeSigma = 0` |
-| **浮层 lens** | 遥测 HUD、视口控制条 | 允许，半径 `glass.blur.lensSigma`(18) | `GlassTier.lens` |
-| **降级** | 弱 GPU、系统「减少动效」、单测 | 全部关闭 | `glass.blur.realBlur = false` |
+域划分**等于「引擎里真有对应能力」的划分**。刻意不做的东西，是因为画出来只能骗人：
 
-- 静态 chrome 靠 §3 的「渐变底 + 柔光 + 噪点 + 镜面描边 + 阴影」模拟玻璃，
-  不依赖模糊也能读出「透明材质」。
-- 浮层是**面积有界**的（HUD 宽度上限 `sizes.hudMaxWidth`、控制条上限
-  `sizes.controlBarMaxWidth`）。当前主壳运行时只有 1 层实时模糊（视口控制条）；
-  `TelemetryHud` 作为独立浮层组件保留，二者同时出现时设上限 2 层（单测各自
-  断言只存在 1 条 lens 浮层）。
-- `GlassSurface` 是唯一入口：`tier == chrome` 时只有 `chromeSigma > 0` 才会挂
-  `BackdropFilter`，因此「常量面不模糊」是**代码级不变量**，不只是约定。
-- 入场动效同样受降级开关约束：`resolveMotion()` 在
-  `MediaQuery.disableAnimations` 为真时把 `motion.*` 全部归零。
+| 不做 | 原因 |
+|---|---|
+| 多图层 / 工程 / 资源库 / 成果页 | 内核只有一个活动数据集（`dataset.*` 没有 list/layer 语义） |
+| 属性列名称下拉 | `render.set_height_source` / `set_color_source` 只吃索引，**没有任何接口能列出属性名**（§9-A） |
+| 空间包围盒裁切 | 管线里有 `spatial_clip` 位，但控制面**没注册动作**，点了不可能生效 |
+| 屏幕拖框做区域统计 | `measure.region_stats` 吃的是**数据平面世界 XY**，透视视口上拖的屏幕矩形不等于它（§9-C） |
 
-### 2.1 帧预算：本轮改了什么、成本落在哪
+第二轮的「项目 / 数据 / 场景 / 成果 + 属性 / 图层 / 显示」七入口骨架已全部删除——
+保留空 skeleton 卡片比不出现更糟。
 
-- **结构性上限**：实时模糊层数与面积都是可审计常量——主壳运行时 1 层（视口
-  控制条，宽度 ≤ `controlBarMaxWidth` 560），HUD 存在时再加 1 层（宽 ≤
-  `hudMaxWidth` 264）；`test/main_shell_test.dart` 断言静态 chrome 层
-  `find.byType(BackdropFilter)` 为空，`test/viewport_canvas_test.dart` 断言视口
-  只保留 1 条 lens 浮层。blur 半径 18 不会随内容变大而变贵，但重采样区域越大
-  越贵，所以面板一律走 chrome 档。
-- **不往 ticker 里加东西**：`ViewportCanvas` 仍然是每个 vsync 一次
-  `renderNextFrame()`，本轮没有新增任何逐帧 `setState`、隐式动画或周期定时器；
-  `motion.*` 只在面板开合与首次入场时跑一次，且全部只改 opacity/transform。
-- **尚未实测的部分（诚实声明）**：`BackdropFilter` 的真实代价落在 Flutter 的
-  raster 线程，而 `flutter test` 跑在 headless 光栅器上，拿不到有意义的 raster
-  时间；本轮验收只跑四个质量门禁（无头 widget 测试 + 原生构建），没有跑
-  `--profile` 真机采样，因此
-  **没有**得到 1080p 实机的「UI 叠加后每帧 +X ms」。要拿这个数，在带 GPU 的机器上：
-  `./scripts/build_flutter_windows.ps1 -Config Release` 后用 `flutter run --profile`
-  跑同一个入口，用 DevTools 的 Frame Timing 对比两份构建——两份只差一行令牌：
-  `AppTokens.dark.glass.blur.realBlur` 的 `true` / `false`；同时用控制面
-  `diagnostics.get` 回读引擎侧 `frame_time_ms` / `gpu_wait`，确认引擎侧数字不因
-  chrome 改动而抬升。记录必须附到本节，否则该缺门保持打开。
+### 1. 五条密度与诚实原则
 
-### 2.2 可读性预算（细节级评审量出来的，不是拍脑袋）
+1. **视口是一等公民**：chrome 全是浮层，面板/诊断/域切换都不得改变
+   `center_viewport_panel` 尺寸（`main_shell_test` 断言）。
+2. **层级靠字号与透明度，不靠框线**。
+3. **控件做小，命中区做大**：视觉 39（手机 35），命中区恒 ≥ `tapTarget` 44。
+   稿 §2.2 自己要求 <620 档 44dp 可触达，因此浮层比稿的 39px 视觉盒大 11px 是**合规**而非偏差。
+4. **不伪装成功**（本轮新增，见 §7）：显示值只来自原生回读；失败保留旧值并显示原因；
+   引擎没给的字段显示 `—`，不显示前端默认值冒充读数。
+5. **浮层按内容收缩，浮层之间必须留间隙并共享基线**（第二轮 C1/C2/C6 的结论保留）。
 
-首轮实现只在整屏缩略图上看过，逐像素放大后才暴露四类缺陷。它们现在都有一条
-机器可查的预算，落在 `ui_flutter/test/design_tokens_test.dart`：
+> **口径修正（C1）**：第二轮把「通宽顶栏」列为缺陷并拆成左右两枚胶囊；本轮按稿改回
+> **一条通栏胶囊**。这不矛盾——当时的问题是「1652px 长条里只有 2 行字 + 1 个按钮」，
+> 稿的版本在条内装了品牌块、面包屑与三枚带选中态的图标按钮，高度也从 48 提到 66。
+> 判据是**内容密度**，不是「通宽」本身。
 
-| 缺陷 | 首版实测 | 现值 | 预算（测试里断言） |
-|---|---|---|---|
-| 点云亮点穿透静态 chrome，11px 小字压在斑点上 | chrome 底亮度摆幅 Δ=9.0、std 2.5 | Δ=6.7、std 1.80（深色 alpha 0xD1→0xE6） | 穿透背景仍按 WCAG 计算，见下两行 |
-| `textMuted` / 浅色 `accent` 小字 | 深 3.61 / 浅 4.05 / 浅 accent 4.30（<4.5） | 深 5.34、浅 4.95、浅 accent 5.36 | 四组文字色压在「玻璃 × 较亮点云」合成底上 **≥4.5:1** |
-| 骨架条与面板同色，等于没画 | 浅色 Δ亮度 = 1.0 | Δ=78（`0xFFC9D7E4`） | 骨架条与抬起层 **Δ亮度 ≥12** |
-| 非就绪状态胶囊和玻璃分不开 | 容器 CR = 1.71（浅色 1.11） | 深 2.55；浅色改用 `pillBorder` 撑容器（2.06） | 胶囊文字 **≥4.5**，底或边 **≥2.0** |
-| 玻璃只画出「上半厚度」 | 上缘 +110、下缘 +12（下缘等于没收边） | 上缘 +122、下缘 −10（深色 chrome 探针） | 上缘高光与下缘暗边 **CR > 2.5**，描边渐变竖向三段 `_rimStops` |
-| 浅色噪点读成脏点 | 白玻璃上 0.03 深色颗粒（Δ≈6.9） | 0.018 / 边长 5 | 噪点振幅 **≤8 亮度单位**，且浅色 **≤** 深色 |
+---
 
-配套预算（同一文件）：命中区 ≥44 且 ≥ 视觉控件尺寸；圆角 `panel ≥ dock ≥ control ≥ chip`；
-间距必须是 4 点栅格；动效 ≤320 ms、位移 ≤12 px 且不做横向飞入；就绪圆点等非文本信息
-≥3:1；`chromeSigma` 恒为 0、`lensSigma` > 0。
+## 2. 玻璃四档（L0–L3）与帧预算不变量
 
-出图与算法：玻璃是半透明的，所以对比度一律按「玻璃压在较亮点云上的合成色」计算，
-而不是按令牌原色——这是穿透缺陷能被抓出来的唯一办法。计算用的那个较亮色
-`0xFF1E5F87` 是**评审夹具颜色，不属于主题令牌**（真实点云背景由引擎侧
-`render.set_background` 决定）；测试里同样以它作为最坏情况背景。
+| 档 | 表面 | `GlassTier` | 实时模糊 | 令牌依据 |
+|---|---|---|---|---|
+| **L0** | Vulkan 视口本身 | — | 无（不许任何装饰性 shader） | `ViewportCanvas` |
+| **L1 静态 chrome** | 顶栏、rail、概览卡、状态条、视口浮层、面板内卡片 | `chrome` | **禁止** | `glass.blur.chromeSigma = 0`（代码级不变量） |
+| **L2 检查器** | 展开中的右侧检查器 / 窄档底部浮层 | `inspector` | 允许，`inspectorSigma = 22`（稿 `blur(22px)`） | 全应用**唯一**常驻实时模糊面 |
+| **L3 瞬态浮层** | 诊断 HUD、色表选择弹层 | `lens` | 允许，`lensSigma = 18`，须用户主动展开 | 与 L2 同时存在时**总数 ≤ 2** |
+| **降级** | 弱 GPU / 系统「减少动效」/ 单测 | 任意 | 全关 | `glass.blur.realBlur = false` |
 
+不变量（`design_tokens_test` + `main_shell_test` 双重守着）：
 
-### 2.3 构图缺陷（第二轮：材质修对了还是丑，问题在布局）
+- `chromeSigma == 0` 且 `inspectorSigma > 0`、`lensSigma > 0`；
+- 非 `chrome` 档的 `GlassSurface` **只允许 `inspector` 一种**出现在主壳静态面里，
+  即「除展开的检查器外，任何面都不请求模糊」；
+- 打开任一域 + 展开诊断，全树 `BackdropFilter` 数 ≤ 2；
+- `resolveMotion()` 在 `MediaQuery.disableAnimations` 为真时把所有 `motion.*` 归零，
+  测试断言降级档**一帧到位**（不是「很快的动画」）且读数一条不少。
 
-把材质缺陷修完之后整屏仍然难看。按「颜色 / 间距 / 字体 / 圆角 / 阴影 / 对齐」六类
-逐条对照参考级玻璃 UI 复看，问题全部出在**构图**，而且都不是对比度能测出来的：
+> 稿里 `saturate(124%)` **无法实现**：`ui.ImageFilter` 只有空间滤镜，色彩矩阵要再叠一层
+> `ColorFiltered`（等于多一个合成层）。用更饱和的填充渐变近似，记为有意偏差。
 
-| # | 缺陷 | 为什么丑 | 现在 |
-|---|---|---|---|
-| C1 | 顶栏是一条 **1652px 通宽带**，只装 2 行字 + 1 个按钮 | 视口顶部被永久遮掉一条，重心全散，读成"网页页眉"而不是浮在云上的仪器 | 拆成**左右两枚按内容收缩的胶囊**（品牌 / 动作），中间整片让给点云 |
-| C2 | 面板 `left = dockThickness`，与 dock **贴死** | 两块玻璃看着像一块被切开的板，层级消失 | 新增 `sizes.floatingGap`(12)，面板让开 `dockThickness + gap` |
-| C3 | 顶栏 / dock / 面板 / 状态条**全是 20–24 大圆角矩形** | 形状无层级，所有面同一个"语气" | dock 与顶栏改**胶囊**（`radii.pill`），面板留 24，卡片 12——不读文字也能分出三类面 |
-| C4 | 深色 chrome 与视口同色系，全屏**只有一种蓝** | 发闷、发糊，没有仪器的指针感 | 引入暖色 `colors.accentWarm`（引擎侧数字），与冷色 `accent`（帧率）形成一冷一暖 |
-| C5 | 指标 15px、标签 11px、还夹三条竖线 | 像 debug 文本流，不像仪表 | 主指标 `metricHero` 30→**36**；标签降到 `micro`(10 / w700 / 字距 0.8) 并大写；**去掉竖线**，改用 `spacing.xl` 成组 |
-| C6 | dock 垂直居中漂在边上，与面板无对齐关系 | "随手放的"，画面没有骨架 | dock 顶端 = `topBarHeight + floatingGap`，与所属面板**共享一条基线**；左身份 / 右仪表 |
+### 2.1 帧预算：成本落在哪
 
-`design_tokens_test.dart` 现在也守这几条：`floatingGap >= spacing.sm`、
-`dockThickness == tapTarget + 2 × spacing.xs`（这条是实测抓出来的——原来 token 写 48、
-rail 实际宽 56，"12 的间隙"渲染出来只剩 4）、胶囊/面板/卡片三级圆角、
-`accent` 与 `accentWarm` 色相差 > 60 且饱和度足够、`metricHero / value >= 2`。
-另有两个真实溢出被 `main_shell_test` 的跨尺寸×双主题遍历抓住：顶栏品牌在 390 宽
-撑爆 `Row`（`Positioned` 只给 `left` 时宽度无界），以及属性面板用 `Expanded`
-平铺 3 张卡片在 800×600 摊不平——现在面板内容一律可滚动。
+- 静态 chrome 用「渐变底 + 柔光 + 噪点 + 双向镜面描边 + 阴影」模拟玻璃，**不重采样背后内容**；
+- L2 检查器是常驻的唯一模糊面：面积有界（340×可用高度），且只在打开期间存在；
+- L3 诊断 HUD 默认收起，用户点开才多占 1 层，符合 ≤2 上限；
+- 真机帧时读数在状态条/诊断 HUD 上可见（`frame_time_ms` / `gpu_wait_ms` / `to_ui_ms`），
+  「玻璃很贵」这件事必须能被用户自己量到，而不是靠文档承诺。
 
+### 2.2 可读性预算（第二轮量出来的，仍是硬判据）
+
+半透明表面按**最坏穿透背景**计算：`chromeFill` 压在点云较亮处（`0xFF1E5F87`）之后再算对比度。
+
+| 判据 | 阈值 |
+|---|---|
+| `textPrimary` / `textSecondary` / `textMuted` / `accent` / `accentWarm` 压在穿透玻璃上 | ≥ 4.5:1 |
+| `error` 作非文本（图标/描边） | ≥ 3.0:1 |
+| 就绪圆点（非文本） | ≥ 3.0:1 |
+| 骨架条 vs 抬起玻璃（线性感知亮度差） | ≥ 12 |
+| 非就绪胶囊：文字 / 容器可辨 | ≥ 4.5:1 / ≥ 2.0:1 |
+| 噪点振幅 | ≤ 8 亮度单位，且浅色必须 ≤ 深色 |
+| 镜面描边两头 | `specular` 与 `rim` 对比 > 2.5:1 |
+
+**对稿的有意偏差（可读性优先，稿 §9 自己也要求「高亮点云上仍可读」）**：
+稿的 `--muted #758FA4` / `--sub #8697A3` 与浅色 `--accent #126E9F` 在上述最坏底色上只有
+3.0–4.4:1，因此沿同色相加深为 `#7F97AB` / `#4E6577`（暗）、`#3E5566` / `#4E6577`、
+`accent #0F648F`、就绪圆点 `#0E8A44`（亮）。其余色值照稿。
+
+> **暗档 alpha 的测量结论**：用同一 estimator 量**参考图自己**（底图可按 CSS `cover`
+> 从 `assets/terrain_dark.png` 精确重建），得到 0.60–0.89，而不是稿标的 0.84——
+> 差值来自稿也存在的 137° 白色 sheen 叠加。所以**别拿"实测 alpha ≠ 标称"当缺陷**；
+> 配方以令牌为准：暗 `0xD6` = 0.839、亮 `0xD9` = 0.851，与稿 `.84 / .85` 精确相等。
 
 ---
 
 ## 3. 材质与层级
 
-`GlassSurface` 的绘制顺序（`glass_surface.dart`）：
+`GlassSurface` 的绘制顺序：
 
 ```
 ClipRRect(radius)
-  └ (仅 lens 档) BackdropFilter(sigma)
-      └ DecoratedBox: gradient(material) + border(colors.border, sizes.hairline)
-                      + boxShadow(elevation)
-          ├ CustomPaint（IgnorePointer + RepaintBoundary）：柔光 → 噪点 → 镜面描边
-          └ child（Padding(spacing)）
+  └ (仅 inspector / lens 档且 realBlur) BackdropFilter(sigma)
+      └ DecoratedBox: gradient(material) + border(colors.border, hairline) + boxShadow(elevation)
+          ├ CustomPaint(IgnorePointer + RepaintBoundary)：柔光 → 噪点 → 镜面描边
+          └ child（Padding）
 ```
 
-| 层 | 深色令牌 | 浅色令牌 | 说明 |
+| 层 | 深色 | 浅色 | 说明 |
 |---|---|---|---|
-| 主体渐变 | `glass.material.chromeFill`<br>`0xE61A2430 → 0xE6141D27` | `0xF5FFFFFF → 0xE6EEF4FA` | 左上→右下；深色 alpha 0xD1→0xE6 是为压掉穿透的亮点，见 §2.2 |
-| 抬起层渐变 | `glass.material.chromeFillStrong`<br>`0xF0273341 → 0xF01C2632` | `0xFAFFFFFF → 0xF2F4F8FD` | 面板内卡片、圆形按钮底 |
-| 浮层渐变 | `glass.material.lensFill`<br>`0xB32C3947 → 0xB3202A36` | `0xE6FFFFFF → 0xD9EDF3FA` | 与 `lensSigma` 叠加 |
-| 底部遮罩 | `glass.material.scrim` `0x99030A11` | `0x66101A26` | 紧凑档溢出层 |
-| 柔光扫掠 | `glass.highlight.sheen` `0xFFFFFFFF` @ `sheenOpacity` 0.07 | `0xFFFFFFFF` @ 0.28 | 浅色靠白色高光更亮一档 |
-| 噪点 | `glass.highlight.noise` `0xFFFFFFFF` @ 0.03，边长 `noiseCell` 4 | `0xFF0B1A2A` @ **0.018**，边长 **5** | 单次 `drawPoints`，按尺寸缓存；浅色更收着，见 §2.2 |
-| 上缘高光 | `glass.highlight.specular` `0x73FFFFFF` | `0xFFFFFFFF` | 描边渐变的第一段，见下方 `_rimStops` |
-| 下缘暗边 | `glass.highlight.rim` `0xA6000308` | `0x380B1A2A` | 描边渐变的第三段；宽度 `rimWidth` 1 |
+| 主体渐变 `chromeFill` | `0xD616202C → 0xD6192635` | `0xD9F9FCFE → 0xD9F4F9FC` | 稿 `--surface`（暗 .84 / 亮 .85）；alpha 抬到 0xD6/0xD9 是为了压掉穿透的亮点，见 §2.2 |
+| 抬起层 `chromeFillStrong` | `0xD9192635 → 0xD91C2B3C` | `0xE6F9FCFE → 0xE6F2F8FC` | 稿 `--plate`；L2 检查器底 |
+| 浮层 `lensFill` | `0xE01B2836 → 0xE016212D` | `0xEBFFFFFF → 0xEBF1F7FB` | L3 用 |
+| 输入槽 / 分段轨道 `colors.field` | `0x13FFFFFF`（稿 `--field` .075） | `0x0E1E4255`（.055） | 不模糊的"凹下去"的面 |
+| 极细线 `colors.divider` | `0x1FFFFFFF`（`--faint` .12） | `0x1C2D5B6B` | 分区横线 |
+| 描边 `colors.border` | `0x33FFFFFF`（.20） | `0x38608497`（.22） | 玻璃边缘 |
+| 柔光 `sheen` @ `sheenOpacity` | `0xFFFFFFFF` @ 0.07 | @ 0.28 | 稿 137° 渐变的高光段 |
+| 噪点 `noise` @ `noiseOpacity` / `noiseCell` | `0xFFFFFFFF` @ 0.03 / 4 | `0xFF0B1A2A` @ **0.018** / **5** | 浅色更收着（白玻璃上的暗颗粒更扎眼） |
+| 上缘高光 / 下缘暗边 | `0x73FFFFFF` / `0xA6000308` | `0xD9FFFFFF` / `0x380B1A2A` | 竖向三段 `_rimStops = [0, .45, 1]`，两头都要有 |
 
-**结构常量（不属于主题可变视觉值，因此不进令牌）**：`_sheenStops = [0, 0.32, 0.72]`、
-`_sheenTailRatio = 0.35`、`_noiseDensity = 0.45`、`_minNoiseCell = 2`、
-`_rimStops = [0, 0.45, 1]`（竖向三段：上缘高光 → 中段透明 → 下缘暗边）。它们定义在 `glass_surface.dart` 顶部，改它们等于改材质算法。
+**结构常量**（定义在 `glass_surface.dart` 顶部，属材质算法而非主题值）：
+`_sheenStops = [0, 0.32, 0.72]`、`_sheenTailRatio = 0.35`、`_noiseDensity = 0.45`、
+`_minNoiseCell = 2`、`_rimStops = [0, 0.45, 1]`。
+
+### 渐变面（`glass.ramps`，全部来自稿的 CSS linear-gradient）
+
+| 令牌 | 深色 | 浅色 | 用在 |
+|---|---|---|---|
+| `brandMark` / `brandDot` | `#9CE9EF→#1D769B` / `0xCCD5FFFF` | `#BFF0F5→#2B87AE` | 顶栏品牌方块（-12° 旋转 2×2 四点） |
+| `gizmoCore` / `gizmoHalo` / `gizmoRim` | `#4BC0EB→#195B83` / `0x2172D2E8` / `0x75B8F6FF` | 同结构加深 | 导航球中心与两圈光晕 |
+| `sliderFill` | `#3A90C1→#82D9ED` | `#2E7FAE→#6FC6E2` | 滑标已填充段 |
+| `histogram` | `#85DDEB→#2D81AC` | `#6FC6E2→#23688F` | 直方图柱 |
+| `actionButton` / `actionButtonText` | `#C2FAFF→#5AB8D8` / `#14445D` | 同结构 | 面板主按钮 |
+| `noticeEmphasis` | `#DCB779` | `#A36C1D` | 说明框里的关键提醒（同时进 §2.2 预算） |
 
 ### 阴影层级（`glass.elevation`）
 
 | 层级 | 用在哪 | 深色 | 浅色 |
 |---|---|---|---|
-| `elevation.dock` | 顶栏、dock、状态条 | `0x6600050C` blur 24 spread -2 dy 10 | `0x1F1A2C42` 同几何 |
-| `elevation.panel` | 浮动面板 | `0x7300050C` blur 32 spread -4 dy 14 | `0x291A2C42` 同几何 |
-| `elevation.lens` | HUD、视口控制条 | `0x5900050C` blur 20 dy 8 | `0x241A2C42` 同几何 |
-| `elevation.control` | 圆形图标按钮 | `0x4D00050C` blur 12 dy 4 | `0x1A1A2C42` 同几何 |
+| `dock` / `panel` | 顶栏、rail、检查器、状态条 | `0x59000000` blur 80 spread -24 dy 24（稿 `0 24px 80px rgba(0,0,0,.35)`） | `0x26253A4F` 同几何 |
+| `lens` | 概览卡、视口浮层、HUD | `0x4000050C` blur 30 dy 10 | `0x1A1A2C42` 同几何 |
+| `control` | 图标按钮、分段选中块 | `0x3300050C` blur 12 dy 4 | `0x141A2C42` 同几何 |
 
-浅色主题阴影变淡是刻意的：白玻璃上的重阴影会读成「贴纸」而不是「玻璃」。
+浅色阴影变淡是刻意的：白玻璃上的重阴影会读成「贴纸」而不是「玻璃」。
 
 ---
 
 ## 4. 色板（深 / 浅各一份，同一批语义名）
 
-| 语义令牌 | 深色 | 浅色 | 用途 |
+| 语义令牌 | 深色 | 浅色 | 稿出处 |
 |---|---|---|---|
-| `colors.viewport` | `0xFF060E16` | `0xFFE9EFF6` | 画布底色 / Scaffold / 系统栏 |
-| `colors.border` | `0x26FFFFFF` | `0x1A0F172A` | 玻璃边缘线 |
-| `colors.divider` | `0x1FFFFFFF` | `0x170F172A` | 分隔线 |
-| `colors.textPrimary` | `0xFFF2F6FA` | `0xFF0C1824` | 主文本、数值 |
-| `colors.textSecondary` | `0xFFA7B6C6` | `0xFF4A5A6B` | 次级说明 |
-| `colors.textMuted` | `0xFF93A3B6` | `0xFF5E6E7E` | 元信息、禁用 |
-| `colors.accent` | `0xFF57C2F5` | `0xFF076CA6` | 选中态、主指标、进度 |
-| `colors.accentSoft` | `0x3357C2F5` | `0x240A7CBB` | 选中底色、涟漪 |
-| `colors.accentWarm` | `0xFFE8A33D` | `0xFF8F510C` | **第二强调色（暖）**：只给引擎侧数字（`引擎 xx ms`）与次强调 |
-| `colors.skeleton` | `0xFF354454` | `0xFFC9D7E4` | 骨架条（专用，见 §2.2） |
-| `colors.pillSurface` | `0xFF596C82` | `0xFFE7EDF4` | 非就绪状态胶囊底 |
-| `colors.pillBorder` | `0x66FFFFFF` | `0xFF9DB2C7` | 非就绪状态胶囊边（浅色靠边撑出容器） |
-| `colors.statusReady` | `0xFF4ADE80` | `0xFF12A150` | 就绪圆点 |
-| `colors.statusReadySurface` | `0xE61B3328` | `0xFFE4F7EB` | 就绪胶囊底 |
-| `colors.statusReadyBorder` | `0x4D4ADE80` | `0xFFB2E6C6` | 就绪胶囊边 |
-| `colors.statusReadyText` | `0xFFDCF7E6` | `0xFF0A3A22` | 就绪胶囊文字 |
-| `colors.error` | `0xFFFF6B70` | `0xFFD93A3F` | 引擎错误态 |
+| `viewport` | `0xFF09121F` | `0xFFE4EEF2` | `--bg` / `.light background` |
+| `border` | `0x33FFFFFF` | `0x38608497` | `--border` |
+| `divider` | `0x1FFFFFFF` | `0x1C2D5B6B` | `--faint` |
+| `field` | `0x13FFFFFF` | `0x0E1E4255` | `--field` |
+| `plate` | `0xD9192635` | `0xE6F9FCFE` | `--plate` |
+| `textPrimary` | `0xFFF6F8FC` | `0xFF183041` | `--txt` |
+| `textSecondary` | `0xFFA9BACB` | `0xFF3E5566`（稿 `#63798B` 加深） | `--muted` |
+| `textMuted` | `0xFF7F97AB`（稿 `#758FA4` 提亮） | `0xFF4E6577`（稿 `#8697A3` 加深） | `--sub` |
+| `accent` | `0xFF72D2E8` | `0xFF0F648F`（稿 `#126E9F` 加深） | `--accent` |
+| `accentSoft` | `0x2172D2E8` | `0x19126E9F` | `--accent` 13% |
+| `accentWarm` | `0xFFDCB779` | `0xFF8F510C` | 说明框 `<b>` |
+| `skeleton` | `0xFF354454` | `0xFFC9D7E4` | 空态/未就绪 |
+| `pillSurface` / `pillBorder` | `0xFF596C82` / `0x66FFFFFF` | `0x80FFFFFF` / `0xFF7E94A8` | 非就绪状态胶囊 |
+| `statusReady` / `…Surface` / `…Border` / `…Text` | `0xFF5CCDAA` / `0xE61B3328` / `0x4D5CCDAA` / `0xFFDCF7E6` | `0xFF0E8A44` / `0xFFE4F7EB` / `0xFFB2E6C6` / `0xFF0A3A22` | 就绪态（浅色圆点加深到 ≥3:1） |
+| `error` | `0xFFFF6B70` | `0xFFD93A3F` | 引擎错误态 |
 
-规则：
-
-- **只有语义名**。历史上存在过的 `chromeSurface` / `hudSurfaceTop` /
-  `panelShadow` 一类的「按组件命名 + 按容器命名」双份真相已合并为
-  `border` / `divider` / `text*` / `elevation.*`，不得恢复。
-- 组件里出现 `Theme.of(context).brightness == Brightness.dark` 即视为**缺令牌**，
-  要补令牌而不是加分支。
-- 组件里出现 `Color(0x...)`、`EdgeInsets.*(数字)`、`BorderRadius.circular(数字)`、
-  内联 `fontSize`、`Duration(milliseconds:)`、裸 `BoxShadow` 一律按缺陷处理
-  （见 §8 自查命令）。
+规则（未变）：只有语义名；组件里出现 `Theme.of(context).brightness == Brightness.dark`
+即视为**缺令牌**；出现 `Color(0x…)`、`EdgeInsets.*(数字)`、`BorderRadius.circular(数字)`、
+内联 `fontSize`、`Duration(milliseconds:)`、裸 `BoxShadow` 一律按缺陷处理（§11 自查）。
+唯一豁免是 `Colors.transparent`（无色相，语义为"不画"）。**送进引擎的场景预设**
+（如背景色片）不算主题色，集中在 `theme/app_render_presets.dart` 里按名字引用。
+按容器命名的旧令牌（`chromeSurface*` / `hudSurface*` / `panelShadow` / `tokens.effects.*`）不得恢复。
 
 ---
 
 ## 5. 尺度、字阶与动效
 
-### 间距（`spacing`，深浅同值）
+### 间距（`spacing`，深浅同值；稿 §3 阶梯 4/8/12/16/24/32）
 
-`xs 4` / `sm 8` / `md 12` / `lg 16` / `xl 24`。玻璃面板内边距统一 `lg`，
-dock 内边距 `xs`，成组元素间隙 `md`，分组之间 `xl`。
+`xs 4` / `sm 8` / `md 12` / `lg 16` / `xl 24` / `xxl 32`。预算测试要求全部落在 4 点栅格上。
 
-### 圆角（`radii`，深浅同值）
+### 圆角（`radii`，深浅同值；稿 §3 + CSS）
 
-| 令牌 | 值 | 用在哪 |
+| 令牌 | 值 | 稿出处 |
 |---|---|---|
-| `radii.chip`（`chipRadius`） | 10 | 图标按钮选中底、状态胶囊内层 |
-| `radii.control` | 12 | 面板内卡片、文本点击区 |
-| `radii.dock` | 20 | 顶栏、dock、状态条 |
-| `radii.panel` | 24 | 浮动面板、HUD、视口控制条 |
-| `radii.pill` | 999 | 骨架条、状态胶囊 |
+| `chip` | 11 | `.tag` / `.chip` |
+| `control` | 13 | `.iconbtn` / `.segment` / `.outline-btn` |
+| `card` | 18 | `.context-card` / `.notice` / `.metric` / `.status` |
+| `topBar` | 23 | `.topbar` |
+| `dock` | 24 | `.rail`（窄档 sheet 同为 24） |
+| `panel` | 27 | `.panel` |
+| `pill` | 999 | 状态胶囊、骨架条 |
 
-玻璃的圆角必须**成嵌套递增**：外层 `panel 24` 里的卡片用 `control 12`，
-不得出现内圆角大于外圆角。
+**嵌套必须递增**：`chip ≤ control ≤ card ≤ topBar ≤ dock ≤ panel`，否则内角顶破外角露白。
 
-### 尺寸（`sizes`，深浅同值）
+### 尺寸（`sizes`，深浅同值；单位 = 稿 CSS px = Flutter 逻辑 px @dpr 1）
 
-| 令牌 | 值 | 含义 |
+| 令牌 | 值 | 含义 / 稿出处 |
 |---|---|---|
-| `tapTarget` | 44 | 命中区下限 |
-| `controlButtonSize` / `controlIconSize` | 36 / 20 | 视觉控件尺寸 |
-| `hairline` | 1 | 描边与分隔线宽度 |
-| `progressStroke` | 2 | 加载指示线宽 |
-| `statusDot` | 7 | 状态圆点 |
-| `errorIcon` | 44 | 引擎错误态图标 |
-| `topBarHeight` | 48 | 顶栏高度 |
-| `dockThickness` | 52 | dock 厚度：**必须等于 `tapTarget + 2 × spacing.xs`**；rail 用 `SizedBox` 钉死这个宽度，面板让位距离与状态条预留高度都按它算 |
-| `floatingGap` | 12 | 浮层与浮层之间的呼吸间隙（顶栏↔rail↔面板共用一条基线） |
-| `statusStripHeight` / `statusStripCollapsedHeight` | 40 / 32 | 状态条展开/折叠 |
-| `panelMaxWidth` | 312 | 面板宽度上限 |
-| `panelMaxHeightFactor` | 0.52 | 面板最大高度占可用高度比（深浅同值，宽屏与紧凑档共用） |
-| `hudMaxWidth` | 264 | HUD 宽度上限 |
-| `controlBarMaxWidth` / `debugStatsMaxWidth` | 560 / 360 | 视口控制条与其调试读数上限 |
-| `controlDividerHeight` / `metricDividerHeight` | 24 / 40 | 竖线长度 |
-| `placeholderBarHeight` | 10 | 骨架条高度 |
-| `metricStackScaleThreshold` | 1.3 | 文本缩放超过此值改堆叠 |
-| `compactBreakpoint` / `shortBreakpoint` | 900 / 620 | 见 §7 水位 |
+| `topBarHeight` | 66 / 62 / 57 | `.topbar` 宽 / 窄 / 手机（`@899`、`@620`） |
+| `edgeInset` / `edgeInsetCompact` | 24 / 15 | 左右内缩 |
+| `topInset` / `topInsetCompact` | 22 / 15 | 顶栏上内缩 |
+| `bottomInset` / `bottomInsetCompact` / `bottomInsetPhone` | 22 / 16 / 13 | 状态条下内缩——**与左右不同值**，混用会让整条状态条偏 2–3px |
+| `dockThickness` | **62 = railItemWidth(48) + 2×railPadding(7)** | `.rail width:62`。等式由 `design_tokens_test` 守：面板/概览卡让开的距离必须与 rail 实际宽度同源（第二轮就是漂移过：token 48、实际 56，12px 间隙渲染成 4px） |
+| `railItemWidth` / `railItemHeight` / `railPadding` / `railPaddingY` / `railGap` / `railIconSize` | 48 / 58 / 7 / **10** / 7 / 21 | `.rail-btn` 47×58（取 48 对齐栅格）、`.rail padding:10px 7px` |
+| `panelWidth` / `panelWidthNarrow` | 340 / 324 | `.panel width:340`，`@1100` 降到 324 |
+| `panelPaddingX/Y`、`panelBottomInset`、`panelHeightCompact/Phone` | 21/23、92、345/320 | `.panel` |
+| `contextCardWidth` | 252 | `.context-card` |
+| `gizmoSize` | 102 / 90 / 80 | `.axis` 三档 |
+| `statusStripHeight` | 53 / 47 / 44（折叠 32） | `.status` |
+| `controlButtonSize` / `iconButtonPhone` / `controlIconSize` | 39 / 35 / 20 | `.iconbtn` |
+| `segmentHeight` / `swatchHeight` / `sliderTrackHeight` / `sliderThumbSize` / `buttonHeight` | 34 / 48 / 6 / 16 / 40 | `.segment`、`.colorswatch`、`.range`、`.outline-btn` |
+| `statCardPadding` / `noticePadding` / `rowPaddingY` / `sectionGapY` / `footerPaddingY` | 16 / 12 / 12 / 18 / 13 | `.metric`、`.notice`、`.rowline`、`.line`、`.panel-footer` |
+| `histogramHeight` / `grabHandleWidth` / `grabHandleHeight` | 84 / 40 / 4 | `.histogram`、`.panel:after` |
+| `brandMarkSize` / `brandMarkSizePhone` / `brandNamePhone` / `brandSubPhone` | 38 / 33 / 14 / 8 | `.mark`、`@620` 字号降级（不降会截成「GeoScatt…」） |
+| `floatingGap` | 23 | 顶栏底 → 检查器顶（稿 88 → 111） |
+| `railTopGap` / `cardTopGap` / `gizmoTopGap` | 27 / 34 / 40 | 稿 115 / 122 / 128 相对顶栏底 |
+| `cardGap` / `sideGapWide` / `sideGapNarrow` | 25 / 33 / 27 | rail→概览卡；检查器→导航球 / →视口浮层 |
+| `gizmoInsetExtraCompact/Phone`、`fabInsetExtraCompact/Phone`、`gizmoTopGapPhone` | 10/3、9/3、29 | 稿 `@899`、`@620` 里球与浮层的额外让位 |
+| `panelBottomGap` / `fabBottomGap` / `mobileNavGap` / `mobileNavHeight` | 17 / 29 / 9 / 38 | 检查器底→状态条、浮层底→状态条、胶囊间隙 |
+| `tapTarget` / `hairline` / `statusDot` / `progressStroke` / `errorIcon` / `placeholderBarHeight` | 44 / 1 / 7 / 2 / 44 / 10 | 无障碍下限与细部 |
+| `metricStackScaleThreshold` | 1.3 | 超过则数字组改单行堆叠 |
+| `pointSizeMin/Max/Step`、`heightMultMin/Max/Step` | 0.5 / 8 / 0.1、0.1 / 4 / 0.05 | 滑标量程（稿 01 端点标注）；**只是 UI 量程，合法性由原生判定** |
+| `narrowBreakpoint` / `compactBreakpoint` / `phoneBreakpoint` / `shortBreakpoint` | 1100 / 900 / 620 / 620 | 见 §7 |
 
-### 字阶（`typography`，字体族 `GeoSans` + 回退 `NotoSansCJKsc`，深浅同值）
+### 字阶（`typography`，`GeoSans`(Roboto) + 回退 `NotoSansCJKsc`，深浅同值）
 
-| 令牌 | 字号 / 字重 / 行高 | 用途 |
+| 令牌 | 字号 / 字重 / 字距 | 稿出处 |
 |---|---|---|
-| `shellBrand` | 17 / w800 / 1.1（字距 -0.2） | 顶栏产品名 |
-| `sectionTitle` | 15 / w700 / 1.2 | 面板标题 |
-| `navLabel` | 13 / w500 / 1.2 | 顶栏副标题、溢出菜单行 |
-| `metricHero` | 36 / w800 / 0.9 | HUD 的 FPS（主指标） |
-| `metric` | 20 / w700 / 1.1 | HUD 的帧耗时 |
-| `metricUnit` | 12 / w600 / 1.1 | 单位 `FPS` / `ms` |
-| `value` | 15 / w700 / 1.15 | 数值 |
-| `label` | 12 / w500 / 1.2 | 指标名 |
-| `status` | 12 / w600 / 1.1 | 状态文本 |
-| `meta` | 11 / w500 / 1.25 | 通路、GPU 名、说明 |
-| `micro` | 10 / w700 / 1.2（字距 0.8） | 仪表标签（`FPS`、`帧耗时`），与数字拉开两级 |
-| `brand` | 11 / w800 / 1（字距 1.2） | HUD 的 `GEOSCATTER 3D` 字标 |
+| `panelTitle` | 23 / w700 / -0.7 | `.panel-title` |
+| `shellBrand` | 18 / w700 / -0.5（手机 14） | `.brand-name` |
+| `metricHero` | 24 / w800 | 诊断 HUD 主指标（稿 HUD 未画，属实现补充） |
+| `metric` | 21 / w700（手机 18） | `.metric strong` |
+| `crumbCurrent` / `crumb` | 15 / 14 · w600 | `.nav-location strong` / `.crumb` |
+| `value` | 13 / w600 | `.control-head`、`.selectline` |
+| `status` | 13 / w700 | `.stat strong` |
+| `label` / `rowValue` / `body` | 12 / w500、12 / w600、12 / w400 行高 1.7 | `.segment`、`.rowline`、`.context-desc` |
+| `sectionTitle` | 11 / w700 / 1.15 | `.sec-title` |
+| `micro` | 10 / w700 / 1.8 | `.eyebrow` |
+| `brand` | 10 / w700 / 2.3（手机 8） | `.brand-sub` |
+| `navLabel` | 10 / w500 / 0.4 | `.rail-btn span` |
+| `meta` | 10 / w500 | `.mini`、`.stat span`、`.badge` |
+| `metricUnit` | 12 / w600 | 数值后缀、强调角标 |
 
-### 动效（`motion`，深浅同值）
+字阶必须拉开层级：`panelTitle / body ≥ 1.7`、`metric / label ≥ 1.6`（预算测试断言）。
 
-| 令牌 | 值 | 用在 |
+### 动效（`motion`，深浅同值；稿 §4 区间）
+
+| 令牌 | 值 | 稿判据 |
 |---|---|---|
-| `fast` | 120 ms | chrome 入场（顶栏、dock、状态条） |
-| `base` | 200 ms | 面板入场、表单类反馈 |
-| `slow` | 320 ms | 遮罩淡入等大面积变化 |
-| `standard` | `Curves.easeOutCubic` | 常规位移 |
-| `emphasized` | `Curves.easeOutQuint` | 面板入场 |
-| `railRise` | 6 px | chrome 入/出场位移量 |
-| `panelSlide` | `Offset(0, 10)` | 面板入场位移 |
+| `fast` | 120 ms | hover 亮度 100–140 |
+| `press` + `pressScale` | 110 ms + 0.975 | press 90–130 |
+| `base` | 240 ms（`damped = easeOutBack`） | 抽屉 220–280，**可中断反向** |
+| `slow` | 280 ms | 大面积淡入 |
+| `crossfade` | 160 ms | 域切换：容器几何不变，只换内容 |
+| `flash` | 180 ms | 拾取命中显现 |
+| `railRise` / `panelSlide` | 8 px / `Offset(0,10)` | 位移 ≤ 12 |
 
-原则：**只动 opacity 与 transform**，不动 size/layout；位移量级 ≤ 10 px，
-时长 ≤ 320 ms。「small」意味着动效是提示而非表演。
+**只动 opacity / transform**；每屏不许出现「果冻形变」式的尺寸变化；减少动效 → 全部归 0，
+读数完全等价。`AnimatedSwitcher` 承担抽屉开合（入场 `damped`、出场 `standard`），
+所以中途反向不会闪；`easeOutBack` 会过冲 > 1，透明度一律 `clamp(0,1)`（踩过断言）。
 
 ---
 
-## 6. 组件契约
+## 6. 组件契约（键名即测试面）
 
-| 组件 | 令牌档位 | 材质 | 关键令牌 | 契约 |
+| 键 | 档 | 契约 |
+|---|---|---|
+| `top_bar` | L1 | 品牌方块 + 面包屑 + `theme_mode_toggle` / `toggle_diagnostics` / `toggle_inspector`（选中态填 `field` + `border`）；手机档隐藏面包屑并降字号 |
+| `workspace_dock` → `rail_data\|rail_appearance\|rail_analysis` | L1 | 图标 + 中文标签；选中 = `accent` 前景 + `field` 底 + 一圈内环；顶端 = `topBarHeight + railTopGap` |
+| `dataset_context_card` | L1 | 只投影真读数；`<1100` 不出现 |
+| `axis_gizmo` → `gizmo_axis_0..5` | L1 | 六个命中位；轴号严格按 native（§8）；`enabled = service.ready`，未就绪不响应 |
+| `inspector_panel`（`inspector_eyebrow/title/subtitle/close/scroll`） | **L2** | 容器几何固定；域切换只 crossfade 内容；短内容短面板，超封顶才滚 |
+| `viewport_fab` → `camera_reset` / `camera_standard_view` / `camera_diagnostics` | L1 | 三枚真实功能；窄档停在底部浮层**之上**（稿原型此处有 8px 重叠，属 CSS z-index 冲突） |
+| `status_strip(_collapsed)` → `telemetry_status_bar` → `stat_*` | L1 | 左身份 / 右仪表；折叠只切密度，字段不丢；窄档不显示 GPU（会被截成半截） |
+| `domain_nav` → `nav_*` | L1 | 窄档底部三域胶囊（稿 `.mobile-nav`） |
+| `telemetry_hud` | L3 | 全部来自 `diagnostics` 快照 + `diagnostics.get`；无值显示 `—` |
+| `slider_点大小` / `slider_高程夸张` | — | 拖动**只改草稿**（显示「（草稿）」），`onChangeEnd` 才提交一次末值 |
+| `segment_方形\|圆形\|菱形\|三角`、`swatch_toggle` / `swatch_option_n`、`clip_enabled_switch` / `clip_field_*` / `btn_应用`、`background_深场…` | — | 提交 → 回读 → 才改显示；未就绪/在飞 → 全部禁用 |
+| `metric_*` / `row_*` / `histogram` / `notice_box` / `panel_error` / `panel_success` | — | 未就绪用 `—`；`panel_error` 必须带原生原因文本 |
+| `pick_marker_<x>_<y>` | — | 只在**命中**时出现，位置由服务给逻辑像素 |
+| `viewport_debug_bar` | — | 仅 `--dart-define=GS3D_DEBUG_CONTROLS=true`；生产档视口内**没有任何 chrome 控件**（相机操作只在主壳一份） |
+
+主题切换由 `AppThemeController` + `AppThemeScope` 下发，不持有业务状态；点云 / 相机 /
+渲染参数 / 拾取与统计结果全部归 `GeoScatter3dService`（R1）。读数格式化只有
+`presentation/readouts.dart` 一份（中文规模、千分位、`ms`、`—` 占位）。
+
+---
+
+## 7. 「不伪装成功」的呈现层规则
+
+稿 §0/§5 的准确性要求，落到可测的三条：
+
+1. **写路径**：唯一入口 `ViewportController.invoke(name, params)`，参数按 JSON 值
+   （bool / num / String / List）原样下发；Dart 侧**没有**动作名、参数映射、默认值或夹取。
+   返回 `ActionOutcome{ok, code, message, state, warnings, evidence}`，`code ∈
+   {unknown_action, invalid_params, rejected, internal, engine_unavailable}`。
+2. **显示值只来自回读**：`outcome.state` 合并进本地权威值，其次取 1Hz 的
+   `diagnostics` 缓存快照；引擎没给的字段显示 `—`。**不许**在请求成功前改 UI。
+3. **三态分开**：成功 / 参数非法 / 引擎拒绝，都必须可见且不同形。未就绪时控件禁用
+   （不产生调用）；「未命中」「区域内 0 个点」是**空结果**不是错误（§8、§9）。
+
+`executeAction` 保留为 `invoke` 的抛异常便捷壳（手势/滚轮路径），语义同一份。
+非有限数值（含数组元素）拦在 ABI 之前，回报 `invalid_params`。
+
+---
+
+## 8. 导航球与相机方向
+
+native `HeadlessRenderKernel::gizmo_axis(axis)`：`0=-X 1=+X 2=-Y 3=+Y 4=+Z(顶) 5=-Z(底)`，
+相机站到该轴方向上看包围盒中心。界面映射（`AxisGizmo.poles`）：上下左右 = `+Z/-Z/-X/+X`，
+`±Y` 走稿里那两条 42° 斜线（斜线在稿中就是深度轴的表达）。
+**测试逐项对账命中顺序 == [4,5,0,1,2,3]**，不自行交换正负轴（稿 §9）。
+稿面只画了四向，但 §5/§9 要求 0..5 全可达，所以实现补了 ±Y 两个命中位——这是**补全**而非改设计。
+
+「标准视角」按钮 = 同一动作的六向循环，不引入第二套相机语义。
+
+---
+
+## 9. 色表固定映射与引擎能力边界
+
+### A. 九张色表（`lib/src/theme/app_colormaps.dart`）
+
+`render.set_colormap_index` 只接受索引，native **没有** `colormap.list` 之类的枚举动作，
+所以名字与色条只能存在于 Dart。为了不变成第二份真相：
+
+- 色条**不是手挑颜色**，而是逐条抄自 `native/assets/shaders/point.frag` 同名
+  `colormap_*()` 的锚点（索引 8 = 256 级 Jet LUT 的 8 个等距采样）；
+- `test/colormap_table_test.dart` 在测试时**重新解析该着色器**，逐通道对账（容差 1/255），
+  并核对 dispatch 覆盖的索引集合 == 前端表；
+- 这条测试当场抓到过一次抄错（`geo` 末位 `0x6D0D14` 应为 `0x6E0D14`），从此"色条与原生一致"
+  是机器判据。
+
+局限如实写明：**引擎改了 LUT 而前端未跟，测试会红**；但索引→**语义**（例如 6 号是不是
+"高度"的最佳色表）仍由人决定，稿 §9 的色条预览不代表业务推荐。
+
+### B. 已知引擎/原生缺口与本轮防线（不擅自改 native，逐条待决）
+
+| # | 现状（真机 E2E 实测） | 本轮防线 |
+|---|---|---|
+| 1 | `dataset.export` 的 `format` **不校验**：`csv/CSV` 之外一律走 PLY 分支，`format:"las"` 也返回 `ok:true` 并写出「扩展名 .las、内容是 PLY」的文件 | 界面只有 csv / ply 两个按钮，永不产生第三种格式 |
+| 2 | `pick.point` 声明 `required:[x,y]`，但 handler 用 `read_number(...,0.0,...)` 给缺失值填默认 → 只传 `x` 也 `ok:true` | 服务恒同时下发 `x` 与 `y` |
+| 3 | `measure.region_stats` **不校验区间方向**，`min_x > max_x` 静默返回统计结果 | 面板先拦「下界必须小于上界」 |
+| 4 | 属性列名称、空间裁切、多图层：无动作 / 无元数据接口 | 不做这些控件（§0 表） |
+
+三处缺口都在 `test/engine_test.dart` 里写成带 **【已知原生缺陷】** 标记的*现状特征测试*——
+原生补上校验后这些断言必须翻回 `isFalse`，用测试红来提醒改文档。
+（另：`render.set_background` 实测**有**回读 `state.background`，与稿 §8-3 的备注不同，
+界面按"有回读"显示「当前背景（原生回读）」。）
+
+### C. 坐标系（稿 §7 的坑）
+
+原生 `pick_point` 拿 `world_to_screen(vp.width, vp.height)` 比较，即**引擎视口像素**；
+而引擎视口在零拷贝通路是物理像素、在 RGBA 回读通路是逻辑像素。所以换算只有一处：
+`GeoScatter3dService.pickAt`（`scale = 纹理通路 ? presentWidth/逻辑宽 : 1.0`，
+`x/y/tolerance` 同乘），widget 侧不再乘 dpr。测试锁的是「dpr 1.0/1.25/1.5/2.0 下画面正中
+恒等于引擎视口的 0.5 分数」——不变量是**分数**，不是像素值。
+`render.set_view_scale` 由 `presentPixelRatioFor` 管理，不开放为 UI 滑标（避免与 dpr 汇率互架）。
+
+**设备验证项**（本机无法自动化）：真机 150%/200% 显示缩放下点同一物理点必命中同一点。
+---
+
+## 10. 三档水位与适配
+
+| 档位 | 判据 | 导航 | 面板 | 其他 |
 |---|---|---|---|---|
-| 顶栏品牌胶囊 `top_bar` | chrome | `GlassSurface` | `topBarHeight` / **`radii.pill`** / `elevation.dock` / `motion.fast` / `sizes.floatingGap` | **按内容收缩**，不再通宽；`宽 = 视口宽 × 上限`，标题过长用 ellipsis |
-| 顶栏动作胶囊 `top_actions` | chrome | `GlassSurface` | 同上 | 只放主题切换；**没有 `AppThemeScope` 时整枚胶囊不渲染**（空玻璃泡比没有更难看）|
-| 工作区 dock `dock_*` | chrome | `GlassSurface` | `dockThickness` / **`radii.pill`** / `spacing.xs` / `tapTarget` | **顶端与所属面板对齐**（`panelTop = topBarHeight + floatingGap`），不再垂直居中；选中态 = `accent` 前景 + `accentSoft` 底 |
-| 溢出入口 `dock_more` | chrome | 同上 | — | 仅紧凑档出现，开合 `compact_tool_sheet` |
-| 浮动面板 `left_project_drawer` / `right_property_drawer` | chrome | `GlassSurface` + `GlassSurface(strong)` 卡片 | `panelMaxWidth` / `panelMaxHeightFactor` / `radii.panel` / `elevation.panel` / `motion.base` / `floatingGap` | 与 dock 之间空出 `floatingGap`，**不许贴死**；可关闭；开合不改变视口尺寸；同一时刻最多一个；内容一律可滚动（卡片不许用 `Expanded` 平铺，矮窗口会摊不平而溢出）|
-| 底部状态条 `status_strip(_collapsed)` | chrome | `GlassSurface` | `statusStripHeight` / `statusStripCollapsedHeight` / `spacing.xl` | **左身份 / 右仪表**：状态与通路靠左，LOD 居中，数字组靠右成组；折叠只切密度，遥测字段不丢 |
-| 遥测 HUD `telemetry_hud` | lens | `GlassSurface(tier: lens)` | `hudMaxWidth` / `radii.panel` / `lensSigma` / `elevation.lens` | 全部指标在窄容器下改堆叠（`metricStackScaleThreshold`） |
-| 视口控制条 | lens | `GlassSurface(tier: lens)` + 圆形 `GlassSurface(strong)` | `controlBarMaxWidth` / `lensSigma` / `elevation.control` | `controlInsets` 由 MainShell 下发，避免压在 dock 上 |
-| 状态胶囊 / 状态标签 | — | `DecoratedBox` | 就绪 `statusReady*`；非就绪 `pillSurface` / `pillBorder`；`radii.pill` / `statusDot` | 颜色只表达状态，不表达品牌 |
-| 骨架条 | — | `DecoratedBox` | `skeleton` / `placeholderBarHeight` / `radii.pill` | 占位不代表数据 |
+| 宽屏 | 宽度 ≥ 1100 | 顶栏 + 左 rail（3 项）+ 三枚图标 | 右侧悬浮 340 | 概览卡 252、导航球 102、状态条 53 |
+| 中档 | 900 ≤ 宽 < 1100 | 同上 | 324 | **概览卡收起**（稿 `@1100`） |
+| 窄档 | 620 ≤ 宽 < 900 | rail → 底部三域胶囊 | 底部浮层 345 + 抓取条 | 顶栏 62、球 90、状态条 47、内缩 15 / 底 16 |
+| 手机 | 宽 < 620 | 同上 | 浮层 320 | 顶栏 57（隐藏面包屑、品牌降号）、球 80、状态条 44、内缩 15 / 底 13 |
+| 矮窗 | 高 < 620 | — | — | 状态条**默认折叠**（可展开，折叠不丢读数） |
 
-**主题切换** 是唯一的呈现层交互状态，由 `AppThemeController`
-（`theme/app_theme.dart`）经 `AppThemeScope` 下发；它不持有任何业务状态，
-点云 / 相机 / 渲染参数仍归 `GeoScatter3dService`（R1）。
-
----
-
-## 7. 适配水位
-
-| 水位 | 判据 | 行为 |
-|---|---|---|
-| 宽屏（Windows 桌面） | 宽度 ≥ `sizes.compactBreakpoint`(900) | 顶栏 + 左右垂直 dock + 底部状态条；面板贴 dock 内侧 |
-| 窄窗口 / 平板 | 宽度 < 900 | 左右 dock 合并为底部单条水平 dock，右侧工具进 `compact_tool_sheet`；面板改底部浮层，高度封顶为可用高度 × `panelMaxHeightFactor`(0.52)；**顶栏只显示品牌**（分区名交给面板标题，通宽横幅在竖屏是噪声）|
-| 矮窗 | 高度 < `sizes.shortBreakpoint`(620) | 状态条默认折叠（用户仍可展开） |
-| 手机竖屏（Android arm64） | 宽度 < 900 且高度 >> 宽度 | 同「窄窗口」；`SafeArea` 让开刘海与手势条，`AnnotatedRegion<SystemUiOverlayStyle>` 按主题给系统栏配色 |
-| 大字体 | `textScaler` > 1.3 | 指标改堆叠；面板内容用 `ListView` 滚动而非压缩 |
-
-三档都必须**无 RenderFlex overflow**，由 `test/main_shell_test.dart` 的
-1668×944 / 800×600 / 360×640 / 390×844 与 200% 文字缩放用例守着。
+- 三档都必须**无 RenderFlex 溢出**，且浮层**互不重叠**；
+- 浮层只覆盖视口、不改变视口尺寸（域切换 / 开诊断 / 开合浮层都断言
+  `center_viewport_panel` 尺寸不变）；
+- `SafeArea` 含底部：有手势条时整块 chrome 上抬（断言状态条底边 = 屏高 − 13 − 安全区）；
+- 200% 文字缩放：顶栏先弃装饰性副行、HUD 数字压缩、面板滚动，不许遮挡；
+- **手势优先级**：视口拖 = `camera.input` 旋转（拖拽不算点选）、点视口 = `pick.point`、
+  面板内拖 = 滚内容（既不转场景也不触发拾取），三条都有 widget 测试。
 
 ---
 
-## 8. 自查命令
+## 11. 自查命令
 
 ```powershell
 cd ui_flutter
 
-# 1) 组件层不允许出现硬编码视觉值（应无输出）
-grep -rn "Color(0x\|Colors\.[a-z]\|EdgeInsets\.[a-z]*([0-9]\|BorderRadius\.circular([0-9]\|fontSize: [0-9]\|Duration(milliseconds\|BoxShadow(\|fontWeight: FontWeight" lib/src/widgets lib/src/layouts lib/main.dart
+# 1) 组件层不许有硬编码视觉值（应无输出）
+#    唯一豁免：Colors.transparent —— 它没有色相，语义是"不画"，不是设计值。
+grep -rn "Color(0x\|EdgeInsets\.[a-z]*([0-9]\|BorderRadius\.circular([0-9]\|fontSize: [0-9]\|Duration(milliseconds\|BoxShadow(\|fontWeight: FontWeight\|Colors\.[a-z]" lib/src/widgets lib/src/layouts lib/main.dart | grep -v "Colors.transparent"
 
-# 2) 不允许出现旧的按容器命名的令牌（应无输出）
-grep -rn "tokens\.effects\|hudSurface\|chromeSurface\|chromeText\|panelShadow\|shellHeaderHeight\|shellFooter" lib test
+# 2) 不许复活旧命名令牌（应无输出）
+grep -rn "tokens\.effects\|hudSurface\|chromeSurface\|chromeText\|panelShadow\|shellHeaderHeight\|shellFooter\|panelMaxWidth\b" lib test
 
-# 3) 静态 chrome 不许挂实时模糊
-flutter test test/main_shell_test.dart --plain-name "static chrome"
-
-# 3b) 可读性/材质/尺度/构图预算（对比度、穿透、骨架、描边两头、栅格、动效量级、
-#     floatingGap、dockThickness 推导、冷暖双强调、hero 跳跃）
+# 3) 令牌 vs 稿值 + 可读性/尺度/动效/材质预算
 flutter test test/design_tokens_test.dart
 
-# 3c) 跨尺寸 × 双主题遍历：每个浮层都开一遍，任何 RenderFlex 溢出都会红
-flutter test test/main_shell_test.dart --plain-name "overflow-free across sizes"
+# 3b) 色条必须逐通道等于着色器
+flutter test test/colormap_table_test.dart
 
-# 4) 全量门禁
+# 3c) 三档 × 双主题 × 三域 × 诊断遍历 + CSS 盒子钉位 + 手势优先级 + 安全区
+flutter test test/main_shell_test.dart
+
+# 3d) 四个面板的「不伪装成功」行为 + 服务侧换算与契约
+flutter test test/appearance_panel_test.dart test/data_panel_test.dart test/analysis_panel_test.dart test/geoscatter3d_service_test.dart
+
+# 4) 全量 + 静态检查
 flutter test && dart analyze
 ```
 
 ---
 
-## 9. 评审证据怎么再生（一次性，不落仓库）
+## 12. 评审证据与保真探针怎么再生（临时，不落仓库）
 
-设计评审用的渲染证据是**临时产物**：按 R4 只写进仓库根 `tmp/design-evidence/`，
-收口即删（`rm -rf tmp/design-evidence`），**不入库 golden 基线**。要重新出图：
+渲染证据与探针脚本都是**临时产物**：只写 `tmp/design-evidence/` 与 `tmp/*.py`，
+收口即删，**不入库 golden 基线**（用户选定）。重跑要避开四个已踩过的坑：
 
-1. 在 `ui_flutter/test/` 放一个一次性 `zz_tmp_visual_capture_test.dart`，把
-   `MainShell(viewport: <假点云 CustomPaint>)` 包进
-   `MaterialApp(theme: buildAppTheme(AppTokens.light, Brightness.light))`（深色同理），
-   用 `tester.view.physicalSize` 逐档设成 1668×944 / 800×600 / 390×844；
-2. `expectLater(find.byType(MaterialApp), matchesGoldenFile(Uri.file('<绝对路径>.png')))`
-   —— 必须给绝对路径：`LocalFileComparator` 会把相对路径按**测试文件目录**解析，
-   结果写进 `ui_flutter/tmp/`（违反 R4）；跑的时候加 `--update-goldens`；
-3. 无头测试默认用占位字体（中文全是豆腐块、图标全是方框），所以 `setUpAll` 里要用
-   `ui.loadFontFromList` 按同名注册 `GeoSans`(Roboto)、`NotoSansCJKsc`、`MaterialIcons`；
-   该 API 不能指定 weight，图里的粗体按常规字重出图——**字重层级看令牌，别看证据图**；
-4. 评审结束删除该测试文件与 `tmp/design-evidence/`，然后**重跑 §8 全部门禁**
-   （删过文件不许引用删除前的绿色结果）。
+1. 在 `ui_flutter/test/` 放一次性 `zz_tmp_*_capture_test.dart`，把
+   `MainShell(service: <FakeViewport>, viewport: <假点云>)` 包进 `AppThemeScope` +
+   `MaterialApp`，逐档设 `tester.view.physicalSize` 对齐 4 张参考图
+   （1600×1000 暗/亮、860×910 暗、430×932 亮）。
+2. **测试 isolate 不加载 app 字体**（默认 Ahem → 中文与图标全是豆腐块）。必须在 `setUp`
+   用 `FontLoader` + `rootBundle.load` 注册 `GeoSans`、`NotoSansCJKsc`，图标另加 SDK 的
+   `materialicons-regular.otf`（Windows 绝对路径要写成 `C:/…`，`/c/…` Dart 读不到）。
+   这**不是**产品缺陷：真机走字体 manifest，中文与图标都正常。
+3. `RenderRepaintBoundary.toImage()` **必须包在 `tester.runAsync()` 内**，否则测试环境里
+   永不返回（表现为 `pumpAndSettle` 十分钟超时）；`RepaintBoundary` 要包在 **App 根**上，
+   包在视口上只会拍到点云、拍不到 chrome。
+4. **一个 `testWidgets` 只拍一张图**：同一 test 内连续 `pumpWidget` 会残留上一张的动画与
+   命中状态（曾出现"面板确实打开了却拍不到"）。
+5. 字重层级看令牌，别看证据图：`FontLoader` 不能指定 weight。
+
+探针：`tmp/fidelity_probe.py` 按稿 CSS 绝对值量各分区边界（Δpx）、导航球半径与圆心、
+以及「有效不透明度」（用同场景去掉 chrome 的纯背景逐像素反解）；
+`tmp/material_calibrate.py` 用同一 estimator 反量参考图（其底图可按 CSS `cover`
+从 `assets/terrain_*.png` 精确重建），用来区分**产品偏差**与 **estimator 偏差**。
+收口删除全部 `zz_tmp_*` 与 `tmp/` 产物后**必须重跑 §11 与四道门禁**。
+
+### 收敛结论（本轮 6 轮终态，dpr = 1）
+
+| 分区 | 边界 Δ | 备注 |
+|---|---|---|
+| 顶栏（三档） | **0 / 0** | 66/62/57 + 内缩 24/22、15/15、15/13 全命中 |
+| 左 rail | **0 ×4** | 竖向内缩必须是 10（用 7 会矮 6px） |
+| 概览卡 / 检查器 | **0 ×4** | 340×(111→908)、252 宽 |
+| 导航球 | 半径 **51.0 / 45.0 / 40.0**，圆心偏移 **0.0** | 曾整体偏左 33px（gap 被加了两次） |
+| 状态条（四档） | **0 / 0** | 底部内缩必须独立取值 |
+| 底部浮层（窄 / 手机） | ≤ **2 / 1** | 稿原型此处浮层互叠，实现改为不重叠 |
+| 视口浮层 | 左 +6 / 上 −4 | 44dp 命中区（稿 §2.2 自定要求）+ 墨迹 vs 容器盒口径；容器盒由测试钉死 |
+| 材质（有效不透明度） | 与参考图同尺差 ≤ 0.15，多数 ≤ 0.06 | 配方精确相等 `0xD6`=0.839 / `0xD9`=0.851，对稿 .84/.85 |
+| 字体族 | 不一致（**有意**） | 稿用 Inter/SF Pro；仓库资产是 Roboto + NotoSansCJKsc 回退，字号/字重/字距逐项 = 稿值 |

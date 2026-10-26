@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../presentation/readouts.dart';
@@ -6,6 +8,8 @@ import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'glass_surface.dart';
 import 'telemetry_hud.dart';
+
+const double _degreesToRadians = math.pi / 180;
 
 /// 主壳的 chrome 零件（顶栏、rail、概览卡、状态条、视口浮层按钮）。
 ///
@@ -26,7 +30,8 @@ class BrandMark extends StatelessWidget {
     final side = size ?? tokens.sizes.brandMarkSize;
 
     return Transform.rotate(
-      angle: -12 * 3.141592653589793 / 180,
+      // 稿 `.mark { transform: rotate(-12deg) }`
+      angle: tokens.sizes.brandMarkAngleDegrees * _degreesToRadians,
       child: Container(
         width: side,
         height: side,
@@ -486,15 +491,13 @@ class RailItemButton extends StatelessWidget {
             decoration: BoxDecoration(
               color: selected ? tokens.colors.field : null,
               borderRadius: tokens.radii.cardRadius,
-              // 稿：选中项只描一圈极细内环，不涂满强调色。
-              boxShadow: selected
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: tokens.colors.divider,
-                        blurRadius: 0,
-                        spreadRadius: tokens.sizes.hairline,
-                      ),
-                    ]
+              // 稿 `.rail-btn.active`：box-shadow: inset 0 0 0 1px --faint
+              // 语义就是"一圈极细内环"，用 border 表达，避免在组件里现编 BoxShadow。
+              border: selected
+                  ? Border.all(
+                      color: tokens.colors.divider,
+                      width: tokens.sizes.hairline,
+                    )
                   : null,
             ),
             child: Column(
@@ -630,10 +633,7 @@ class DatasetContextCard extends StatelessWidget {
                 service.error != null ? '引擎不可用' : sourceLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: tokens.typography.sectionTitle.copyWith(
-                  fontSize: 19,
-                  letterSpacing: -0.6,
-                  fontWeight: FontWeight.w700,
+                style: tokens.typography.contextTitle.copyWith(
                   color: tokens.colors.textPrimary,
                 ),
               ),

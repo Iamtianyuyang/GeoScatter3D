@@ -136,6 +136,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     buttonHeight: 40,
     fabPadding: 6,
     fabGap: 4,
+    brandMarkAngleDegrees: -12,
+    statusDividerHeight: 19,
     brandMarkSize: 38,
     brandMarkSizePhone: 33,
     brandNamePhone: 14,
@@ -263,6 +265,28 @@ class AppTokens extends ThemeExtension<AppTokens> {
       fontSize: 12,
       fontWeight: FontWeight.w600,
       height: 1.2,
+    ),
+    contextTitle: TextStyle(
+      fontFamily: 'GeoSans',
+      fontFamilyFallback: <String>['NotoSansCJKsc'],
+      fontSize: 19,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+      letterSpacing: -0.6,
+    ),
+    gizmoLabel: TextStyle(
+      fontFamily: 'GeoSans',
+      fontFamilyFallback: <String>['NotoSansCJKsc'],
+      fontSize: 10,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+    ),
+    gizmoCore: TextStyle(
+      fontFamily: 'GeoSans',
+      fontFamilyFallback: <String>['NotoSansCJKsc'],
+      fontSize: 12,
+      fontWeight: FontWeight.w800,
+      height: 1,
     ),
     crumb: TextStyle(
       fontFamily: 'GeoSans',
@@ -877,6 +901,8 @@ class AppSizeTokens {
     required this.buttonHeight,
     required this.fabPadding,
     required this.fabGap,
+    required this.brandMarkAngleDegrees,
+    required this.statusDividerHeight,
     required this.brandMarkSize,
     required this.brandMarkSizePhone,
     required this.brandNamePhone,
@@ -980,6 +1006,10 @@ class AppSizeTokens {
   final double buttonHeight;
   final double fabPadding;
   final double fabGap;
+
+  /// 稿 `.mark` 的 -12° 旋转与 `.stat` 分组竖线 `--bar` 高 19。
+  final double brandMarkAngleDegrees;
+  final double statusDividerHeight;
   final double brandMarkSize;
   final double brandMarkSizePhone;
   final double brandNamePhone;
@@ -1051,7 +1081,10 @@ class AppSizeTokens {
       phoneBreakpoint: mix(a.phoneBreakpoint, b.phoneBreakpoint),
       narrowBreakpoint: mix(a.narrowBreakpoint, b.narrowBreakpoint),
       shortBreakpoint: mix(a.shortBreakpoint, b.shortBreakpoint),
-      gizmoInsetExtraCompact: mix(a.gizmoInsetExtraCompact, b.gizmoInsetExtraCompact),
+      gizmoInsetExtraCompact: mix(
+        a.gizmoInsetExtraCompact,
+        b.gizmoInsetExtraCompact,
+      ),
       gizmoInsetExtraPhone: mix(a.gizmoInsetExtraPhone, b.gizmoInsetExtraPhone),
       fabInsetExtraCompact: mix(a.fabInsetExtraCompact, b.fabInsetExtraCompact),
       fabInsetExtraPhone: mix(a.fabInsetExtraPhone, b.fabInsetExtraPhone),
@@ -1096,6 +1129,11 @@ class AppSizeTokens {
       buttonHeight: mix(a.buttonHeight, b.buttonHeight),
       fabPadding: mix(a.fabPadding, b.fabPadding),
       fabGap: mix(a.fabGap, b.fabGap),
+      brandMarkAngleDegrees: mix(
+        a.brandMarkAngleDegrees,
+        b.brandMarkAngleDegrees,
+      ),
+      statusDividerHeight: mix(a.statusDividerHeight, b.statusDividerHeight),
       brandMarkSize: mix(a.brandMarkSize, b.brandMarkSize),
       brandMarkSizePhone: mix(a.brandMarkSizePhone, b.brandMarkSizePhone),
       brandNamePhone: mix(a.brandNamePhone, b.brandNamePhone),
@@ -1133,6 +1171,9 @@ class AppTypographyTokens {
     required this.panelTitle,
     required this.body,
     required this.rowValue,
+    required this.contextTitle,
+    required this.gizmoLabel,
+    required this.gizmoCore,
     required this.crumb,
     required this.crumbCurrent,
   });
@@ -1177,6 +1218,12 @@ class AppTypographyTokens {
   final TextStyle rowValue;
 
   /// 面包屑（14）与当前节点（15）。
+  /// 概览卡标题（稿 `.context-title`：19 / w690 / 字距 -0.6）。
+  final TextStyle contextTitle;
+
+  /// 导航球方位标签（稿 `.axis i`）与中心字母（`.axis .core`）。
+  final TextStyle gizmoLabel;
+  final TextStyle gizmoCore;
   final TextStyle crumb;
   final TextStyle crumbCurrent;
 
@@ -1201,6 +1248,9 @@ class AppTypographyTokens {
       panelTitle: TextStyle.lerp(a.panelTitle, b.panelTitle, t)!,
       body: TextStyle.lerp(a.body, b.body, t)!,
       rowValue: TextStyle.lerp(a.rowValue, b.rowValue, t)!,
+      contextTitle: TextStyle.lerp(a.contextTitle, b.contextTitle, t)!,
+      gizmoLabel: TextStyle.lerp(a.gizmoLabel, b.gizmoLabel, t)!,
+      gizmoCore: TextStyle.lerp(a.gizmoCore, b.gizmoCore, t)!,
       crumb: TextStyle.lerp(a.crumb, b.crumb, t)!,
       crumbCurrent: TextStyle.lerp(a.crumbCurrent, b.crumbCurrent, t)!,
     );
