@@ -314,4 +314,12 @@ void main() {
       reason: '值文本高度 ${box.height}px 超过单行 ${line.toStringAsFixed(1)}px → 断行了',
     );
   });
+
+  testWidgets('滑标端点标注必须带单位（D-051：修 8.0→8 时别把 px 一起丢了）', (tester) async {
+    await pumpPanel(tester);
+    expect(find.text('0.5 px'), findsOneWidget);
+    expect(find.text('8 px'), findsOneWidget);
+    expect(find.text('0.5'), findsNothing);
+    expect(find.text('8'), findsNothing);
+  });
 }

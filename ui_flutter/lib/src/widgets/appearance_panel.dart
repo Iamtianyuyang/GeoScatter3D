@@ -153,8 +153,8 @@ class _AppearancePanelState extends State<AppearancePanel> {
                     : pointSize == null
                     ? '—'
                     : '${pointSize.toStringAsFixed(1)} px',
-                minText: _px(sizes.pointSizeMin),
-                maxText: _px(sizes.pointSizeMax),
+                minText: '${_px(sizes.pointSizeMin)} px',
+                maxText: '${_px(sizes.pointSizeMax)} px',
                 enabled: enabled,
                 onChanged: (next) {
                   if (!next.$2) {
