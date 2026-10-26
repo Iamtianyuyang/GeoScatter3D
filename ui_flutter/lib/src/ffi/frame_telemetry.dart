@@ -59,12 +59,26 @@ class FrameTelemetry {
     _fpsClock.stop();
     _frameClock.stop();
   }
+  /// 暂停：丢弃窗口并**停表**。
+  ///
+  /// 必须停表：只归零而继续跑的话，恢复后的首帧会把整段后台时间算进
+  /// fps 分母（1 帧 / 3s ≈ 0.3fps），HUD 会出现一个假低的帧率，直到下一个
+  /// 窗口才恢复正常。
+  void pause() {
+    _windowFrames = 0;
+    _fpsClock.stop();
+    _frameClock.stop();
+    _fpsClock.reset();
+    _frameClock.reset();
+  }
 
-  /// 暂停/恢复时丢弃当前窗口：否则跨暂停期算出的 fps 会虚低。
-  void resetWindow() {
+  /// 恢复：窗口从零重新计时，不沿用暂停前的任何读数。
+  void resume() {
     _windowFrames = 0;
     _fpsClock.reset();
     _frameClock.reset();
+    _fpsClock.start();
+    _frameClock.start();
   }
 
   /// 回读通路：发布了一帧。[nativeRenderMs] 取引擎报告的渲染耗时。

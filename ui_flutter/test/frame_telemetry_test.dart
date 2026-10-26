@@ -86,25 +86,31 @@ void main() {
     expect(telemetry.fps, closeTo(32 * 1000000 / 512000, 0.01));
   });
 
-  test('暂停会丢弃窗口帧数（但暂停期仍计入时间——已知偏差）', () {
+  test('暂停会停表：后台时间不能进 fps 分母', () {
     for (var i = 0; i < 10; i++) {
       frameClock.advance(16000);
       fpsClock.advance(16000);
       telemetry.onFramePublished(nativeRenderMs: 10);
     }
-    telemetry.resetWindow();
+    telemetry.pause();
 
-    // 暂停期间没有出帧，但 fpsClock 仍在跑（resetWindow 只归零，不暂停）。
+    // 应用切到后台 3s：已停表，这段推进应被假时钟忽略。
     fpsClock.advance(3000000);
+    frameClock.advance(3000000);
+    expect(fpsClock.elapsedMicroseconds, 0);
 
-    frameClock.advance(16000);
-    fpsClock.advance(16000);
-    telemetry.onFramePublished(nativeRenderMs: 10);
+    telemetry.resume();
+    for (var i = 0; i < 32; i++) {
+      frameClock.advance(16000);
+      fpsClock.advance(16000);
+      telemetry.onFramePublished(nativeRenderMs: 10);
+    }
 
-    // 窗口帧数确实被丢弃：分子是 1 帧而不是 11 帧。
-    // 但分母包含了 3s 暂停期，以至 fps 仍偏低——本轮只做行为等价的
-    // 抽取，不偷改语义；修正见后续提交（暂停时真停时钟）。
-    expect(telemetry.fps, closeTo(1 * 1000000 / 3016000, 0.01));
+    // 32 帧 / 512ms：只统计恢复后的出帧。不停表的话会被 3s 后台期
+    // 拖成 ≈0.3fps，HUD 在恢复瞬间显示一个假的卡顿读数。
+    expect(telemetry.fps, closeTo(32 * 1000000 / 512000, 0.01));
+    expect(telemetry.fps, greaterThan(30));
+    expect(telemetry.frameTimeMs, closeTo(16.0, 0.001));
   });
 
   test('present 通路每 N 个 tick 刷新一次遥测', () {

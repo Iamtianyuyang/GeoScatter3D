@@ -429,8 +429,12 @@ class GeoScatter3dService extends ChangeNotifier
   @override
   void setPaused(bool paused) {
     _paused = paused;
-    // 丢弃当前窗口：跨暂停期算出的 fps 会虚低。
-    _telemetry.resetWindow();
+    // 暂停时停表丢弃窗口：否则恢复后的首帧会把整段后台时间算进 fps 分母。
+    if (paused) {
+      _telemetry.pause();
+    } else {
+      _telemetry.resume();
+    }
   }
 
   /// 每帧 ticker：零拷贝通路下只推帧 + 周期刷遥测；否则走序号驱动的回读。
