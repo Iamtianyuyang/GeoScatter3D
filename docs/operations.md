@@ -171,8 +171,41 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 Windows 实测结果（2026-08-16，VS2026 + vcpkg，当时仍有原生 exe）：构建成功，
-`ctest` 当时 42/42。**现状（2026-10-26 实测）：ctest 34/34**——差出来的都是
+`ctest` 当时 42/42。**现状（2026-10-26 实测）：ctest 35/35**——差出来的都是
 GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目标已移除
+
+### 2.1 无头呈现吞吐卡点 `GeoScatter3D.RenderThroughput`
+
+`native/tests/RenderThroughputTests.cpp`：不依赖窗口与前台，用 `EngineHost` 起离屏内核、
+`load_synthetic(200000)` 造数据，跑 6 帧预热 + 24 帧测量，直接复用引擎自己的读数
+（`EngineHost::last_render_ms` 与 `ViewportState` 的 `gpu_wait_ms / copy_read_ms /
+copy_keep_ms / readback_bytes`），**没有自研计时框架**。
+
+三条断言：
+
+| 断言 | 阈值 | 定法 |
+|---|---|---|
+| 回读有效带宽 `read_gbps >= 2.0` | 主判据 | 它是**内存性质**的比值而非绝对毫秒：WC 实测 0.20–0.46 GB/s，cached 实测 15–22 GB/s，取 2.0 两侧都有 4–10 倍余量，共享 GPU/降频不易假红 |
+| 中位帧耗时 `median_total_ms <= 60` | 辅判据 | 只抓挂死级灾难，不约束帧率 |
+| 结构不变量 `read <= gpu × 8` | 防倒挂 | 「搬字节」不应远超「画」；WC 事故里 read 是 gpu 的 16 倍 |
+
+阈值鉴别力做过**阴性对照**：临时禁用 cached 优先后，`read` 0.057→1.854ms、
+`read_gbps` 14.9→0.463、`median_total_ms` 0.219→2.093（慢 10.9×），两条断言确实变红。
+
+**基线数值如何入库**：用例每次运行都打印一行机器可读结果
+
+```text
+GS3D_BENCH frames=24 bytes=921600 drawn=43028 median_total_ms=0.219 median_gpu_ms=0.096 median_read_ms=0.057 median_keep_ms=0.029 median_to_ui_ms=0.032 read_gbps=14.927 ui_reads=24 no_frame=0
+```
+
+换机器/换驱动后把它抄进 `RenderThroughputTests.cpp` 文件头的「测量基线」注释，
+再调整 `kMinReadBandwidthGBPerSec` / `kMaxMedianFrameMs`，并在提交信息里写明
+**测量日期与 GPU 型号**。禁止为了让失败变绿而放宽容忍（AGENTS.md §四.2）。
+
+**CI 能不能跑**：`windows-build.yml` 的 runner 没有可用 Vulkan 运行时，
+`host.start()` 会失败，用例走 `WARN` + return **主动跳过**——它在 CI 上恒为通过，
+但**不构成性能证据**；真正的执行场所是本地或自托管 GPU 机器。
+
 所以本就无法编译），这批测试源已连同 viewer 死代码一起删除。产物不再包含
 `build/Release/GeoScatter3D.exe`；引擎侧只有 `gs3d_ffi.dll` / `gs3d_mcp.exe` /
 `GeoScatter3DPreprocess.exe` 与测试程序（同名前缀 `GeoScatter3D*Tests.exe`）。

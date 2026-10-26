@@ -129,7 +129,7 @@ native/                                       # 原生内核整体（根 CMakeLi
 
 ├── tools/          # gs3d_mcp.cpp（MCP stdio + CLI 传输）、gs3d_groundtruth(.cpp/.md)、
 │                   #   gs3d_bench_bundle.cpp、control_plane_demo.py 等
-├── tests/          # Catch2 C++ 单测（ctest 34 项；含 EngineeringGuardrails 护栏用例）
+├── tests/          # Catch2 C++ 单测（ctest 35 项；含 EngineeringGuardrails 护栏用例）
 ├── cmake/          # Dependencies / Shaders / Packaging
 └── assets/         # GLSL 着色器源（point.vert/.frag/push_constants）
 ```

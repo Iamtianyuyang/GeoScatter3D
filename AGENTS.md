@@ -72,7 +72,8 @@
      ```powershell
      ctest --test-dir tmp/build-win -C Release --output-on-failure
      ```
-     必须 100% 通过（当前基准：34/34，实测 2026-10-26；旧文档写的 43/43 与默认
+     必须 100% 通过（当前基准：35/35，实测 2026-10-26；新增 GeoScatter3D.RenderThroughput
+     为无头呈现吞吐卡点，无 Vulkan 的机器上主动跳过；旧文档写的 43/43 与默认
      构建选项不符，`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 下不含已移除 GLFW
      Viewer 的历史用例）；
    - **一键打包部署**：

@@ -556,3 +556,25 @@ add_test(
     NAME GeoScatter3D.RegionStats
     COMMAND GeoScatter3DRegionStatsTests
 )
+
+# 无头呈现吞吐卡点（[perf][benchmark]）：复用引擎自身读数，不自研计时框架。
+# 无 Vulkan 运行时的环境（CI 容器）里该用例主动跳过并打 WARN，因此它是
+# 本地/自托管 GPU 机器的卡点；详见源文件头部注释。
+add_executable(GeoScatter3DRenderThroughputTests
+    RenderThroughputTests.cpp
+)
+target_include_directories(GeoScatter3DRenderThroughputTests PRIVATE
+    ${GS3D_INCLUDE_DIR}
+)
+target_compile_definitions(GeoScatter3DRenderThroughputTests PRIVATE
+    GS3D_TEST_SHADER_DIR="${GS3D_GENERATED_SHADER_DIR}"
+)
+target_link_libraries(GeoScatter3DRenderThroughputTests PRIVATE
+    gs3d_engine_core
+    Vulkan::Vulkan
+    Catch2::Catch2WithMain
+)
+add_test(
+    NAME GeoScatter3D.RenderThroughput
+    COMMAND GeoScatter3DRenderThroughputTests
+)

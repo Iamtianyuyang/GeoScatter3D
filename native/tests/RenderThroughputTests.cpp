@@ -1,0 +1,206 @@
+/*
+ * 无头呈现吞吐卡点（[perf][benchmark]）。
+ *
+ * 为什么需要它：2026-10-26 那次「回读比渲染还慢」的缺陷（staging 选中了
+ * write-combined 主机内存，copy_read 14.6ms > gpu_wait 12.1ms，实测带宽
+ * 0.20–0.40 GB/s）在既有测试里完全测不出来——所有正确性用例都只看返回值，
+ * 而 fps 又被显示器 vsync 封顶，看不出单帧成本。
+ *
+ * 不自研计时框架：直接复用引擎自己的读数（EngineHost::last_render_ms 与
+ * HeadlessRenderKernel::ViewportState 的 gpu_wait_ms / copy_read_ms /
+ * copy_keep_ms / readback_bytes），数据集用内核内置的 load_synthetic，
+ * 因此本用例不依赖窗口、不依赖前台、也不依赖外部 profiler。
+ *
+ * 阈值怎么定的（关键是**不要**拿绝对毫秒当硬指标）：
+ *   - 主判据用「CPU 读回读缓冲的有效带宽」。它是**内存性质**的比值，
+ *     机器之间差别的只是倍数：WC 实测 0.20–0.40 GB/s，cached 实测 7–22 GB/s。
+ *     取下界 2.0 GB/s —— 距 WC 侧 5–10 倍、距 cached 侧 3.5 倍余量，
+ *     共享 GPU / 降频 / 后台负载都不至于误报，而 WC 回归必然被抓住。
+ *   - 辅判据用一个很松的绝对上限（中位帧耗时 ≤ 60ms）：只用来抓
+ *     「挂死级」的性能灾难，不去精确约束帧率，避免在慢机器上假红。
+ *
+ * 换机器/换驱动后阈值怎么更新：跑一次本用例，读它打印的
+ *   GS3D_BENCH frames=… bytes=… median_total_ms=… median_gpu_ms=…
+ *   median_read_ms=… median_keep_ms=… read_gbps=…
+ * 机器可读行，把新基线写进下面的 kXxx 常量，并在提交信息里说明
+ * 测量日期与 GPU 型号；**禁止**为了让失败变绿而放宽容忍（见 AGENTS.md §四.2）。
+ *
+ * CI 能不能跑：.github/workflows/windows-build.yml 的 runner 没有可用的
+ * Vulkan 运行时，本用例会走 start() 失败分支**主动跳过**（打 WARN 后返回），
+ * 因此它实际是**本地/自托管 GPU 机器的卡点**；CI 上它恒为通过但不构成性能证据。
+ */
+#include "ffi/EngineHost.hpp"
+#include "ffi/HeadlessRenderKernel.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <vector>
+
+#ifndef GS3D_TEST_SHADER_DIR
+#define GS3D_TEST_SHADER_DIR ""
+#endif
+
+namespace {
+
+// ── 基线阈值（见文件头注释的定法与更新方式）────────────────────────────────
+// 测量基线：2026-10-26，NVIDIA GeForce RTX 4070，640×360 离屏 + 20 万点合成数据
+//   本用例实测（cached staging，即已修复状态）：
+//     median_total_ms 0.192–0.219  gpu 0.094–0.096  read 0.043–0.057
+//     keep 0.024–0.029  to_ui 0.032–0.044  read_gbps 14.9–20.0   → 93 断言全通过
+//   阴性对照（临时禁用 cached 优先，退回旧选法）：
+//     median_total_ms 2.093（慢 10.9×）read 1.854  read_gbps 0.463
+//     → 本用例的 read_gbps>=2.0 与 read<=gpu*8 两条断言确实变红，
+//       证明阈值有鉴别力，不是"永远绿的装饰"。
+//   真机 UI 侧（100 万点、1264×681）历史读数：修复前 read 14.5–15.8ms/0.20–0.40GB/s，
+//   修复后 0.15–0.17ms/19–22GB/s。
+inline constexpr double kMinReadBandwidthGBPerSec = 2.0;
+inline constexpr double kMaxMedianFrameMs = 60.0;
+// 预热帧：第一帧含管线/显存分配一次性开销，不计入中位数
+inline constexpr int kWarmupFrames = 6;
+inline constexpr int kMeasuredFrames = 24;
+inline constexpr std::uint64_t kSyntheticPoints = 200'000;
+
+[[nodiscard]] double median(std::vector<double> values) {
+    if (values.empty()) return 0.0;
+    std::sort(values.begin(), values.end());
+    const std::size_t mid = values.size() / 2;
+    return values.size() % 2 == 0
+               ? 0.5 * (values[mid - 1] + values[mid])
+               : values[mid];
+}
+
+}  // namespace
+
+TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bounded",
+          "[perf][benchmark]") {
+    gs3d::ffi::EngineHost host;
+    gs3d::ffi::HeadlessRenderKernel::Config config;
+    config.width = 640;
+    config.height = 360;
+    config.enable_validation = false;
+    const std::filesystem::path shader_dir(GS3D_TEST_SHADER_DIR);
+    if (std::filesystem::exists(shader_dir / "point.vert.spv")) {
+        config.shader_dir = shader_dir.string();
+    }
+
+    if (host.start(config) != 0) {
+        // 无 Vulkan 运行时（CI 容器、无 GPU 的机器）：跳过而不是假红。
+        // 但跳过必须留下原因，不能让人误以为性能已验证。
+        WARN("skip [perf]: no Vulkan runtime on this machine; last_error="
+             << host.last_error());
+        return;
+    }
+
+    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                return kernel.load_synthetic(kSyntheticPoints);
+            }) == 0);
+
+    // 回读一帧需要的缓冲：留 4 倍余量，避免 view_scale 之类改动把测试挤爆。
+    std::vector<std::uint8_t> buffer(
+        static_cast<std::size_t>(config.width) * config.height * 4u * 4u);
+
+    std::vector<double> total_ms;
+    std::vector<double> gpu_ms;
+    std::vector<double> read_ms;
+    std::vector<double> keep_ms;
+    std::vector<double> to_ui_ms;
+    std::uint64_t readback_bytes = 0;
+    std::uint64_t drawn_points = 0;
+    int skipped = 0;
+    int no_frame = 0;
+    int ui_reads = 0;
+
+    for (int i = 0; i < kWarmupFrames + kMeasuredFrames; ++i) {
+        REQUIRE(host.request_frame() == 0);
+        /*
+         * request_frame 只是往渲染线程投递任务，立即读会什什么也读不到
+         * （第一版基准就因为 24 帧全被跳过而 total_ms 为空）。再 invoke 一次
+         * 空任务作为屏障：任务队列 FIFO，它返回时这一帧一定已经发布。
+         */
+        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) ==
+                0);
+
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        std::uint32_t stride = 0;
+        std::uint64_t sequence = 0;
+        // read_frame_rgba 走的是前台每帧真正付出的那一跳（channel copy），
+        // 所以必须调用它，否则 to_ui_ms 永远是 0、基准只覆盖了一半通路。
+        const int copy_rc = host.read_frame_rgba(
+            buffer.data(), static_cast<std::uint32_t>(buffer.size()), &w, &h,
+            &stride, &sequence);
+
+        if (i < kWarmupFrames) {
+            continue;
+        }
+        // 帧真出了没有，看 host 的计时是否被写过（>0 即本帧真跑过）。
+        // 不用 channel 返回值当门：它区分的是「有没有新帧可取」，
+        // 而主判据（copy_read 带宽）在 render_rgba 里就已产生，不依赖这一跳。
+        const double frame_ms = host.last_render_ms();
+        if (frame_ms <= 0.0) {
+            ++no_frame;
+            continue;
+        }
+        // FrameChannel::copy 的语义是 0=成功、-1=参数非法、-2=无新帧
+        // （见 EngineHostTests 里的现有断言），跟“正数才是成功”相反。
+        if (copy_rc == 0) {
+            ++ui_reads;
+            to_ui_ms.push_back(host.last_to_ui_ms());
+        }
+        total_ms.push_back(frame_ms);
+        REQUIRE(host.invoke([&](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                    const auto viewport = kernel.viewport_state();
+                    gpu_ms.push_back(viewport.gpu_wait_ms);
+                    read_ms.push_back(viewport.copy_read_ms);
+                    keep_ms.push_back(viewport.copy_keep_ms);
+                    readback_bytes = viewport.readback_bytes;
+                    drawn_points = kernel.lod_state().drawn_points;
+                    return 0;
+                }) == 0);
+    }
+
+    REQUIRE_FALSE(total_ms.empty());
+    // 屏障后仍一帧都没出，就是通路真的坏了，不能拿部分样本继续算中位数。
+    CHECK(no_frame == 0);
+    CHECK(ui_reads > 0);
+    REQUIRE_FALSE(read_ms.empty());
+    REQUIRE(readback_bytes > 0);
+
+    const double med_total = median(total_ms);
+    const double med_gpu = median(gpu_ms);
+    const double med_read = median(read_ms);
+    const double med_keep = median(keep_ms);
+    const double med_to_ui = median(to_ui_ms);
+    const double read_gbps =
+        med_read > 0.0
+            ? static_cast<double>(readback_bytes) / (med_read / 1000.0) /
+                  (1024.0 * 1024.0 * 1024.0)
+            : 0.0;
+
+    // 机器可读基线行：更新阈值就抄这一行。
+    std::printf(
+        "GS3D_BENCH frames=%zu bytes=%llu drawn=%llu "
+        "median_total_ms=%.3f median_gpu_ms=%.3f median_read_ms=%.3f "
+        "median_keep_ms=%.3f median_to_ui_ms=%.3f read_gbps=%.3f "
+        "ui_reads=%d no_frame=%d\n",
+        total_ms.size(), static_cast<unsigned long long>(readback_bytes),
+        static_cast<unsigned long long>(drawn_points), med_total, med_gpu,
+        med_read, med_keep, median(to_ui_ms), read_gbps, ui_reads, no_frame);
+    std::fflush(stdout);
+    (void)skipped;
+
+    // 主判据：CPU 读回读缓冲的带宽。write-combined 回归（0.20–0.40 GB/s）
+    // 一定低于此值，cached 路径（实测 7–22 GB/s）远高于此值。
+    CHECK(read_gbps >= kMinReadBandwidthGBPerSec);
+    // 辅判据：只抓挂死级的绝对上限，不做帧率精确约束。
+    CHECK(med_total <= kMaxMedianFrameMs);
+    // 结构不变量：搬运不应远超渲染本身。WC 事故里 read 是 gpu 的 2 倍以上，
+    // 这里给到 8 倍容忍（不同驱动下 GPU 时间本身很短，比值会天然放大）。
+    if (med_gpu > 0.05) {
+        CHECK(med_read <= med_gpu * 8.0);
+    }
+}
