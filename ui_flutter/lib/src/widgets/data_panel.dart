@@ -153,7 +153,9 @@ class _DataPanelState extends State<DataPanel> {
                       value: sourcePoints == null
                           ? null
                           : formatThousands(sourcePoints),
-                      hint: '源点数 / 运行时读取',
+                      // 卡宽只有 ~150px：拼成「源点数 / 运行时读取」会被 ellipsize
+                      // （标准 A 逐张复核抓到，label 本身已经在说是什么）。
+                      hint: '运行时读取',
                     ),
                     // 两个卡片之间留 gap
                   ),
@@ -164,7 +166,7 @@ class _DataPanelState extends State<DataPanel> {
                       value: drawnPoints == null
                           ? null
                           : formatThousands(drawnPoints),
-                      hint: '当前绘制点数 / 诊断读取',
+                      hint: '诊断读取',
                     ),
                   ),
                 ],
@@ -180,7 +182,7 @@ class _DataPanelState extends State<DataPanel> {
                     // 引擎没给 drawn_points 就只报层级，不许写「0 点」
                     ? 'LOD ${levelIndex + 1}/$levelCount'
                     : 'LOD ${levelIndex + 1}/$levelCount · '
-                          '${formatPointCount(drawnPoints)} 点',
+                          '${formatPointCount(drawnPoints)}',
               ),
             ],
           ),

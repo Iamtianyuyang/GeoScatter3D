@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/src/presentation/viewport_controller.dart';
 import 'package:ui_flutter/src/theme/app_tokens.dart';
@@ -49,7 +50,11 @@ void main() {
 
     expect(find.text('1,240,000'), findsOneWidget, reason: '源点数');
     expect(find.text('98,500'), findsOneWidget, reason: '当前绘制点数');
-    expect(find.text('LOD 3/6 · 9.8 万 点'), findsOneWidget);
+    expect(
+      find.text('LOD 3/6 · 9.8 万'),
+      findsOneWidget,
+      reason: 'LOD 摘要不带「点」：键值行宽度不够会被截断（D-055）',
+    );
     expect(find.text('已装载'), findsOneWidget);
     expect(find.text('自动'), findsOneWidget, reason: '预算 0 = 自动');
     // 名称取服务侧的 datasetLabel（native 没有名称字段，见契约注释）。
@@ -309,6 +314,43 @@ void main() {
           .every((field) => field.enabled == false),
       isTrue,
       reason: '未就绪时输入框必须禁用',
+    );
+  });
+
+  testWidgets('数据卡说明不许被宽度截断（D-054；D-048 的宽度半边判据）', (tester) async {
+    await pumpPanel(tester, _EngineSim());
+    // 口径收紧到"宽度截断"这一种情形：单行 + overflow:ellipsis 的 Text，
+    // 渲染器说放不下就一定是宽度不够（多行文本的高度不足属于另一条判据）。
+    final truncated = <String>[];
+    // 问渲染层而不是问 widget.data：RenderParagraph 对 Text.data 与 Text.rich
+    // 一律生效，只看 data 会让富文本绕过这条判据（第一版就漏了）。
+    for (final ro in tester.allRenderObjects.whereType<RenderParagraph>()) {
+      final data = ro.text.toPlainText();
+      if (data.trim().isEmpty) continue;
+      if (ro.didExceedMaxLines) truncated.add(data);
+    }
+    expect(
+      truncated.toSet(),
+      isEmpty,
+      reason: '这些单行文字被宽度截断：${truncated.toSet().join(' / ')}',
+    );
+    // find.text/textContaining 默认只看 Text.data，富文本要显式 findRichText。
+    expect(find.textContaining('运行时读取', findRichText: true), findsOneWidget);
+    expect(find.textContaining('诊断读取', findRichText: true), findsOneWidget);
+    // D-056：hint 存在时 label 必须同时在场上。
+    // 旧实现是 hint ?? label，等于"给了来源就丢掉语义"，
+    // 卡面只剩「运行时读取」，用户不知道这数是什么。
+    // 语义在前、来源在后，同一条 caption 里都要在场（D-056）。
+    // find.text + findRichText 比的是整段 plain text，所以用锚定的 textContaining。
+    expect(
+      find.textContaining(RegExp('^源点数 · '), findRichText: true),
+      findsOneWidget,
+      reason: '语义不能被来源提示顶掉',
+    );
+    expect(
+      find.textContaining(RegExp('^当前绘制点数 · '), findRichText: true),
+      findsOneWidget,
+      reason: '语义不能被来源提示顶掉',
     );
   });
 }

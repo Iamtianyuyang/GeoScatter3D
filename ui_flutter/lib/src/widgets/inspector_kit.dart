@@ -196,13 +196,31 @@ class MetricCard extends StatelessWidget {
             ),
           ),
           SizedBox(height: tokens.spacing.sm),
-          Text(
-            hint ?? label,
+          // label（这张卡在数什么）与 hint（数从哪来）不能互斥：
+          // 旧的 hint ?? label 让调用方一给 hint 就把语义弄丢（D-056）。
+          // 也不能各占一行：窄档数据面板因此把 4 个动作按钮顶出裁剪区
+          // （度量门禁 OFFFOLD 抓到）。同一条基线上用字级与色分层，
+          // 高度不变、两块信息都在。
+          Text.rich(
+            TextSpan(
+              children: <InlineSpan>[
+                TextSpan(
+                  text: label,
+                  style: tokens.typography.meta.copyWith(
+                    color: tokens.colors.textSecondary,
+                  ),
+                ),
+                if (hint != null)
+                  TextSpan(
+                    text: ' · $hint',
+                    style: tokens.typography.micro.copyWith(
+                      color: tokens.colors.textMuted,
+                    ),
+                  ),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: tokens.typography.meta.copyWith(
-              color: tokens.colors.textSecondary,
-            ),
           ),
         ],
       ),
@@ -893,13 +911,31 @@ class ReadoutCard extends StatelessWidget {
             ),
           ),
           SizedBox(height: tokens.spacing.sm),
-          Text(
-            hint ?? label,
+          // label（这张卡在数什么）与 hint（数从哪来）不能互斥：
+          // 旧的 hint ?? label 让调用方一给 hint 就把语义弄丢（D-056）。
+          // 也不能各占一行：窄档数据面板因此把 4 个动作按钮顶出裁剪区
+          // （度量门禁 OFFFOLD 抓到）。同一条基线上用字级与色分层，
+          // 高度不变、两块信息都在。
+          Text.rich(
+            TextSpan(
+              children: <InlineSpan>[
+                TextSpan(
+                  text: label,
+                  style: tokens.typography.meta.copyWith(
+                    color: tokens.colors.textSecondary,
+                  ),
+                ),
+                if (hint != null)
+                  TextSpan(
+                    text: ' · $hint',
+                    style: tokens.typography.micro.copyWith(
+                      color: tokens.colors.textMuted,
+                    ),
+                  ),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: tokens.typography.meta.copyWith(
-              color: tokens.colors.textSecondary,
-            ),
           ),
         ],
       ),
