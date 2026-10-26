@@ -199,6 +199,8 @@ void main() {
       glass: AppTokens.dark.glass.copyWith(
         blur: const AppBlurTokens(
           lensSigma: 0,
+          inspectorSigma: 0,
+          saturate: 1.0,
           chromeSigma: 0,
           realBlur: false,
         ),

@@ -127,26 +127,39 @@ void main() {
         expect(
           tokens.sizes.floatingGap,
           greaterThanOrEqualTo(tokens.spacing.sm),
-          reason: 'dock 与面板之间的间隙至少 sm(8)，实测取 12',
+          reason: 'dock 与面板之间的间隙至少 sm(8)，设计稿取 23（顶栏底 88 -> 面板顶 111）',
         );
       }
     });
 
-    test('rail 厚度由命中区推出，不是独立拍数字', () {
+    test('rail 厚度由它的内部尺寸推出，不是独立拍数字', () {
       for (final tokens in [AppTokens.dark, AppTokens.light]) {
+        final s = tokens.sizes;
+        // 稿 rail 宽 62 = 按钮 48 + 左右内距 7；面板让开的距离必须用同一个数。
         expect(
-          tokens.sizes.dockThickness,
-          tokens.sizes.tapTarget + tokens.spacing.xs * 2,
+          s.dockThickness,
+          s.railItemWidth + s.railPadding * 2,
           reason: 'dock 让位距离与 rail 实际宽度必须一致，否则 floatingGap 是假的',
         );
+        expect(
+          s.railItemHeight,
+          greaterThanOrEqualTo(s.tapTarget),
+          reason: 'rail 按钮高度不得低于 44 的命中下限',
+        );
       }
     });
 
-    test('形状要有层级：rail/顶栏用胶囊，面板用大圆角，卡片用小圆角', () {
+    test('形状要有层级：rail/顶栏大圆角，面板最大，卡片/控件递减', () {
       for (final tokens in [AppTokens.dark, AppTokens.light]) {
-        expect(tokens.radii.pill, greaterThanOrEqualTo(999));
-        expect(tokens.radii.dock, lessThan(tokens.radii.pill));
-        expect(tokens.radii.panel, greaterThan(tokens.radii.control));
+        final r = tokens.radii;
+        expect(r.pill, greaterThanOrEqualTo(999));
+        expect(r.dock, lessThan(r.pill));
+        // 内角不许顶破外角：chip <= control <= card <= topBar <= dock <= panel。
+        expect(r.control, greaterThanOrEqualTo(r.chip));
+        expect(r.card, greaterThanOrEqualTo(r.control));
+        expect(r.topBar, greaterThanOrEqualTo(r.card));
+        expect(r.dock, greaterThanOrEqualTo(r.topBar));
+        expect(r.panel, greaterThanOrEqualTo(r.dock));
       }
     });
 
@@ -163,13 +176,23 @@ void main() {
       }
     });
 
-    test('指标要有跳跃：hero 至少是普通数字的 2 倍', () {
+    test('字号要有层级：面板标题/大数字/标签三段拉开', () {
       for (final tokens in [AppTokens.dark, AppTokens.light]) {
         final t = tokens.typography;
         expect(
-          t.metricHero.fontSize! / t.value.fontSize!,
-          greaterThanOrEqualTo(2.0),
-          reason: '"small & beautiful" 靠一处大 + 其余克制，而不是全小',
+          t.panelTitle.fontSize! / t.body.fontSize!,
+          greaterThanOrEqualTo(1.7),
+          reason: '稿：面板标题 23 vs 正文 12，靠一处大 + 其余克制',
+        );
+        expect(
+          t.metric.fontSize! / t.label.fontSize!,
+          greaterThanOrEqualTo(1.6),
+          reason: '稿：数据卡大数字 21 vs 标签 12',
+        );
+        expect(
+          t.metricHero.fontSize!,
+          greaterThanOrEqualTo(t.metric.fontSize!),
+          reason: '诊断 HUD 的主指标不得低于面板内大数字',
         );
         expect(t.micro.letterSpacing!, greaterThanOrEqualTo(0.6));
       }
@@ -204,17 +227,18 @@ void main() {
     test('间距是 4 的倍数体系，不出现 14 这类脱离刻度的值', () {
       for (final tokens in [AppTokens.dark, AppTokens.light]) {
         final s = tokens.spacing;
-        for (final v in [s.xs, s.sm, s.md, s.lg, s.xl]) {
+        for (final v in [s.xs, s.sm, s.md, s.lg, s.xl, s.xxl]) {
           expect(v % 4, 0, reason: '$v 不在 4 点栅格上');
         }
         expect(s.xs, lessThan(s.sm));
         expect(s.sm, lessThan(s.md));
         expect(s.md, lessThan(s.lg));
         expect(s.lg, lessThan(s.xl));
+        expect(s.xl, lessThan(s.xxl));
       }
     });
 
-    test('动效只到"提示"量级：<= 320ms、位移 <= 12px', () {
+    test('动效只到"提示"量级：<= 320ms、位移 <= 12px、时长落在稿 §4 区间', () {
       for (final tokens in [AppTokens.dark, AppTokens.light]) {
         final m = tokens.motion;
         expect(m.fast, lessThan(m.base));
@@ -223,14 +247,21 @@ void main() {
         expect(m.railRise.abs(), lessThanOrEqualTo(12));
         expect(m.panelSlide.dy.abs(), lessThanOrEqualTo(12));
         expect(m.panelSlide.dx, 0, reason: '只动 opacity/transform，且不做横向飞入');
+        // 稿 §4 的四段区间。
+        expect(m.fast.inMilliseconds, inInclusiveRange(100, 140));
+        expect(m.press.inMilliseconds, inInclusiveRange(90, 130));
+        expect(m.base.inMilliseconds, inInclusiveRange(220, 280));
+        expect(m.crossfade.inMilliseconds, inInclusiveRange(140, 180));
+        expect(m.flash.inMilliseconds, inInclusiveRange(150, 220));
+        expect(m.pressScale, inInclusiveRange(0.95, 0.999));
       }
     });
 
     test('小字（11/12px）不许多出第三套颜色：muted 只服务 meta', () {
       for (final theme in _themes) {
         final tokens = theme.tokens;
-        expect(tokens.typography.meta.fontSize, greaterThanOrEqualTo(11));
-        // meta 是 11px 级别，必须按 4.5:1 而不是大字的 3:1 预算。
+        expect(tokens.typography.meta.fontSize, greaterThanOrEqualTo(10));
+        // meta 是 10px 级别（稿的 mini/eyebrow），必须按 4.5:1 而不是大字的 3:1 预算。
         expect(
           _contrast(tokens.colors.textMuted, theme.chromeOverBrightCloud),
           greaterThanOrEqualTo(4.5),
@@ -248,6 +279,83 @@ void main() {
       expect(AppTokens.dark.radii.panel, AppTokens.light.radii.panel);
       expect(AppTokens.dark.sizes.tapTarget, AppTokens.light.sizes.tapTarget);
       expect(AppTokens.dark.motion.base, AppTokens.light.motion.base);
+    });
+  });
+
+  group('设计稿硬对齐（examples/GeoScatter3D_LiquidGlass）', () {
+    test('几何值逐项等于原型 CSS，改一个就要改稿', () {
+      final s = AppTokens.dark.sizes;
+      final r = AppTokens.dark.radii;
+      // 顶栏：height 66（窄 62 / 手机 57），圆角 23，左右内缩 24、顶部 22。
+      expect(s.topBarHeight, 66);
+      expect(s.topBarHeightCompact, 62);
+      expect(s.topBarHeightPhone, 57);
+      expect(r.topBar, 23);
+      expect(s.edgeInset, 24);
+      expect(s.topInset, 22);
+      expect(s.edgeInsetCompact, 15);
+      // rail：宽 62（按钮 48 + 2×7），项高 58，图标 21。
+      expect(s.dockThickness, 62);
+      expect(s.railItemWidth, 48);
+      expect(s.railItemHeight, 58);
+      expect(s.railIconSize, 21);
+      // 检查器：宽 340（<=1100 用 324）、顶 27、内距 23/21、底部让位 92。
+      expect(s.panelWidth, 340);
+      expect(s.panelWidthNarrow, 324);
+      expect(r.panel, 27);
+      expect(s.panelPaddingY, 23);
+      expect(s.panelPaddingX, 21);
+      expect(s.panelBottomInset, 92);
+      // 三档宽度断点与稿的 media query 对齐（1100 / 899 / 620）。
+      expect(s.narrowBreakpoint, 1100);
+      expect(s.compactBreakpoint, 900);
+      expect(s.phoneBreakpoint, 620);
+      // 概览卡 252、导航球 102/90/80、状态条 53/47/44、图标按钮 39/35。
+      expect(s.contextCardWidth, 252);
+      expect(s.gizmoSize, 102);
+      expect(s.gizmoSizeCompact, 90);
+      expect(s.gizmoSizePhone, 80);
+      expect(s.statusStripHeight, 53);
+      expect(s.statusStripHeightCompact, 47);
+      expect(s.statusStripHeightPhone, 44);
+      expect(s.controlButtonSize, 39);
+      expect(s.iconButtonPhone, 35);
+      // 控件尺度：滑标 6/16、分段 34、色条 48、按钮 40、说明框圆角 18。
+      expect(s.sliderTrackHeight, 6);
+      expect(s.sliderThumbSize, 16);
+      expect(s.segmentHeight, 34);
+      expect(s.swatchHeight, 48);
+      expect(s.buttonHeight, 40);
+      expect(r.card, 18);
+      expect(r.control, 13);
+      expect(r.chip, 11);
+      expect(r.dock, 24);
+      // 面板顶边 = 顶栏底 + 呼吸间隙，必须落在稿上的 111。
+      expect(s.topInset + s.topBarHeight + s.floatingGap, 111);
+      // 字号阶梯（稿 §3：标题 22-24 / 正文 13-14 / 辅助 11-12）。
+      final t = AppTokens.dark.typography;
+      expect(t.panelTitle.fontSize, 23);
+      expect(t.shellBrand.fontSize, 18);
+      expect(t.metric.fontSize, 21);
+      expect(t.value.fontSize, 13);
+      expect(t.status.fontSize, 13);
+      expect(t.body.fontSize, 12);
+      expect(t.sectionTitle.fontSize, 11);
+      expect(t.micro.fontSize, 10);
+    });
+
+    test('强调色与材质取稿值；只有展开检查器允许真模糊', () {
+      // 暗档 accent 就是稿的 --accent；亮档从 #126E9F 加深到 #0F648F 过 4.5:1，
+      // 这条偏差写在本文件顶部，不是随手改的。
+      expect(AppTokens.dark.colors.accent, const Color(0xFF72D2E8));
+      expect(AppTokens.light.colors.accent, const Color(0xFF0F648F));
+      for (final tokens in [AppTokens.dark, AppTokens.light]) {
+        final blur = tokens.glass.blur;
+        expect(blur.chromeSigma, 0, reason: 'L1 静态 chrome 不许挂 BackdropFilter');
+        expect(blur.inspectorSigma, 22, reason: 'L2 检查器按稿 blur(22px)');
+        expect(blur.lensSigma, greaterThan(0));
+        expect(blur.realBlur, isTrue);
+      }
     });
   });
 

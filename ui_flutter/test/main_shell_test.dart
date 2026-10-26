@@ -383,6 +383,41 @@ void main() {
     expect(AppTokens.dark.glass.blur.chromeSigma, 0);
     expect(AppTokens.light.glass.blur.chromeSigma, 0);
   });
+
+  testWidgets('动态合成层不超预算：全应用最多 2 个实时模糊', (tester) async {
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // 用一个真会挂模糊的视口浮层做替身，不然这个预算测的是空气。
+    await tester.pumpWidget(
+      _testApp(
+        MainShell(
+          viewport: GlassSurface(
+            tier: GlassTier.lens,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    // 把每一域的检查器都开一遍：展开态是模糊层配额最紧的时候。
+    var opened = 0;
+    for (final key in const ['dock_data', 'dock_display', 'dock_analysis']) {
+      final target = find.byKey(ValueKey(key));
+      if (target.evaluate().isEmpty) continue;
+      opened++;
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widgetList<BackdropFilter>(find.byType(BackdropFilter)).length,
+        lessThanOrEqualTo(2),
+        reason: '$key 打开后实时模糊层超过 2 个，要吃视口帧预算',
+      );
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(opened, greaterThan(0), reason: '一个入口都没找到，预算测的是空气');
+  });
 }
 
 Widget _shell() => const MainShell(viewport: SizedBox.expand());

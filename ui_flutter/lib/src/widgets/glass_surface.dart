@@ -13,9 +13,17 @@ enum GlassTier {
   /// 预算承担。
   chrome,
 
-  /// 浮层（HUD、视口控制条）：允许一次实时模糊，受
+  /// 浮层（诊断 HUD、视口控制条）：允许一次实时模糊，受
   /// [AppBlurTokens.realBlur] 与 [AppBlurTokens.lensSigma] 约束。
   lens,
+
+  /// 展开中的检查器（设计稿 §3 的 L2）：全应用**唯一**允许实时模糊的常量面，
+  /// 半径取 [AppBlurTokens.inspectorSigma]（稿 `blur(22px)`）。
+  ///
+  /// 稿里还有 `saturate(124%)`：`ui.ImageFilter` 没有色彩矩阵滤镜（只有空间
+  /// 滤镜），无法在不额外叠一层 `ColorFiltered`（等于再一个合成层）的前提下
+  /// 表达，因此用更饱和的填充渐变近似——这条偏差在保真度报告里如实记录。
+  inspector,
 }
 
 /// 统一的「流体玻璃」材质。
@@ -50,19 +58,26 @@ class GlassSurface extends StatelessWidget {
     final glass = tokens.glass;
     final radius = borderRadius ?? tokens.radii.panelRadius;
     final isLens = tier == GlassTier.lens;
-    // 静态 chrome 的预算由 chromeSigma 决定（默认 0 = 不模糊）；浮层用
-    // lensSigma。两条都受 realBlur 这个总降级开关约束。
-    final sigma = isLens ? glass.blur.lensSigma : glass.blur.chromeSigma;
+    final isInspector = tier == GlassTier.inspector;
+    // 静态 chrome 的预算由 chromeSigma 决定（恒 0 = 不模糊）；浮层用 lensSigma，
+    // 展开的检查器用 inspectorSigma。两条都受 realBlur 这个总降级开关约束。
+    final sigma = isInspector
+        ? glass.blur.inspectorSigma
+        : isLens
+        ? glass.blur.lensSigma
+        : glass.blur.chromeSigma;
     final blurEnabled = glass.blur.realBlur && sigma > 0;
-    final fill = isLens
+    final fill = isInspector
+        ? glass.material.chromeFillStrong
+        : isLens
         ? glass.material.lensFill
         : (strong
               ? glass.material.chromeFillStrong
               : glass.material.chromeFill);
     final elevation =
         shadows ??
-        (isLens
-            ? glass.elevation.lens
+        (isInspector || isLens
+            ? glass.elevation.panel
             : (strong ? glass.elevation.panel : glass.elevation.dock));
 
     final surface = DecoratedBox(

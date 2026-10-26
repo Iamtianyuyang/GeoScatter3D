@@ -164,7 +164,7 @@ class _MainShellState extends State<MainShell> {
             : 0.0;
         final contentBottom = statusHeight + tokens.spacing.sm + dockReserve;
         final panelWidth = math.min(
-          tokens.sizes.panelMaxWidth,
+          tokens.sizes.panelWidth,
           math.max(
             0.0,
             width - tokens.sizes.dockThickness - tokens.spacing.md * 2,
