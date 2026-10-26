@@ -78,8 +78,8 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 |---|---|---|
 | `core` | 基础契约层 | `DatasetDescriptor`, `PointData`, `TileData`, `SceneState`, `TextureHandle`：核心领域 POD 数据定义与不透明句柄 |
 | `platform` | 基础环境层 | `Window`, `CpuInfo`：GLFW 初始化、事件派发与 CPU 特征探测 |
-| `util` | 基础支撑层 | `ThreadPool`, `Log`, `Stopwatch`, `PercentileStats`：通用多线程工作池、性能统计与分级日志 |
-| `render` | 引擎图形层 | `VulkanContext`, `VulkanRenderer`, `PointPipeline`, `PointCloudGpu`, `ViewportManager`：Vulkan 显存资源管理、Shader 管线与离屏多视口绘制 |
+| `util` | 基础支撑层 | `ThreadPool`, `Log`, `Stopwatch`：多线程工作池、分级日志与计时（`PercentileStats` 已随旧基准工具删除） |
+| `render` | 引擎图形层 | `VulkanContext`, `VulkanLogicalDevice`, `VulkanRenderPass`, `VulkanFramebuffer`, `PointPipeline`, `PointCloudGpu`, `ViewportManager`, `PresentSurface`：Vulkan 显存资源管理、Shader 管线与离屏多视口绘制。旧 `VulkanRenderer` / `VulkanSwapchain` 的 GLFW 窗口呈现路径已删除（边界见 docs/spec/vulkan-core.md） |
 | `camera` | 引擎相机层 | `Camera`, `CameraController`, `CameraHub`, `BoxSelect`：3D 视口相机变换矩阵、局部事件映射、框选与多视口同步组 |
 | `data` | 引擎数据层 | `Gs3dDataset`, `Gs3dLodDataset`, `Gs3dTileDataset`, `CsvReader`：GS3D v2 格式强校验、点数据流式解算与内存映射 |
 | `preprocess` | 引擎工具层 | `Gs3dWriter`, `Gs3dLodWriter`, `Gs3dTileWriter`, `PointStats`：离线高并发 CSV 切片、统计直方图与瓦片树生成 |
@@ -96,8 +96,8 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 include/ & src/
 ├── [基础层 Foundation]
 │   ├── core/         # 基础数据契约 (PointData, TileData, DatasetDescriptor, SceneState, TextureHandle)
-│   ├── platform/     # 跨平台支撑 (Window, CpuInfo, NativeFileDialog)
-│   └── util/         # 通用工具箱 (ThreadPool, Log, Stopwatch, PercentileStats)
+│   ├── platform/     # 跨平台支撑 (CpuInfo, MemoryMappedFile；旧 Window/NativeFileDialog 已删)
+│   └── util/         # 通用工具箱 (ThreadPool, Log, Stopwatch)
 │
 ├── [引擎层 Engine]
 │   ├── render/       # Vulkan 渲染后端、管线与着色器 (VulkanContext, PointPipeline, ViewportManager...)
@@ -210,7 +210,9 @@ include/ & src/
 ## 资源所有权
 
 - `VulkanContext` 比所有 Vulkan 子资源活得更久。
-- `VulkanRenderer` 拥有 swapchain framebuffer、同步对象和命令缓冲。
+- ~~`VulkanRenderer` 拥有 swapchain framebuffer、同步对象和命令缓冲~~ **该路径已删除**
+  （旧 GLFW 窗口呈现层，2026-10-26）；呈现面现在只剩 `PresentSurface`（可选交换链）
+  与离屏 framebuffer 两条。
 - `ViewportManager` 拥有每个视口的 `Camera + OffscreenFramebuffer`。
 - `OffscreenFramebuffer` 拥有颜色图、深度图、render pass 和 framebuffer。
 - `PointCloud*Gpu` 拥有点数据对应的 Vulkan buffer。
@@ -282,8 +284,8 @@ include/ & src/
    `ViewerApp.cpp` / `ViewerApp::run()` / `ViewerAppTileStreaming.cpp` 三个行数预算
    同步移除，随之失去调用方的 `function_line_count()` 也删掉（不留新的死代码）。
    现存可观测护栏：`LINE_BUDGETS` 只管 `src/app/AppConfig.cpp`（上限 763），
-   `AGGREGATE_LINE_BUDGETS` 管 `include/app/AppState.hpp`（660）与
-   `include/app/ViewerAppGpuPick.hpp`（530）；PR CI 与 `merge-base(base, HEAD)`
+   `AGGREGATE_LINE_BUDGETS` 现在只剩 `include/app/AppState.hpp`（660）——
+   `ViewerAppGpuPick.hpp` 也已随第二波死代码删除；PR CI 与 `merge-base(base, HEAD)`
    的预算比较只允许下降，本地快速检查仍与 `HEAD^` 比较。
 2. 新写入的 GS3D v2 使用固定小端、显式 IEEE-754 字段编码，且允许 `header_size`
    大于已知最小头部以保持前向读取兼容。读取端仍保留 GS3D v1 的原生布局兼容路径；

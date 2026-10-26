@@ -122,15 +122,16 @@ registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=Engin
 |---|---|
 | `add_executable(GeoScatter3D` | 无（任何 CMake 文件都没有） |
 | `add_library(gs3d_app` | 无定义，只有 `gs3d_app_support` |
-| `ViewerAppControlPlane.cpp` | 不被任何 CMake 目标引用（不参与编译） |
+| `ViewerAppControlPlane.cpp` | 不被任何 CMake 目标引用（不参与编译；现已随死代码删除） |
 | `Viewer*Tests` | 全部在 `GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 分支内，默认不构建 |
 | 活跃测试里带 Viewer 字样的用例 | 仅 `GeoScatter3D.ViewerFrameClock`（属 app_support，非 viewer 进程） |
 
 即：可运行宿主只有一个——`gs3d_engine_*`（经 FFI 被 Flutter 进程内调用），
 与 AGENTS.md R3「单进程 gs3d_engine 是唯一原生渲染路径、禁止双进程 Viewer」
 一致。构建树里
-`gs3d_app.dir/Release/ViewerAppControlPlane.obj` 是目标被移除后的遗留产物，
-不代表该路径仍在编译。
+构建树里 `gs3d_app.vcxproj` / `gs3d_viewport_lod.vcxproj` 及其 `*.obj` 是目标被
+移除后遗留的**孤儿产物**（`ALL_BUILD.vcxproj` 已不引用它们，且这些 .obj 的时间戳
+停在 9 月），不代表该路径仍在编译。
 
 同理，部署目录里的 `GeoScatter3D.exe`（旧 viewer 时代的启动壳）也是遗留产物：
 当前没有任何 CMake 目标编译旧启动壳 `src/main.cpp`（该文件与 viewer 实现已于
@@ -366,7 +367,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | 载体 | 当前 | 上限 |
 |---|---|---|
 | `include/app/AppState.hpp` | 640 | 660 |
-| `include/app/ViewerAppGpuPick.hpp` | 515 | 530 |
+| ~~`include/app/ViewerAppGpuPick.hpp`~~ | ~~515~~ | ~~530~~ 已随第二波死代码删除 |
 
 （原本还有第三行 `src/app/ViewerAppTileStreaming.cpp` 1011/1030：该文件已随
 viewer 死代码一起删除，预算项同步移除。）

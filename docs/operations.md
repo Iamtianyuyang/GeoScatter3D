@@ -116,8 +116,8 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 
 | 模块 | 职责 | 关键入口 |
 |---|---|---|
-| `src/app/` | 配置解析、AppState、主循环编排、数据集会话、tile 流、截图、控制面会话装配 | `AppConfig.cpp`（CLI/TOML）、`ViewerApp.cpp`（`run()` 主循环）、`ViewerAppControlPlane.cpp`（组件注册） |
-| `src/render/` | Vulkan 资源所有权与绘制 | `VulkanContext` / `VulkanSwapchain` / `VulkanRenderer`、`PointCloud{Gpu,LodGpu,TileGpu}`、`PointPipeline`、`OffscreenFramebuffer[N]`、`ViewportManager` |
+| `src/app/` | 配置解析、AppState 投影、数据集会话、tile 提交、测量与偏好持久化 | `AppConfig.cpp` + `config/*`（TOML 校验/投影）、`session/TileLoadCommit.cpp`、`systems/MeasurementManager.cpp`（旧 `ViewerApp.cpp` 主循环与 `ViewerAppControlPlane.cpp` 已删除） |
+| `src/render/` | Vulkan 资源所有权与绘制 | `VulkanContext` / `VulkanLogicalDevice` / `VulkanRenderPass` / `VulkanFramebuffer`、`PointCloud{Gpu,LodGpu,TileGpu}`、`PointPipeline`、`OffscreenFramebuffer[N]`、`ViewportManager`、`PresentSurface`（旧 `VulkanSwapchain` / `VulkanRenderer` 已删除） |
 | `src/ui/` | 全部界面绘制与 ImGui 基础设施（读 AppState，产出 UiActions） | `UiRoot.cpp`（docking 编排/`draw`）、`ImGuiLayer.cpp`（ImGui 初始化与生命周期）、`AppChrome.cpp`（顶栏/状态栏/主题菜单/命令面板）、`styling/`（主题与布局注册表）、`panels/`（各业务面板）、`canvas/`（3D 视口画布） |
 | `src/control/` | 控制面：TCP + JSON-RPC 2.0 服务器线程、组件注册表 | `ControlPlane.cpp`（`poll()` 帧边界分发）、`ComponentRegistry.cpp`、`Panel/Menu/Toolbar/Status/Overlay/Gizmo/CanvasComponents.cpp` |
 | `src/camera/` | 相机数学与多视口同步 | `ViewerCameraFrameSystem.cpp` 等（app 侧封装） |

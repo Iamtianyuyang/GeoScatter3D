@@ -2,7 +2,7 @@
 #include "app/ResourcePath.hpp"
 #include "app/TilePointCache.hpp"
 #include "app/UserPreferences.hpp"
-#include "app/ViewerApp.hpp"
+#include "app/ViewerAppConfig.hpp"
 #include "app/ViewportResizeScheduler.hpp"
 #include "camera/BoxSelect.hpp"
 #include "camera/Camera.hpp"

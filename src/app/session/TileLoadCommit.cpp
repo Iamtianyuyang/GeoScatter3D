@@ -1,5 +1,3 @@
-#include "app/ViewerAppTileStreaming.hpp"
-
 #include "app/TilePointCache.hpp"
 
 #include <unordered_set>

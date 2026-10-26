@@ -106,8 +106,9 @@ bool PresentSurface::valid() const noexcept {
 }
 
 VkSurfaceFormatKHR PresentSurface::choose_surface_format() const {
-    // 不依赖 SwapchainSupportDetails（那个类型在 VulkanSwapchain.hpp 里，
-    // 而后者把 GLFW 的 Window 也带了进来）。
+    // 直接查物理设备的 surface formats，不走旧的 SwapchainSupportDetails
+    // 聚合体——那个类型连同它把 GLFW `platform::Window` 一起带进来的旧
+    // 交换链路径已随前端迁移到 Flutter 而删除。
     std::uint32_t format_count = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(
         context_->physical_device(), context_->surface(), &format_count, nullptr);

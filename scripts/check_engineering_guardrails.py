@@ -73,7 +73,7 @@ FFI_METHOD_BRANCH_BASELINE = {
 
 AGGREGATE_LINE_BUDGETS = {
     "include/app/AppState.hpp": 660,
-    "include/app/ViewerAppGpuPick.hpp": 530,
+    # ViewerAppGpuPick.hpp / ViewerAppTileStreaming.cpp 已随第二波死代码删除。
 }
 
 

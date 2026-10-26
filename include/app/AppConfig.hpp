@@ -1,6 +1,6 @@
 #pragma once
 
-#include "app/ViewerApp.hpp"
+#include "app/ViewerAppConfig.hpp"
 #include "data/CsvChunkPlanner.hpp"
 
 #include <array>
@@ -80,9 +80,6 @@ struct AppConfig {
     ControllerConfig controller;
     CsvConvertConfig csv_convert;
     TileBuildConfig tile_build;
-
-    // TIA-109: 控制面开关（--control-plane[=port]，默认端口 12735）。
-    ViewerControlPlaneConfig control_plane;
 
     std::string input_mode = "gs3d";
     std::filesystem::path csv_input_path;

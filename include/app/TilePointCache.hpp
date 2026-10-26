@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -91,5 +92,50 @@ private:
     std::unordered_map<std::uint64_t, Entry> entries_;
     mutable std::shared_mutex mutex_;
 };
+
+
+/*
+ * 瓦片流式提交面的三个活类型 / 两个入口。
+ *
+ * 它们原本声明在 include/app/ViewerAppTileStreaming.hpp 里，和已随前端迁移
+ * 到 Flutter 而删除的 `TileStreamingSystem` 挤在一起。真正在编译的只有这部分
+ * （src/app/session/TileLoadCommit.cpp 与 tests/TileStreamingTests 用它们），
+ * 所以搬进本头；viewer 头随之整体删除。
+ */
+
+/*
+ * 单 tile 磁盘加载结果：tile ID + 已加载的点数据（不携带缓存状态）。
+ * 后台 lambda 填充，主线程通过 commit_streaming_tile_load_result 验证后
+ * 提交到 point_cache。
+ */
+struct LoadedTilePoints {
+    std::uint64_t tile_id = 0;
+    SharedTilePoints points;
+};
+
+/*
+ * commit_streaming_tile_load_result 的返回统计。
+ */
+struct TileLoadCommitStats {
+    std::size_t accepted = 0;
+    std::size_t stale_retained = 0;
+    std::size_t stale_discarded = 0;
+    std::size_t already_cached = 0;
+    std::size_t invalid = 0;
+};
+
+inline std::vector<std::uint64_t> build_gpu_required_tile_ids(
+    const std::vector<std::uint64_t>& sorted_candidates,
+    std::uint32_t resident_tile_budget
+) {
+    (void)resident_tile_budget;
+    return sorted_candidates;
+}
+
+TileLoadCommitStats commit_streaming_tile_load_result(
+    TilePointCache& cache,
+    std::span<const LoadedTilePoints> loaded_tiles,
+    std::span<const std::uint64_t> current_required_tile_ids
+);
 
 } // namespace gs3d::app

@@ -47,9 +47,11 @@ platform adapter ──┐
 | `gs3d_engine_core` | render、data、camera_core | Flutter、GLFW、JSON-RPC | 单个引擎句柄、数据集、相机、离屏帧和交互状态 |
 | `gs3d_ffi` | engine_core + A 组元数据/控制面 | 向 C-ABI 泄漏 Vulkan 类型 | C ABI 适配和内存边界 |
 
-`VulkanSwapchain` 和 `VulkanRenderer` 属于未来的窗口呈现适配层。它们不能成为
-离屏引擎的必需依赖；如果重新启用，必须单独建立 window-renderer 目标并由平台
-适配器提供 Surface。
+窗口呈现适配层（原 `VulkanSwapchain` / `VulkanRenderer`）**不得**成为离屏引擎的
+必需依赖。这两个类连同 GLFW `platform::Window` 已于 2026-10-26 作为死代码删除
+（它们当时已不在任何构建目标里）；本条边界作为规则继续有效：若将来要重新启用
+窗口呈现，必须单独建立 window-renderer 目标，由平台适配器提供 Surface，并且
+不得让 `gs3d_engine_core` 反向依赖它。
 
 ## 3. VulkanContext 契约
 
