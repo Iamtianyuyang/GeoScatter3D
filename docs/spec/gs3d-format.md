@@ -4,14 +4,14 @@
 > (LOD v1 废弃 / tile stride 强校验 / LOD·tile 显式小端)
 >
 > 本规范描述磁盘上的字节布局。实现位于
-> `include/data/Gs3dFormat.hpp`、`Gs3dLodFormat.hpp`、`Gs3dTileFormat.hpp`、
-> `Gs3dByteOrder.hpp` 与 `src/data/`、`src/preprocess/` 对应读写器。
+> `native/include/data/Gs3dFormat.hpp`、`Gs3dLodFormat.hpp`、`Gs3dTileFormat.hpp`、
+> `Gs3dByteOrder.hpp` 与 `native/src/data/`、`native/src/preprocess/` 对应读写器。
 > 权威语义以代码为准，本文档与代码不一致时以代码为准并应更新本文档。
 
 ## 通用约定
 
 - 所有多字节整数与 IEEE-754 浮点字段一律**显式小端（little-endian）编码**，
-  与宿主字节序无关。参考实现见 `src/data/Gs3dFormat.cpp:21-59` 的
+  与宿主字节序无关。参考实现见 `native/src/data/Gs3dFormat.cpp:21-59` 的
   `write_u32_le` / `write_u64_le` / `write_float_le` / `write_double_le`。
   小端主机上该编码与 C++ struct 原生直写字节级一致，因此既有产物读取兼容。
 - 文件头中的 `header_size` 字段保留前向兼容：读取端允许 v2 头部
@@ -42,7 +42,7 @@
 | 92 | 8 | u64 | reserved1 | 0 |
 | 100 | 8 | u64 | reserved2 | 0 |
 
-对应 `Gs3dHeader` (`include/data/Gs3dFormat.hpp`)。
+对应 `Gs3dHeader` (`native/include/data/Gs3dFormat.hpp`)。
 
 ### 1.2 点数据
 
@@ -245,7 +245,7 @@ magic 为 8 字节 `'G' 'S' '3' 'D' 'T' 'I' 'L' '\0'` (`GS3D_TILE_DATA_MAGIC`)�
 ## 4. Bundle 目录布局
 
 预处理器 (`GeoScatter3DPreprocess`) 产出目录式 bundle
-(`<name>.gs3d.bundle/`, 见 `src/app/session/PreprocessedBundle.cpp`):
+(`<name>.gs3d.bundle/`, 见 `native/src/app/session/PreprocessedBundle.cpp`):
 
 ```
 <name>.gs3d.bundle/

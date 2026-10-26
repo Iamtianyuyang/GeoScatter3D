@@ -25,7 +25,7 @@ add_library(gs3d_render STATIC
 )
 
 target_include_directories(gs3d_render PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 
 target_link_libraries(gs3d_render PUBLIC

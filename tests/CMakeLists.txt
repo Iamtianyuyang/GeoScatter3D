@@ -14,7 +14,7 @@ add_executable(GeoScatter3DThreadPoolTests
     ThreadPoolTests.cpp
 )
 target_include_directories(GeoScatter3DThreadPoolTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DThreadPoolTests PRIVATE
     Catch2::Catch2WithMain
@@ -28,7 +28,7 @@ add_executable(GeoScatter3DCpuInfoTests
     CpuInfoTests.cpp
 )
 target_include_directories(GeoScatter3DCpuInfoTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DCpuInfoTests PRIVATE
     gs3d_platform
@@ -43,7 +43,7 @@ add_executable(GeoScatter3DGs3dV2Tests
     Gs3dV2Tests.cpp
 )
 target_include_directories(GeoScatter3DGs3dV2Tests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DGs3dV2Tests PRIVATE
     gs3d_data
@@ -58,7 +58,7 @@ add_executable(GeoScatter3DGs3dExporterTests
     Gs3dExporterTests.cpp
 )
 target_include_directories(GeoScatter3DGs3dExporterTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DGs3dExporterTests PRIVATE
     gs3d_data
@@ -73,7 +73,7 @@ add_executable(GeoScatter3DAppConfigTests
     AppConfigTests.cpp
 )
 target_include_directories(GeoScatter3DAppConfigTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
 )
 target_link_libraries(GeoScatter3DAppConfigTests PRIVATE
@@ -89,7 +89,7 @@ add_executable(GeoScatter3DViewportInteractionTests
     ViewportInteractionTests.cpp
 )
 target_include_directories(GeoScatter3DViewportInteractionTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DViewportInteractionTests PRIVATE
     gs3d_app_support
@@ -104,7 +104,7 @@ add_executable(GeoScatter3DLogTests
     LogTests.cpp
 )
 target_include_directories(GeoScatter3DLogTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DLogTests PRIVATE
     Catch2::Catch2WithMain
@@ -118,7 +118,7 @@ add_executable(GeoScatter3DViewportCameraSystemTests
     ViewportCameraSystemTests.cpp
 )
 target_include_directories(GeoScatter3DViewportCameraSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DViewportCameraSystemTests PRIVATE
     gs3d_viewport_camera
@@ -133,7 +133,7 @@ add_executable(GeoScatter3DWorkspaceManagerTests
     WorkspaceManagerTests.cpp
 )
 target_include_directories(GeoScatter3DWorkspaceManagerTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DWorkspaceManagerTests PRIVATE
     gs3d_app_support
@@ -148,7 +148,7 @@ add_executable(GeoScatter3DBenchmarkSessionTests
     BenchmarkSessionTests.cpp
 )
 target_include_directories(GeoScatter3DBenchmarkSessionTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DBenchmarkSessionTests PRIVATE
     gs3d_app_support
@@ -163,7 +163,7 @@ add_executable(GeoScatter3DViewportPresentationStateTests
     ViewportPresentationStateTests.cpp
 )
 target_include_directories(GeoScatter3DViewportPresentationStateTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DViewportPresentationStateTests PRIVATE
     gs3d_app_support
@@ -178,7 +178,7 @@ add_executable(GeoScatter3DDataTests
     Gs3dFormatTests.cpp
 )
 target_include_directories(GeoScatter3DDataTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DDataTests PRIVATE
     gs3d_preprocess
@@ -193,7 +193,7 @@ add_executable(GeoScatter3DRuntimeLogicTests
     RuntimeLogicTests.cpp
 )
 target_include_directories(GeoScatter3DRuntimeLogicTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
 )
 target_link_libraries(GeoScatter3DRuntimeLogicTests PRIVATE
@@ -211,7 +211,7 @@ add_executable(GeoScatter3DUiPanelRegistryTests
     UiPanelRegistryTests.cpp
 )
 target_include_directories(GeoScatter3DUiPanelRegistryTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
 )
 target_link_libraries(GeoScatter3DUiPanelRegistryTests PRIVATE
@@ -224,7 +224,7 @@ add_executable(GeoScatter3DLayoutRegistryTests
     LayoutRegistryTests.cpp
 )
 target_include_directories(GeoScatter3DLayoutRegistryTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DLayoutRegistryTests PRIVATE
     gs3d_app_support
@@ -236,7 +236,7 @@ add_executable(GeoScatter3DThemeRegistryTests
     ThemeRegistryTests.cpp
 )
 target_include_directories(GeoScatter3DThemeRegistryTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
 )
 target_link_libraries(GeoScatter3DThemeRegistryTests PRIVATE
@@ -249,7 +249,7 @@ add_executable(GeoScatter3DUserPreferencesTests
     UserPreferencesTests.cpp
 )
 target_include_directories(GeoScatter3DUserPreferencesTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
 )
 target_link_libraries(GeoScatter3DUserPreferencesTests PRIVATE
@@ -262,7 +262,7 @@ add_executable(GeoScatter3DViewerFrameClockTests
     ViewerFrameClockTests.cpp
 )
 target_include_directories(GeoScatter3DViewerFrameClockTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DViewerFrameClockTests PRIVATE
     gs3d_app_support
@@ -277,7 +277,7 @@ add_executable(GeoScatter3DComponentRegistryTests
     ComponentRegistryTests.cpp
 )
 target_include_directories(GeoScatter3DComponentRegistryTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DComponentRegistryTests PRIVATE
     gs3d_control
@@ -292,7 +292,7 @@ add_executable(GeoScatter3DJsonRpcTests
     JsonRpcTests.cpp
 )
 target_include_directories(GeoScatter3DJsonRpcTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DJsonRpcTests PRIVATE
     gs3d_control
@@ -308,7 +308,7 @@ add_executable(GeoScatter3DActionRegistryTests
     ActionRegistryTests.cpp
 )
 target_include_directories(GeoScatter3DActionRegistryTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${NLOHMANN_JSON_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DActionRegistryTests PRIVATE
@@ -324,7 +324,7 @@ add_executable(GeoScatter3DControlPlaneTests
     ControlPlaneTests.cpp
 )
 target_include_directories(GeoScatter3DControlPlaneTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DControlPlaneTests PRIVATE
     gs3d_control
@@ -339,7 +339,7 @@ add_executable(GeoScatter3DTileStreamingTests
     TileStreamingTests.cpp
 )
 target_include_directories(GeoScatter3DTileStreamingTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DTileStreamingTests PRIVATE
     gs3d_app_support
@@ -355,7 +355,7 @@ add_executable(GeoScatter3DGpuInfoTests
     VulkanGpuInfoTests.cpp
 )
 target_include_directories(GeoScatter3DGpuInfoTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DGpuInfoTests PRIVATE
     gs3d_render
@@ -370,7 +370,7 @@ add_executable(GeoScatter3DVulkanCoreContractTests
     VulkanCoreContractTests.cpp
 )
 target_include_directories(GeoScatter3DVulkanCoreContractTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DVulkanCoreContractTests PRIVATE
     Vulkan::Vulkan
@@ -386,7 +386,7 @@ add_executable(GeoScatter3DEngineHostTests
     EngineHostTests.cpp
 )
 target_include_directories(GeoScatter3DEngineHostTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/stb
 )
 target_compile_definitions(GeoScatter3DEngineHostTests PRIVATE
@@ -412,7 +412,7 @@ add_executable(GeoScatter3DPresentSurfaceTests
     PresentSurfaceTests.cpp
 )
 target_include_directories(GeoScatter3DPresentSurfaceTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/stb
 )
 target_compile_definitions(GeoScatter3DPresentSurfaceTests PRIVATE
@@ -441,7 +441,7 @@ add_executable(GeoScatter3DLodBuilderTests
     LodBuilderTests.cpp
 )
 target_include_directories(GeoScatter3DLodBuilderTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DLodBuilderTests PRIVATE
     gs3d_engine_core
@@ -503,7 +503,7 @@ add_executable(GeoScatter3DFreshCloneBundleTests
     FreshCloneBundleTests.cpp
 )
 target_include_directories(GeoScatter3DFreshCloneBundleTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_compile_definitions(GeoScatter3DFreshCloneBundleTests PRIVATE
     GS3D_SAMPLE_BUNDLE_DIR=\"${CMAKE_BINARY_DIR}/test-fixtures/sample-points.gs3d.bundle\"
@@ -528,7 +528,7 @@ add_executable(GeoScatter3DMcpFacadeTests
     McpFacadeTests.cpp
 )
 target_include_directories(GeoScatter3DMcpFacadeTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${NLOHMANN_JSON_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DMcpFacadeTests PRIVATE
@@ -546,7 +546,7 @@ add_executable(GeoScatter3DRegionStatsTests
     RegionStatsTests.cpp
 )
 target_include_directories(GeoScatter3DRegionStatsTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DRegionStatsTests PRIVATE
     gs3d_data

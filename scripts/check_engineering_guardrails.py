@@ -32,11 +32,15 @@ RAW_LOG_PATTERNS = (
 ABSOLUTE_MACHINE_PATH = re.compile(
     r"(?:/[Hh]ome/|/[Uu]sers/|[A-Za-z]:[\\/](?:Users|home)[\\/])"
 )
+# 原生代码物理布局：C++ 头文件与源文件整体在 native/ 下（根 CMakeLists 的
+# GS3D_NATIVE_DIR / GS3D_INCLUDE_DIR / GS3D_SRC_DIR 是同一件事的单点声明）。
+NATIVE_DIR = "native"
+
 IGNORE_SCOPE_PROBES = (
     "docs/guardrail-screenshot.png",
     "docs/guardrail-report.html",
     "examples/guardrail-session.log",
-    "src/data/guardrail-new-source.cpp",
+    f"{NATIVE_DIR}/src/data/guardrail-new-source.cpp",
 )
 
 # 呈现层不得直接依赖原生传输实现（R2：图形句柄零穿透）。
@@ -51,9 +55,16 @@ FLUTTER_FORBIDDEN_IMPORT_TOKENS = (
     "dart:ffi",
 )
 LINE_BUDGETS = {
-    # 旧 GLFW viewer（src/app/ViewerApp.cpp 与 ViewerApp::run()）已随前端全量
-    # 迁移到 Flutter 而删除（a690eb6），它们的行数预算一并移除。
-    "src/app/AppConfig.cpp": 763,
+    # 旧 GLFW viewer（ViewerApp.cpp 与 ViewerApp::run()）已随前端全量迁移到
+    # Flutter 而删除（a690eb6），它们的行数预算一并移除。
+    "native/src/app/AppConfig.cpp": 763,
+}
+
+# 基线里的 key 是**旧路径**时的映射表：护栏原本按 key 字符串去 HEAD^ 取值，
+# 于是"给文件搬家"会直接报 baseline line budget missing —— 等于禁止重构。
+# 这里显式登记搬家前后的路径，数值棘轮（预算只许降不许升）保持不变。
+LINE_BUDGET_LAYOUT_RENAMES = {
+    "native/src/app/AppConfig.cpp": "src/app/AppConfig.cpp",
 }
 
 # 聚合体绝对预算（ratchet）。
@@ -68,11 +79,11 @@ LINE_BUDGETS = {
 # 分支表；仓库内已无调用方，但删它属于对外 ABI 变更，需要单独一片。这里先把
 # 它冻结住：新增 method 分支一律 VIOLATION，逼新动作走注册表。
 FFI_METHOD_BRANCH_BASELINE = {
-    "src/ffi/geoscatter3d_ffi.cpp": 12,
+    "native/src/ffi/geoscatter3d_ffi.cpp": 12,
 }
 
 AGGREGATE_LINE_BUDGETS = {
-    "include/app/AppState.hpp": 660,
+    "native/include/app/AppState.hpp": 660,
     # ViewerAppGpuPick.hpp / ViewerAppTileStreaming.cpp 已随第二波死代码删除。
 }
 
@@ -266,7 +277,7 @@ def check_command_surface_ratchet(
                 "second command surface grew: "
                 f"{relative} has {branches} `req.method ==` branches, "
                 f"baseline={budget}. Register the action in "
-                "gs3d::command::ActionRegistry (src/ffi/EngineActions.cpp) "
+                "gs3d::command::ActionRegistry (native/src/ffi/EngineActions.cpp) "
                 "instead; see AGENTS.md section 3."
             )
 
@@ -328,7 +339,12 @@ def main() -> int:
     else:
         baseline_budgets, baseline_description = baseline
         for subject, budget in LINE_BUDGETS.items():
+            # 搬家过的条目按旧 key 回查基线，数值棘轮不受路径变化影响。
             baseline_budget = baseline_budgets.get(subject)
+            if baseline_budget is None and subject in LINE_BUDGET_LAYOUT_RENAMES:
+                baseline_budget = baseline_budgets.get(
+                    LINE_BUDGET_LAYOUT_RENAMES[subject]
+                )
             if baseline_budget is None:
                 violations.append(
                     f"baseline line budget missing: {subject}"
@@ -347,7 +363,11 @@ def main() -> int:
 
         absolute_path_candidate = (
             path in PORTABILITY_PATHS or
-            path.parts[:1] in {("cmake",), ("config",), ("include",), ("src",), ("tests",)}
+            path.parts[:1] in {
+                ("cmake",), ("config",), ("include",), ("src",), ("tests",),
+                # native/ 是 include+src 的新家；漏掉这条会让本检查静默失覆盖。
+                (NATIVE_DIR,),
+            }
         )
         if absolute_path_candidate and (
             path.suffix in {".cmake", ".cpp", ".hpp", ".toml", ""} or
@@ -375,13 +395,14 @@ def main() -> int:
     check_command_surface_ratchet(root, violations)
     check_flutter_presentation_boundary(root, tracked, violations)
 
-    app_config_path = root / "src/app/AppConfig.cpp"
+    app_config_subject = f"{NATIVE_DIR}/src/app/AppConfig.cpp"
+    app_config_path = root / app_config_subject
     app_config_lines = len(app_config_path.read_text(encoding="utf-8").splitlines())
-    if app_config_lines > LINE_BUDGETS["src/app/AppConfig.cpp"]:
+    if app_config_lines > LINE_BUDGETS[app_config_subject]:
         violations.append(
             "source line budget exceeded: "
-            f"src/app/AppConfig.cpp={app_config_lines}, "
-            f"budget={LINE_BUDGETS['src/app/AppConfig.cpp']}"
+            f"{app_config_subject}={app_config_lines}, "
+            f"budget={LINE_BUDGETS[app_config_subject]}"
         )
 
     print("GeoScatter3D engineering guardrails")

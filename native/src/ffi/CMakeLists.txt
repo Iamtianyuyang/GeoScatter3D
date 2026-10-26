@@ -14,7 +14,7 @@ set_target_properties(gs3d_engine_core PROPERTIES
 )
 
 target_include_directories(gs3d_engine_core PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/stb
 )
 
@@ -45,7 +45,7 @@ endif()
 add_library(gs3d_ffi SHARED ${GS3D_FFI_SOURCES})
 
 target_include_directories(gs3d_ffi PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
     ${PROJECT_SOURCE_DIR}/third_party/stb
 )

@@ -27,7 +27,7 @@ add_executable(GeoScatter3DPreprocess
     preprocess_main.cpp
 )
 target_include_directories(GeoScatter3DPreprocess PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(GeoScatter3DPreprocess PRIVATE
     gs3d_preprocess
@@ -40,7 +40,7 @@ add_executable(gs3d_groundtruth
     ${PROJECT_SOURCE_DIR}/tools/gs3d_groundtruth.cpp
 )
 target_include_directories(gs3d_groundtruth PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 target_link_libraries(gs3d_groundtruth PRIVATE
     gs3d_data
@@ -58,7 +58,7 @@ add_executable(gs3d_mcp
     ${PROJECT_SOURCE_DIR}/tools/gs3d_mcp.cpp
 )
 target_include_directories(gs3d_mcp PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${NLOHMANN_JSON_INCLUDE_DIR}
 )
 target_link_libraries(gs3d_mcp PRIVATE

@@ -11,7 +11,7 @@
 > 文档地图：
 > - 架构与数据流 / 逐帧流程 / 资源所有权 / 重大风险: [docs/architecture.md](architecture.md)
 > - 全部配置键 / 用户偏好: [docs/config-reference.md](config-reference.md)
-> - 控制面协议细节：以 `src/control/` 源码为准（独立 control-plane / component-registry 文档已删除）
+> - 控制面协议细节：以 `native/src/control/` 源码为准（独立 control-plane / component-registry 文档已删除）
 > - 二进制格式规范: [docs/spec/gs3d-format.md](spec/gs3d-format.md)
 > - 构建 / 测试 / 分发: [README.md](../README.md)
 
@@ -19,18 +19,18 @@
 
 ### 1.1 布局模式：代码里 3 套，实际渲染 1 套（以代码为准）
 
-顶层布局枚举 `UiLayoutMode`（`include/app/AppState.hpp:25-30`），配置键
+顶层布局枚举 `UiLayoutMode`（`native/include/app/AppState.hpp:25-30`），配置键
 `[window] layout`（`config/viewer.toml:39`），解析函数
 `ui_layout_from_string()`（`AppState.hpp`）：
 
 | 枚举值 | 配置字符串 | 设计意图（源码注释） | 入口文件 | 当前完成度 |
 |---|---|---|---|---|
-| `kWorkbench` (0) | `workbench` | 方案 A：菜单栏 + 左右停靠面板 + 状态栏 | **历史入口**：`src/ui/UiRoot.cpp`、`src/ui/AppChrome.cpp`（随 ImGui 前端删除）。枚举与解析仍在：`include/app/AppState.hpp:26` `UiLayoutMode` / `ui_layout_from_string` | **唯一有视觉效果的布局**（界面由 Flutter 呈现） |
-| `kFloatingDock` (1) | `floating-dock` | 方案 B：视口全沉浸 + 底部悬浮胶囊 Dock | **历史入口**：`src/ui/layouts/floating_dock/FloatingDockLayout.cpp`（已删除）；注册表分发仍在 `src/ui/layouts/LayoutRegistry.cpp` | 仅注册表条目，无绘制代码 |
-| `kAnalysisRail` (2) | `analysis-rail` / `rail` | 方案 C：暗色图标轨 + 互斥抽屉 | **历史入口**：`src/ui/layouts/analysis_rail/AnalysisRailLayout.cpp`（已删除）；同上仍由 `LayoutRegistry.cpp` 分发 | 仅注册表条目，无绘制代码 |
+| `kWorkbench` (0) | `workbench` | 方案 A：菜单栏 + 左右停靠面板 + 状态栏 | **历史入口**：`native/src/ui/UiRoot.cpp`、`native/src/ui/AppChrome.cpp`（随 ImGui 前端删除）。枚举与解析仍在：`native/include/app/AppState.hpp:26` `UiLayoutMode` / `ui_layout_from_string` | **唯一有视觉效果的布局**（界面由 Flutter 呈现） |
+| `kFloatingDock` (1) | `floating-dock` | 方案 B：视口全沉浸 + 底部悬浮胶囊 Dock | **历史入口**：`native/src/ui/layouts/floating_dock/FloatingDockLayout.cpp`（已删除）；注册表分发仍在 `native/src/ui/layouts/LayoutRegistry.cpp` | 仅注册表条目，无绘制代码 |
+| `kAnalysisRail` (2) | `analysis-rail` / `rail` | 方案 C：暗色图标轨 + 互斥抽屉 | **历史入口**：`native/src/ui/layouts/analysis_rail/AnalysisRailLayout.cpp`（已删除）；同上仍由 `LayoutRegistry.cpp` 分发 | 仅注册表条目，无绘制代码 |
 
 **完成度结论**：现行代码里 `UiLayoutMode` / `ui_layout_from_string` 仍存在于
-`include/app/AppState.hpp:26/33`，但**三种布局的绘制实现已全部不存在**——
+`native/include/app/AppState.hpp:26/33`，但**三种布局的绘制实现已全部不存在**——
 `UiRoot.cpp`、`AppChrome.cpp`、`ImGuiLayer.cpp`、`layouts/floating_dock/`、
 `layouts/analysis_rail/` 分别随 ImGui 前端下线与 2026-10-26 的死代码清理
 （5986ec2 / d2feb02）删除，界面由 Flutter 呈现且布局只有一套。
@@ -45,16 +45,16 @@
 - 「运行时可通过菜单 / Dock 设置卡片双向切换」是 `AppState.hpp` 里的**过期注释**；
   那些菜单/卡片随 ImGui 前端一起删除，当前 UI 从来没有布局切换入口（只有 workbench）。
 - **历史（TIA-90）**：`[window] ui_layout_ini_path`（`config/viewer.toml:28`）
-  原本负责 ImGui docking 布局跨重启保留，逻辑在已删除的 `src/ui/UiRoot.cpp`
+  原本负责 ImGui docking 布局跨重启保留，逻辑在已删除的 `native/src/ui/UiRoot.cpp`
   keep-current-dock 路径；键仍被解析，但没有任何消费者。
 - 若将来要恢复多布局：**不是**把调用补回 `UiRoot::draw`（该文件已不存在，
-  历史实现见 `git show 4a6fa80^:src/ui/UiRoot.cpp`），而要在 Flutter 呈现层
+  历史实现见 `git show 4a6fa80^:native/src/ui/UiRoot.cpp`），而要在 Flutter 呈现层
   （`ui_flutter/lib/src/layouts/main_shell.dart`）重新实现，并同步
   `AppState.hpp` 注释与 `config-reference.md` 的键说明。
 
 ### 1.2 主题：5 套（代码默认深色，配置默认浅色覆盖）
 
-`ThemeId` 枚举（`include/ui/Theme.hpp:14-23`），token 定义 `src/ui/color/Theme.cpp`：
+`ThemeId` 枚举（`native/include/ui/Theme.hpp:14-23`），token 定义 `native/src/ui/color/Theme.cpp`：
 
 | ThemeId | 配置 id | 菜单名（中文） | 明暗 (`dark`) | 默认性 |
 |---|---|---|---|---|
@@ -72,31 +72,31 @@
 - **切换入口（历史）**：原为 ImGui 菜单 视图→主题（`AppChrome.cpp`
   `draw_theme_menu`，5 套全列），该文件已删除。当前 Dart 侧固定使用
   `AppTokens.dark`（`ui_flutter/lib/main.dart`），**没有运行期主题切换 UI**；
-  仍可用的是 A 组控制面组件 `menu.view.theme`（`src/control/MenuComponents.cpp:131`）
+  仍可用的是 A 组控制面组件 `menu.view.theme`（`native/src/control/MenuComponents.cpp:131`）
   与配置文件取值；
   运行期切换写入 `%APPDATA%\geoscatter3d\preferences.toml` / Linux
-  `user_config_directory()/preferences.toml`（`src/app/config/UserPreferences.cpp:19`：Windows 为 `%APPDATA%\geoscatter3d\`，POSIX 为 `~/.config/geoscatter3d/`，可用 `GS3D_USER_CONFIG_DIR` 覆盖） 的 `[ui]` 段，不回写 `viewer.toml`。
+  `user_config_directory()/preferences.toml`（`native/src/app/config/UserPreferences.cpp:19`：Windows 为 `%APPDATA%\geoscatter3d\`，POSIX 为 `~/.config/geoscatter3d/`，可用 `GS3D_USER_CONFIG_DIR` 覆盖） 的 `[ui]` 段，不回写 `viewer.toml`。
 - 控制面 `menu.view.theme` 的 `set_value` 按 `value % 4` 归一
-  （`src/control/MenuComponents.cpp`），**只能到达主题 0-3，高对比 (4) 不可达**
+  （`native/src/control/MenuComponents.cpp`），**只能到达主题 0-3，高对比 (4) 不可达**
   —— 已知边界，驱动时注意。
 
 ### 1.3 面板清单：8 张（注册表是唯一事实来源）
 
-`include/ui/PanelRegistry.hpp`（`kPanelRegistry`，菜单「窗口」/ Ctrl+P 命令面板 /
+`native/include/ui/PanelRegistry.hpp`（`kPanelRegistry`，菜单「窗口」/ Ctrl+P 命令面板 /
 默认布局构建共用），控制面 `panel.*` 组件与 UI 绘制读取同一份
 `AppState::panels`（构造上保证一致，`tests/ComponentRegistryTests.cpp` 强制
 1:1 覆盖）：
 
 | PanelId | 控制面 id | 名称 | 默认可见 | 现状载体 / 历史实现 |
 |---|---|---|---|---|
-| `kDataset` | `panel.dataset` | 项目 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.dataset` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kRenderSettings` | `panel.render_settings` | 属性 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.render_settings` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kNavigationMap` | `panel.navigation_map` | 导航图 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.navigation_map` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kMeasurement` | `panel.measurement` | 测量 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.measurement` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kRegionStats` | `panel.region_stats` | 区域统计 | 开 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.region_stats` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kPerformance` | `panel.performance` | 性能（帧率/流式诊断） | 关 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.performance` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kTileInspector` | `panel.tile_inspector` | 瓦片（调试） | 关 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.tile_inspector` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kLodView` | `panel.lod_view` | 细节层级（调试） | 关 | **现状**：`include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `src/control/PanelComponents.cpp`（`panel.lod_view` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kDataset` | `panel.dataset` | 项目 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.dataset` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kRenderSettings` | `panel.render_settings` | 属性 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.render_settings` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kNavigationMap` | `panel.navigation_map` | 导航图 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.navigation_map` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kMeasurement` | `panel.measurement` | 测量 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.measurement` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kRegionStats` | `panel.region_stats` | 区域统计 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.region_stats` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kPerformance` | `panel.performance` | 性能（帧率/流式诊断） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.performance` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kTileInspector` | `panel.tile_inspector` | 瓦片（调试） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.tile_inspector` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kLodView` | `panel.lod_view` | 细节层级（调试） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.lod_view` 反射）；**历史**：ImGui 绘制文件已删除 |
 
 默认可见性定义：`AppState.hpp` `PanelVisibilityState`（业务面板开、性能/调试面板关，
 TIA-92 决策）。日志面板已下线，不在注册表中。
@@ -106,7 +106,7 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 - 视图：`[viewport] count` 启动 1-4 个；运行期 `Ctrl+N` / 视图菜单 / 顶栏
   `+ 视图` / 控制面 `toolbar.add_view` 新增；视图可拖出为原生 OS 窗口
   （`[window] multi_viewports`，Wayland 等平台 ImGui 可能自动禁用）。
-- 工作窗口：`窗口 → 新建工作窗口`（`src/ui/WorkspaceManager.cpp`，
+- 工作窗口：`窗口 → 新建工作窗口`（`native/src/ui/WorkspaceManager.cpp`，
   `create_workspace_window`）把隐藏视图装入独立
   `WorkspaceWindowState`（`AppState.hpp`，含自己的 viewport 集合与
   dataset/render_settings/navigation_map/measurement 组件状态）；
@@ -117,15 +117,15 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 
 ## 2. 模块架构
 
-目录职责（`include/` 与 `src/` 同构，头文件即契约）：
+目录职责（`native/include/` 与 `native/src/` 同构，头文件即契约）：
 
 | 模块 | 职责 | 关键入口 |
 |---|---|---|
-| `src/app/` | 配置解析、AppState 投影、数据集会话、tile 提交、测量与偏好持久化 | `AppConfig.cpp` + `config/*`（TOML 校验/投影）、`session/TileLoadCommit.cpp`、`systems/MeasurementManager.cpp`（旧 `ViewerApp.cpp` 主循环与 `ViewerAppControlPlane.cpp` 已删除） |
-| `src/render/` | Vulkan 资源所有权与绘制 | `VulkanContext` / `VulkanLogicalDevice` / `VulkanRenderPass` / `VulkanFramebuffer`、`PointCloud{Gpu,LodGpu,TileGpu}`、`PointPipeline`、`OffscreenFramebuffer[N]`、`ViewportManager`、`PresentSurface`（旧 `VulkanSwapchain` / `VulkanRenderer` 已删除） |
-| `src/ui/` | **无 GUI 依赖的 UI 元数据 / 注册表**（界面绘制已随 ImGui 前端删除，前台由 Flutter 承担） | 实测现存：`WorkspaceManager.cpp`、`color/{Theme,ThemeRegistry}.cpp`、`layouts/{LayoutMetrics,LayoutRegistry}.cpp` 与同名头文件（`include/ui/` 另有 `PanelRegistry.hpp`、`ViewportCanvas.hpp`）。**已删除**：`UiRoot.cpp`、`ImGuiLayer.cpp`、`AppChrome.cpp`、`panels/`、`canvas/`、`styling/`、`UiFonts.hpp` |
-| `src/control/` | 控制面：TCP + JSON-RPC 2.0 服务器线程、组件注册表 | `ControlPlane.cpp`（`poll()` 帧边界分发）、`ComponentRegistry.cpp`、`Panel/Menu/Toolbar/Status/Overlay/Gizmo/CanvasComponents.cpp` |
-| `src/camera/` | 相机数学与多视口同步 | `ViewerCameraFrameSystem.cpp` 等（app 侧封装） |
+| `native/src/app/` | 配置解析、AppState 投影、数据集会话、tile 提交、测量与偏好持久化 | `AppConfig.cpp` + `config/*`（TOML 校验/投影）、`session/TileLoadCommit.cpp`、`systems/MeasurementManager.cpp`（旧 `ViewerApp.cpp` 主循环与 `ViewerAppControlPlane.cpp` 已删除） |
+| `native/src/render/` | Vulkan 资源所有权与绘制 | `VulkanContext` / `VulkanLogicalDevice` / `VulkanRenderPass` / `VulkanFramebuffer`、`PointCloud{Gpu,LodGpu,TileGpu}`、`PointPipeline`、`OffscreenFramebuffer[N]`、`ViewportManager`、`PresentSurface`（旧 `VulkanSwapchain` / `VulkanRenderer` 已删除） |
+| `native/src/ui/` | **无 GUI 依赖的 UI 元数据 / 注册表**（界面绘制已随 ImGui 前端删除，前台由 Flutter 承担） | 实测现存：`WorkspaceManager.cpp`、`color/{Theme,ThemeRegistry}.cpp`、`layouts/{LayoutMetrics,LayoutRegistry}.cpp` 与同名头文件（`native/include/ui/` 另有 `PanelRegistry.hpp`、`ViewportCanvas.hpp`）。**已删除**：`UiRoot.cpp`、`ImGuiLayer.cpp`、`AppChrome.cpp`、`panels/`、`canvas/`、`styling/`、`UiFonts.hpp` |
+| `native/src/control/` | 控制面：TCP + JSON-RPC 2.0 服务器线程、组件注册表 | `ControlPlane.cpp`（`poll()` 帧边界分发）、`ComponentRegistry.cpp`、`Panel/Menu/Toolbar/Status/Overlay/Gizmo/CanvasComponents.cpp` |
+| `native/src/camera/` | 相机数学与多视口同步 | `ViewerCameraFrameSystem.cpp` 等（app 侧封装） |
 
 **依赖方向**：`platform`(GLFW) → `ui`(ImGui 生命周期与面板绘制) →
 `app`(状态/编排) → `render`(Vulkan) 与 `control`(协议)。UI 与控制面组件都只
@@ -134,7 +134,7 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 
 **一次帧循环里 UI 与渲染的交接**（**历史**：以下为已删除的
 `ViewerApp::run()` ImGui 主循环逐行核验记录，保留是为了说明 `AppState` 的写入次序；
-现行帧编排在 `src/ffi/EngineHost.cpp` 渲染线程循环，`ViewportFrameRenderer` /
+现行帧编排在 `native/src/ffi/EngineHost.cpp` 渲染线程循环，`ViewportFrameRenderer` /
 `ViewerFrameStateSynchronizer` 等载体已不存在）：
 
 1. `frame_state_synchronizer.synchronize()`：真实渲染状态（fps/可见点数/瓦片/相机）
@@ -155,7 +155,7 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 ## 3. 构建与运行手册
 
 > **先读这段**：3.1 的“构建成功”与 3.2 的**命令行参数表**描述的是旧原生
-> `GeoScatter3D.exe`（入口 `src/main.cpp`）。该可执行与入口已于 2026-10-26 删除
+> `GeoScatter3D.exe`（入口 `native/src/main.cpp`）。该可执行与入口已于 2026-10-26 删除
 > （见 architecture-target.md §2.2），**表里的参数当前无人解析**。
 > `config/viewer.toml` 本身仍活（AppConfig 解析主题/布局/渲染默认值供 Flutter 用）。
 > 当前入口只有一条：`ui_flutter/build/windows/x64/runner/Release/ui_flutter.exe`，
@@ -183,11 +183,11 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 
 ### 3.2 命令行参数表
 
-> 下表**整体属于历史**：`src/main.cpp` 与原生 exe 已于 2026-10-26 删除，表内参数
-> 当前没有任何代码解析（实测 `grep -- "--no-welcome"` 在 src/ 为 0 命中）。
-> TOML 侧键仍由 `src/app/AppConfig.cpp` + `src/app/config/*` 解析。
+> 下表**整体属于历史**：`native/src/main.cpp` 与原生 exe 已于 2026-10-26 删除，表内参数
+> 当前没有任何代码解析（实测 `grep -- "--no-welcome"` 在 native/src/ 为 0 命中）。
+> TOML 侧键仍由 `native/src/app/AppConfig.cpp` + `native/src/app/config/*` 解析。
 
-| 参数 | 含义（**历史 CLI**：解析者 `src/main.cpp` 已删除，现在没有任何代码解析这些开关；TOML 侧同名配置键仍由 `src/app/AppConfig.cpp` + `src/app/config/*` 解析） |
+| 参数 | 含义（**历史 CLI**：解析者 `native/src/main.cpp` 已删除，现在没有任何代码解析这些开关；TOML 侧同名配置键仍由 `native/src/app/AppConfig.cpp` + `native/src/app/config/*` 解析） |
 |---|---|
 | `--config <path>` / `-c` | 指定 TOML 配置（默认 `config/viewer.toml`） |
 | `--bundle <dir>` | 打开目录式 `.gs3d.bundle` 项目（覆盖 input mode） |
@@ -216,7 +216,7 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
   （约 403 MiB，3302 万点，本机实测 `--bundle` 启动 + 控制面截图正常；
   `viewport.main` 报可见点数约 387 万、GPU 显存约 77 MiB）。
 - **相对路径陷阱（实测教训）**：`--bundle` 等路径按 `ResourcePath` 搜索根解析
-  （`src/app/config/ResourcePath.cpp`），相对路径可能落到可执行目录
+  （`native/src/app/config/ResourcePath.cpp`），相对路径可能落到可执行目录
   （如 `build/Release/data/...`）→ 报 `bundle directory not found`。
   自动化脚本一律传**绝对路径**。
 
@@ -234,14 +234,14 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 > 那部分命令已于 2026-10-26 在真机（RTX 4070）逐条实测。
 
 协议细节（传输、线程模型、错误码、`execute`/`toggle`/`set_value`/`click`
-语义、通知）以 `src/control/` 源码为准，本节给出可复制的
+语义、通知）以 `native/src/control/` 源码为准，本节给出可复制的
 完整会话。**历史**：末句"控制面在查看器阶段生效、欢迎窗口阶段不监听"描述的是
 已删除的原生 viewer；当前宿主没有欢迎窗口，控制面只在设置了
 `GS3D_CONTROL_PORT`（或显式 `control_start`）时才监听。
 
 ### 4.1 启动
 
-> ⚠ **下面这段命令当前不可执行**（历史示意）：`GeoScatter3D.exe`、`src/main.cpp`、
+> ⚠ **下面这段命令当前不可执行**（历史示意）：`GeoScatter3D.exe`、`native/src/main.cpp`、
 > `--no-welcome`、`--control-plane` 与 `[CONTROL] listening` 日志都随原生 viewer 删除，
 > 现在没有任何东西解析它们。现行启动方式见 §4.5（`ui_flutter.exe` +
 > `GS3D_CONTROL_PORT`）。
@@ -273,7 +273,7 @@ def req(method, params=None, rid=1):
     return json.loads(buf.split(b"\n", 1)[0])
 
 print(req("ping", rid=1))                       # 健康检查 → "pong"
-print(req("list_components", rid=2))            # 自我发现，组件注册见 src/control/ComponentRegistry
+print(req("list_components", rid=2))            # 自我发现，组件注册见 native/src/control/ComponentRegistry
 print(req("get_state", {"component": "panel.performance"}, rid=3))   # 查询面板可见性
 print(req("toggle", {"component": "panel.performance"}, rid=4))      # 切换性能面板
 print(req("get_state", {"component": "viewport.main"}, rid=5))       # 视口状态（fps/点数/尺寸）
@@ -547,15 +547,15 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
 
 | # | 红线 | 出处 |
 |---|---|---|
-| 1 | `ui_scale` 只能用于 ImGui 外观（字体/样式度量），**禁止流入 Vulkan 渲染尺寸链**：swapchain extent、offscreen framebuffer、viewport/scissor、鼠标拾取映射、`io.DisplayFramebufferScale` | `include/ui/color/Theme.hpp`（旧 `include/ui/UiFonts.hpp` 已删）。Flutter 侧等价约束：逻辑像素 × `devicePixelRatio` 只用于算物理尺寸，见 `ui_flutter/lib/src/widgets/viewport_canvas.dart` 与 `render.set_view_scale` |
-| 2 | GPU pick 写出的 `point_id` 只保证**单次运行内稳定**，不是跨运行/跨文件的持久 ID，不得存盘或长期引用 | `src/ffi/EngineActions.cpp` 的 `pick.point`（旧 `ViewerPickSystem` 已删；语义见 architecture.md「GPU Pick Contract」） |
+| 1 | `ui_scale` 只能用于 ImGui 外观（字体/样式度量），**禁止流入 Vulkan 渲染尺寸链**：swapchain extent、offscreen framebuffer、viewport/scissor、鼠标拾取映射、`io.DisplayFramebufferScale` | `native/include/ui/color/Theme.hpp`（旧 `native/include/ui/UiFonts.hpp` 已删）。Flutter 侧等价约束：逻辑像素 × `devicePixelRatio` 只用于算物理尺寸，见 `ui_flutter/lib/src/widgets/viewport_canvas.dart` 与 `render.set_view_scale` |
+| 2 | GPU pick 写出的 `point_id` 只保证**单次运行内稳定**，不是跨运行/跨文件的持久 ID，不得存盘或长期引用 | `native/src/ffi/EngineActions.cpp` 的 `pick.point`（旧 `ViewerPickSystem` 已删；语义见 architecture.md「GPU Pick Contract」） |
 | 3 | LOD v1 sidecar 已被读取端**显式拒绝**（提示重新生成 v2）；tile 读取端按 stride 强校验，损坏/手工拼装文件显式拒绝，不得静默置零解码 | `docs/spec/gs3d-format.md`、architecture.md 风险 2 |
 | 4 | `tile.max_visible_tiles` 已废弃：任何值都不截断可见 tile（硬截断致块状伪影），极端视图预算由连续自适应 LOD 解决 | `docs/config-reference.md` [tile] |
-| 5 | 离屏/无头渲染需要可用 GPU：**历史**——`--headless` 与 `src/main.cpp` 已删除，现在纯离屏由 `HeadlessRenderKernel` + `GS3D_ENGINE_E2E=1 flutter test` 覆盖；无显示器 CI 仍不在当前范围 | architecture.md「离屏/零拷贝路径」、AGENTS.md R3 |
-| 6 | 控制面只绑 `127.0.0.1`、无认证（设计决策）；并发连接上限 60；单条消息 64 MiB；单飞截图（同一时刻一张，2 s 超时） | `src/control/ControlPlane.*` |
-| 7 | `ThreadPool::shutdown()` 取消未开始工作并令对应 future 抛 `TaskCancelled`；pool 必须比它返回的每个 future 活得更久 | `src/util/`（见 architecture.md 风险 6） |
-| 8 | 控制面 `menu.view.theme` 的 `set_value` 只接受主题 0-3（`% 4`），高对比主题 (4) 不可达；UI 菜单则五套齐全 | `src/control/MenuComponents.cpp` |
-| 9 | **历史**：旧控制面 `screenshot` 截的是整窗完整客户区（swapchain 全幅回读）。当前宓主注入空 `CaptureCallbacks`，该方法返回 `-32000`；取证一律走 `frame.capture_png` | §4.9 第 2 条、`src/ffi/EngineActions.cpp:frame.capture_png` |
+| 5 | 离屏/无头渲染需要可用 GPU：**历史**——`--headless` 与 `native/src/main.cpp` 已删除，现在纯离屏由 `HeadlessRenderKernel` + `GS3D_ENGINE_E2E=1 flutter test` 覆盖；无显示器 CI 仍不在当前范围 | architecture.md「离屏/零拷贝路径」、AGENTS.md R3 |
+| 6 | 控制面只绑 `127.0.0.1`、无认证（设计决策）；并发连接上限 60；单条消息 64 MiB；单飞截图（同一时刻一张，2 s 超时） | `native/src/control/ControlPlane.*` |
+| 7 | `ThreadPool::shutdown()` 取消未开始工作并令对应 future 抛 `TaskCancelled`；pool 必须比它返回的每个 future 活得更久 | `native/src/util/`（见 architecture.md 风险 6） |
+| 8 | 控制面 `menu.view.theme` 的 `set_value` 只接受主题 0-3（`% 4`），高对比主题 (4) 不可达；UI 菜单则五套齐全 | `native/src/control/MenuComponents.cpp` |
+| 9 | **历史**：旧控制面 `screenshot` 截的是整窗完整客户区（swapchain 全幅回读）。当前宓主注入空 `CaptureCallbacks`，该方法返回 `-32000`；取证一律走 `frame.capture_png` | §4.9 第 2 条、`native/src/ffi/EngineActions.cpp:frame.capture_png` |
 | 10 | **已作废**：“欢迎窗口阶段不监听、自动化必须 `--no-welcome`”——原生 exe 与欢迎窗口均已删除；现行自动化/收尾规范见重写后的第 5 节 | 本手册 §5（2026-10-26 重写） |
 | 11 | **禁止 OS 级桌面/窗口截屏取证**（BitBlt/PrintWindow/第三方工具）；窗口不得获得前台焦点；取图一律走原生回读通道（`frame.capture_png`）或 `RepaintBoundary` 内存回读 | AGENTS.md R5、本手册 §4.4（旧 `--headless` 隐藏窗口的方式已不存在） |
 

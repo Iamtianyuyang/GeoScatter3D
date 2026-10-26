@@ -14,7 +14,7 @@ add_library(gs3d_ui STATIC
 )
 
 target_include_directories(gs3d_ui PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 
 target_link_libraries(gs3d_ui PUBLIC

@@ -1,5 +1,9 @@
 # Issue tracker: Multica 平台 —— **仅历史，勿照做**
 
+> **路径迁移提示（2026-10-26）**：本文中的 `src/...` 与 `include/...` 是当时的
+> 仓库根路径；原生代码此后整体搬到 `native/` 下（现为 `native/src/`、
+> `native/include/`）。本文正文按历史原样保留，不做回溯性改写。
+
 > 本文写于 2026-08-14。`Multica` 在**当前** AGENTS.md / README.md /
 > CLAUDE.md / docs 根目录文档中 **0 命中**，相关规则已在
 > `2ea65f5 docs(agent): update AGENTS.md for Flutter Desktop architecture

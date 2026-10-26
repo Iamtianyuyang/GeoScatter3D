@@ -1,5 +1,9 @@
 # Domain Docs
 
+> **路径迁移提示（2026-10-26）**：本文中的 `src/...` 与 `include/...` 是当时的
+> 仓库根路径；原生代码此后整体搬到 `native/` 下（现为 `native/src/`、
+> `native/include/`）。本文正文按历史原样保留，不做回溯性改写。
+
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
 > 核对: 2026-08-14。本仓库不使用 `CONTEXT.md` / `docs/adr/` 布局

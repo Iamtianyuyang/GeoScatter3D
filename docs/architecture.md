@@ -85,7 +85,7 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 | `preprocess` | 引擎工具层 | `Gs3dWriter`, `Gs3dLodWriter`, `Gs3dTileWriter`, `PointStats`：离线高并发 CSV 切片、统计直方图与瓦片树生成 |
 | `ui` | 前端逻辑层 | `PanelRegistry`, `LayoutRegistry`, `WorkspaceManager`, `ThemeRegistry`, `ViewportCanvas`：**无 GUI 依赖**的 UI 元数据/布局/主题组件（界面绘制由 Flutter 承担；`UiFonts` 等 ImGui 基础设施已删除） |
 | `ffi` | 跨语言边界 | `HeadlessRenderKernel`, `EngineHost`, `FrameChannel`, `Gs3dEngineApi`：单进程离屏引擎 C-ABI（`gs3d_engine_*` + A 组本地元数据 API）。`EngineHost` 持有唯一渲染线程，`FrameChannel` 负责已发布帧的非阻塞读取 |
-| `app` | 应用外壳层 | `AppState`, `UiActions`, `AppConfig`：配置加载、领域状态投影与留存子系统（`systems/`, `session/`, `config/`, `state/`）。旧 GLFW viewer 外壳（`ViewerApp*` 与 `src/main.cpp`）已随前端全量迁移到 Flutter 而删除 |
+| `app` | 应用外壳层 | `AppState`, `UiActions`, `AppConfig`：配置加载、领域状态投影与留存子系统（`systems/`, `session/`, `config/`, `state/`）。旧 GLFW viewer 外壳（`ViewerApp*` 与 `native/src/main.cpp`）已随前端全量迁移到 Flutter 而删除 |
 | `control` | 应用控制面 | `ControlPlane`, `ComponentRegistry`：TCP + JSON-RPC 2.0 控制面、自动化驱动与组件树反射（双进程/legacy 路径） |
 
 ## 代码物理分层与目录拓扑
@@ -93,34 +93,37 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 工程通过严格的领域分包（Domain-Driven Subdirectories）避免单目录文件平铺失衡，形成自底向上的四层单向依赖关系：
 
 ```text
-include/ & src/
+native/include/  +  native/src/               # 头文件与实现按模块同名配对
 ├── [基础层 Foundation]
 │   ├── core/         # 基础数据契约 (PointData, TileData, DatasetDescriptor, SceneState, TextureHandle)
-│   ├── platform/     # 跨平台支撑 (CpuInfo, MemoryMappedFile；旧 Window/NativeFileDialog 已删)
-│   └── util/         # 通用工具箱 (ThreadPool, Log, Stopwatch)
+│   ├── platform/     # 支撑 (CpuInfo, MemoryMappedFile；旧 Window/NativeFileDialog 已删)
+│   └── util/         # 通用工具箱 (ThreadPool, Log, Stopwatch；PercentileStats 已删)
 │
 ├── [引擎层 Engine]
 │   ├── render/       # Vulkan 渲染后端、管线与着色器 (VulkanContext, PointPipeline, ViewportManager...)
 │   ├── camera/       # 视口相机变换、输入响应与多视口同步 (Camera, CameraController, CameraHub...)
-│   ├── data/         # GS3D v2 数据格式校验、点云加载与瓦片索引
+│   ├── data/         # GS3D v2 数据格式校验、点云加载与瓦片索引 (DataSchema 也在此层)
 │   └── preprocess/   # 离线数据切片预处理流水线 (Gs3dWriter, Gs3dLodWriter, Gs3dTileWriter...)
 │
-├── [前端表现层 UI]
-│   └── ui/           # 纯逻辑面板、布局与工作区注册表
-│       ├── panels/   # 业务面板元数据 (PanelRegistry)
-│       ├── styling/  # 主题色彩与布局体系 (ThemeRegistry, LayoutRegistry, LayoutMetrics)
-│       ├── canvas/   # 视口几何与坐标轴工具 (ViewportCanvas)
-│       └── (根目录)  # UI 纯逻辑组件 (WorkspaceManager；UiFonts 已删)
+├── [单一命令层与传输]
+│   ├── command/      # ActionRegistry：动作语义唯一注册表（declare/bind 分离）
+│   ├── control/      # TCP + JSON-RPC 控制面 (ControlPlane, ComponentRegistry, Panel/Menu/Toolbar 组件)
+│   └── mcp/          # MCP facade 纯逻辑；stdio/TCP 传输在 tools/gs3d_mcp.cpp
 │
-└── [应用编排与控制面 App Shell]
-    ├── app/          # 顶层主循环与领域编排系统（GUI/控制面路径）
-    │   ├── systems/  # 运行时子系统 (CameraFrame, LodFrame, PickSystem, FrameRenderer...)
-    │   ├── session/  # 点云会话与缓存 (DatasetSession, TilePointCache, PreprocessedBundle...)
-    │   ├── config/   # 配置与偏好管理 (AppConfigValidation, UserPreferences, RecentProjects...)
-    │   ├── state/    # 交互与布局状态适配 (ViewportInteractionState, ViewerWorkbenchLayout...)
+├── [前端表现层 UI（无 GUI 依赖的注册表）]
+│   └── ui/           # 实测子目录：color/、layouts/，根目录放 PanelRegistry /
+│                     # ThemeRegistry / ViewportCanvas / WorkspaceManager 头
+│                     # （旧 panels/、styling/、canvas/ 与 UiFonts 已随 ImGui 前端删除）
+│
+└── [应用编排与跨语言边界 App Shell & FFI]
+    ├── app/          # 配置解析与领域状态支撑（不再有主循环）
+    │   ├── config/   # AppConfig*、AppConfigValidation、UserPreferences、RecentProjects、ResourcePath
+    │   ├── session/  # BenchmarkSession、PreprocessedBundle、TileLoadCommit、TilePointCache
+    │   ├── state/    # ViewportInteractionState、ViewportPresentationState、ViewerWorkbenchLayout
+    │   ├── systems/  # MeasurementManager、ViewerFrameClock、ViewportCameraSystem、ViewportResizeScheduler
     │   └── (根目录)  # AppConfig.cpp（旧 ViewerApp.cpp / WelcomeWindow.cpp 已删除）
-    ├── ffi/          # Flutter 可调用 C-ABI：HeadlessRenderKernel + Gs3dEngineApi
-    └── control/      # JSON-RPC 2.0 自动化控制面 (ControlPlane, ComponentRegistry, Handlers)
+    └── ffi/          # Flutter 可调用 C-ABI：EngineHost、EngineActions、HeadlessRenderKernel、
+                      #           Gs3dEngineApi、FrameChannel、AndroidSurfaceJni
 ```
 
 ## 启动流程
@@ -139,7 +142,7 @@ include/ & src/
 
 ### 历史：GUI / 控制面路径（双进程 viewer，已删除）
 
-> 以下仅作历史留存。它描述的 `GeoScatter3D.exe` / `src/main.cpp` / `ViewerApp*`
+> 以下仅作历史留存。它描述的 `GeoScatter3D.exe` / `native/src/main.cpp` / `ViewerApp*`
 > 已于 2026-10-26 从仓库删除（入口只剩 `ui_flutter.exe` + 进程内 `gs3d_ffi.dll`）；
 > Flutter 主路径也不 spawn 任何独立进程。
 
@@ -224,30 +227,30 @@ include/ & src/
 (2026-08-14):
 
 > 以下为当时的事实记录，**条目文字与原文件名保留原样**。其中
-> `src/app/ViewerApp*.cpp`、`include/app/ScreenshotService.hpp`、
-> `include/app/ViewerAttributeMapping.hpp` 与 `src/ui/*` 的 ImGui 面板文件已被
+> `native/src/app/ViewerApp*.cpp`、`native/include/app/ScreenshotService.hpp`、
+> `native/include/app/ViewerAttributeMapping.hpp` 与 `native/src/ui/*` 的 ImGui 面板文件已被
 > 删除；它们的**能力仍在，只是换了载体**：截图 `frame.capture_png`、
 > 属性/色带/高度映射 `render.set_*`、区域统计 `measure.region_stats`、
-> 打开数据 `dataset.load` —— 语义仍只有一份，在 `src/ffi/EngineActions.cpp`。
+> 打开数据 `dataset.load` —— 语义仍只有一份，在 `native/src/ffi/EngineActions.cpp`。
 
-**已实现并接线（2026-08-14 当时；下列 `src/ui/*` 面板与 `src/app/ViewerApp*.cpp`、
+**已实现并接线（2026-08-14 当时；下列 `native/src/ui/*` 面板与 `native/src/app/ViewerApp*.cpp`、
 `ScreenshotService.hpp`、`ViewerAttributeMapping.hpp` 等文件现已全部删除，功能由
-Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
+Flutter 前台 + `native/src/ffi/EngineActions.cpp` 的已注册动作承担）:**
 
-- 截图: `include/app/ScreenshotService.hpp` + `src/app/ViewerAppScreenshot.cpp`,
+- 截图: `native/include/app/ScreenshotService.hpp` + `native/src/app/ViewerAppScreenshot.cpp`,
   菜单/按钮触发, 原生另存为对话框, 后台编码 PNG。
-- 属性映射与着色: `include/app/ViewerAttributeMapping.hpp`, value/z
+- 属性映射与着色: `native/include/app/ViewerAttributeMapping.hpp`, value/z
   双通道独立选择 (高度/着色来源), 切换零成本 (只改 push constant)。
-- 框选: `include/camera/BoxSelect.hpp` + `src/camera/BoxSelect.cpp`,
+- 框选: `native/include/camera/BoxSelect.hpp` + `native/src/camera/BoxSelect.cpp`,
   anchor 走 GPU pick, 松开后 `fit_screen_rect` 反投影聚焦。
-- 测量: `include/app/MeasurementManager.hpp`（仍在）+ `src/ui/MeasurementPanel.cpp`（历史，已删）,
+- 测量: `native/include/app/MeasurementManager.hpp`（仍在）+ `native/src/ui/MeasurementPanel.cpp`（历史，已删）,
   距离/区域统计 (Shift+拖拽), 结果持久化到 `bundle_dir/analysis.toml`。
-- 色带: `src/ui/AnalysisRailUi.cpp` 色带选择 UI (9 个色带, 索引 0-8, 含
-  Rainbow256 离散 Jet LUT), `include/render/PointPipeline.hpp` 的 colormap_index。
-- 值域裁切: `src/ui/RenderSettingsPanel.cpp`（历史，已删）(value_clip 开关与范围，现走
+- 色带: `native/src/ui/AnalysisRailUi.cpp` 色带选择 UI (9 个色带, 索引 0-8, 含
+  Rainbow256 离散 Jet LUT), `native/include/render/PointPipeline.hpp` 的 colormap_index。
+- 值域裁切: `native/src/ui/RenderSettingsPanel.cpp`（历史，已删）(value_clip 开关与范围，现走
   已注册动作 `render.set_value_clip`)。
 - 打开数据: 文件菜单/快捷键触发原生文件对话框, 以重启方式打开新
-  数据文件或 GS3D Bundle 项目 (`src/app/ViewerAppGuiCommands.cpp`，历史：已删；现走动作
+  数据文件或 GS3D Bundle 项目 (`native/src/app/ViewerAppGuiCommands.cpp`，历史：已删；现走动作
   `dataset.load`)。
 - hover 信息与最近点查询: GPU pick 生产路径 + 悬停十字线/数值读出
   (见上"GPU Pick Contract")。
@@ -257,7 +260,7 @@ Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
   依赖的纯逻辑组件（面板/布局/主题注册表、工作区、视口几何）。前端界面全部由
   经 `gs3d_ffi.dll` 的 C-ABI 调用单进程 `gs3d_engine_*`；视口仅呈现 engine RGBA 帧。
   引擎不可用时显式报错，不做 Dart 软件投影回退。
-  契约见 `include/ffi/geoscatter3d_ffi.h` 与
+  契约见 `native/include/ffi/geoscatter3d_ffi.h` 与
   `docs/compose/spec/ffi-single-process.md`。
 - **主题现状**：Flutter 前端由单一令牌源
   `ui_flutter/lib/src/theme/app_tokens.dart` 调度：`AppTokens extends
@@ -267,7 +270,7 @@ Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
   `ui_flutter/lib/main.dart` 里以 `extensions: const [_tokens]` 装配。
   不存在 `gs3d_tokens.dart` / `gs3d_theme.dart`（旧文档写过，已按实际文件订正）。
   C++ 侧遗留的
-  5 套 `include/ui/Theme.hpp` 主题随 ImGui 移除已不再驱动界面。
+  5 套 `native/include/ui/Theme.hpp` 主题随 ImGui 移除已不再驱动界面。
   详见 `docs/flutter-integration-audit.md`「前端设计体系」。
 
 **仍未实现/有明确边界:**
@@ -275,7 +278,7 @@ Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
 - 保存/另存为、添加数据、移除数据、首选项面板等"项目编辑"动作
   无对应实现; 打开新数据以重启进程完成, 无数据集热切换。
 - 相机联动仍只有单个"联动相机"布尔组 (`RenderViewState.camera_linked`,
-  `include/app/AppState.hpp:286`), 尚不能创建和命名多个同步组。
+  `native/include/app/AppState.hpp:286`), 尚不能创建和命名多个同步组。
 - 无空间裁剪与光照/着色模型: 管线 push constant 存在 `spatial_clip_enable`
   flag (PointPipeline.hpp:56) 但无 UI/应用层接线 (渲染端恒为 0);
   仅值域裁切与色带映射可用。
@@ -287,8 +290,8 @@ Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
    （2026-10-26，前端全量迁移到 Flutter 后 viewer 外壳不再存在）。护栏里
    `ViewerApp.cpp` / `ViewerApp::run()` / `ViewerAppTileStreaming.cpp` 三个行数预算
    同步移除，随之失去调用方的 `function_line_count()` 也删掉（不留新的死代码）。
-   现存可观测护栏：`LINE_BUDGETS` 只管 `src/app/AppConfig.cpp`（上限 763），
-   `AGGREGATE_LINE_BUDGETS` 现在只剩 `include/app/AppState.hpp`（660）——
+   现存可观测护栏：`LINE_BUDGETS` 只管 `native/src/app/AppConfig.cpp`（上限 763），
+   `AGGREGATE_LINE_BUDGETS` 现在只剩 `native/include/app/AppState.hpp`（660）——
    `ViewerAppGpuPick.hpp` 也已随第二波死代码删除；PR CI 与 `merge-base(base, HEAD)`
    的预算比较只允许下降，本地快速检查仍与 `HEAD^` 比较。
 2. 新写入的 GS3D v2 使用固定小端、显式 IEEE-754 字段编码，且允许 `header_size`
@@ -326,7 +329,7 @@ Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
    `ViewerApp::run()` 逐帧编排器已随 viewer 外壳一起删除。`AppState`/`UiActions`
    契约保留给控制面反射与历史自动化路径（拆不拆的复核结论见 §7）。
 2. ~~逐帧编排器：把 `ViewerApp::run()` 收敛为薄协调层~~ —— **前提已不存在**（该
-   函数已删除）；帧编排现在只存在于 `src/ffi/EngineHost.cpp` 的渲染线程循环。
+   函数已删除）；帧编排现在只存在于 `native/src/ffi/EngineHost.cpp` 的渲染线程循环。
 3. ~~稳定的文件格式层~~ **已完成** (TIA-93)：GS3D v2 / LOD / tile 已统一为
    显式小端字段编码，LOD v1 已废弃，tile 读取端按 stride 强校验；
    格式规范见 [docs/spec/gs3d-format.md](spec/gs3d-format.md)。

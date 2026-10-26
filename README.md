@@ -128,37 +128,36 @@ ctest --test-dir tmp/build-win -C Release --output-on-failure
 
 ```text
 GeoScatter3D/
-├── ui_flutter/                               # [前端表现层 UI] Flutter Desktop 与 Android 移动端应用
-│   ├── lib/main.dart                         # 桌面应用根入口与全局模态浮层挂载
-│   ├── lib/src/ffi/                          # C-ABI FFI 绑定与核心调度服务 (geoscatter3d_service.dart)
-│   ├── lib/src/platform/                     # Android SAF 等平台桥接
-│   ├── lib/src/panels/                       # 3D视口画布、小地图、测量统计、菜单栏与诊断对话框
-│   ├── lib/src/widgets/                      # 命令面板、快捷键帮助、三种工作台布局组件
-│   └── test/                                 # Flutter 单元与组件集成测试套件
-│
-├── include/ & src/
-│   ├── [跨语言桥接层 FFI]
-│   │   └── ffi/                              # C-ABI 动态链接库导出接口 (geoscatter3d_ffi.h / .cpp)
-│   │
-│   ├── [基础层 Foundation]
-│   │   ├── core/                             # 通用领域数据契约 (PointData, TileData, DatasetDescriptor)
-│   │   ├── platform/                         # 跨平台环境支撑 (GLFW 窗口封装、CpuInfo 硬件探测)
-│   │   └── util/                             # 基础通用工具箱 (ThreadPool 线程池、分级日志、计时器)
-│   │
-│   ├── [引擎层 Engine]
-│   │   ├── render/                           # Vulkan Profile 显存资源、Shader 管线、GPU 缓存与离屏绘制
-│   │   ├── camera/                           # 3D 视口相机变换矩阵、局部事件映射与同步组 (CameraHub)
-│   │   ├── data/                             # GS3D v2、LOD 与瓦片数据集格式、索引、全量导出器 (Gs3dExporter)
-│   │   └── preprocess/                       # 离线高并发 CSV 切片、统计直方图与八叉树瓦片生成
-│   │
-│   └── [应用编排与控制面 App Shell & Control]
-│       ├── app/                              # 顶层主循环生命周期与运行时领域子系统 (systems/, session/, config/)
-│       └── control/                          # TCP + JSON-RPC 2.0 自动化控制面与组件树反射 (ControlPlane)
-│
-├── config/                                   # TOML 配置文件模板 (viewer.toml, sample-viewer.toml)
-├── assets/                                   # 字体与 GLSL 离屏着色器资源
-├── scripts/                                  # 自动化构建、打包、依赖检查与工程护栏脚本
-└── docs/                                     # 架构说明、操作手册与配置参考文档
+├── native/                                   # [原生内核] C++20 / Vulkan 引擎与 C-ABI 层
+│   ├── include/                              # 头文件，按模块与 src/ 同名配对
+│   └── src/                                  # 实现：app camera command control data ffi
+│                                             #       mcp platform preprocess render ui
+│       ├── ffi/                              # C-ABI 边界：geoscatter3d_ffi.h、Gs3dEngineApi、
+│       │                                     #   EngineHost（唯一渲染线程）、EngineActions（25 个动作）、
+│       │                                     #   HeadlessRenderKernel、FrameChannel
+│       ├── command/                          # ActionRegistry：动作语义的唯一注册表（单一真相）
+│       ├── control/                          # TCP + JSON-RPC 2.0 控制面与组件树反射
+│       ├── mcp/                              # MCP facade 纯逻辑（stdio/TCP 在 tools/gs3d_mcp.cpp）
+│       ├── render/ camera/ data/ preprocess/ # Vulkan 显存与离屏绘制、相机、GS3D v2/LOD/Tile、预处理
+│       ├── app/                              # 配置与领域状态支撑：config/ session/ state/ systems/
+│       │                                     #   （旧 ViewerApp 主循环已随前端迁移删除）
+│       └── ui/                               # 无 GUI 依赖的注册表：color/ layouts/ + PanelRegistry 等
+├── ui_flutter/                               # [前台] Flutter Desktop 与 Android
+│   ├── lib/main.dart                         # 应用根入口（固定装配 AppTokens.dark）
+│   ├── lib/src/ffi/                          # gs3d_bindings.dart、GeoScatter3dService 状态中枢
+│   ├── lib/src/presentation/                 # ViewportController 抽象与调试开关
+│   ├── lib/src/layouts/                      # main_shell.dart 工作台外壳
+│   ├── lib/src/widgets/                      # 视口画布、遥测 HUD
+│   ├── lib/src/theme/                        # AppTokens（ThemeExtension 设计令牌）
+│   ├── integration_test/  maestro/  test/     # 集成测试、Maestro 流程、单元与组件测试
+│   └── windows/  android/                    # 平台 runner 与 Gradle 配置
+├── tools/                                    # gs3d_mcp.cpp（MCP/CLI 接入点）、groundtruth、bench 工具
+├── tests/                                    # Catch2 C++ 单测（ctest 34 项）
+├── cmake/                                    # Dependencies / Shaders / Packaging
+├── config/                                   # TOML 配置模板（viewer.toml、sample-viewer.toml）
+├── assets/                                   # 字体与 GLSL 着色器源（.spv 由构建生成）
+├── scripts/                                  # 一键构建打包与两个护栏脚本
+└── docs/                                     # 文档（有效性分级见 docs/index.md）
 ```
 
 ---

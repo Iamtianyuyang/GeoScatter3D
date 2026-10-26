@@ -14,7 +14,7 @@ add_library(gs3d_control STATIC
 )
 
 target_include_directories(gs3d_control PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${NLOHMANN_JSON_INCLUDE_DIR}
 )
 

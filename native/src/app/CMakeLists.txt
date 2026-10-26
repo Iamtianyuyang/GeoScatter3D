@@ -21,12 +21,12 @@ add_library(gs3d_app_support STATIC
     systems/ViewerFrameClock.cpp
     state/ViewerWorkbenchLayout.cpp
     systems/MeasurementManager.cpp
-    ${PROJECT_SOURCE_DIR}/src/ui/layouts/LayoutRegistry.cpp
-    ${PROJECT_SOURCE_DIR}/src/ui/WorkspaceManager.cpp
+    ${GS3D_SRC_DIR}/ui/layouts/LayoutRegistry.cpp
+    ${GS3D_SRC_DIR}/ui/WorkspaceManager.cpp
 )
 
 target_include_directories(gs3d_app_support PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
     ${NLOHMANN_JSON_INCLUDE_DIR}
 )

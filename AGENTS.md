@@ -13,12 +13,16 @@
 - 所有前台展示与业务状态由 `GeoScatter3dService`（`ChangeNotifier`）统一持有并调度；
 - 页面与组件仅作为只读投影与交互事件发射器，严禁在组件生命周期之外持久化持有业务单例或越级修改状态；
 - 禁止在 Flutter `build()` 方法内执行同步文件读写、密集数学计算或未经防抖的高频 FFI 调用。
+- **原生代码物理布局**：C++ 头文件与实现整体位于 `native/`（`native/include/`、`native/src/`），
+  与 `ui_flutter/` 平级。CMake 侧路径只在根 `CMakeLists.txt` 以 `GS3D_NATIVE_DIR` /
+  `GS3D_INCLUDE_DIR` / `GS3D_SRC_DIR` 单点声明，子目录与脚本不得再各自拼硬编码路径
+  （本次搬迁实测改了 52 处 CMake 路径 + 142 处文档引用；单点声明是为了下次不再付这个代价）。
 
 ## R2 架构解耦与图形句柄零穿透
 - Flutter 前端与 C++ 后端之间必须通过严格的纯 C-ABI 接口（`geoscatter3d_ffi.h` / `ui_flutter/lib/src/ffi/gs3d_bindings.dart`）交互；
 - **图形句柄严禁穿透**：UI 层绝不允许直接引入 Vulkan 驱动 API 或持有底层 GPU 句柄，纹理与视口通过不透明句柄或离屏缓冲区回读；
 - 呈现层只依赖 `ui_flutter/lib/src/presentation/viewport_controller.dart` 抽象接口，`widgets/` 与 `layouts/` 严禁 import `ffi/` 或 `dart:ffi`（由 `check_engineering_guardrails.py` 强制）；
-- 控制面动作统一收敛于 C++ `gs3d::command::ActionRegistry`（`src/ffi/EngineActions.cpp` 注册，当前 25 项：camera.*（含 gizmo_axis）/ dataset.*（含 set_point_budget）/ render.* / pick.point / measure.region_stats / cache.clear / viewport.resize / diagnostics.get / frame.capture_png）；Dart 侧 `executeAction` 只是转发者，未注册动作按 `code=unknown_action` 显式拒绝。对外经 127.0.0.1 TCP JSON-RPC 与 MCP（`tools/gs3d_mcp`）暴露，语义只有一份，见 [docs/architecture-target.md](docs/architecture-target.md)。
+- 控制面动作统一收敛于 C++ `gs3d::command::ActionRegistry`（`native/src/ffi/EngineActions.cpp` 注册，当前 25 项：camera.*（含 gizmo_axis）/ dataset.*（含 set_point_budget）/ render.* / pick.point / measure.region_stats / cache.clear / viewport.resize / diagnostics.get / frame.capture_png）；Dart 侧 `executeAction` 只是转发者，未注册动作按 `code=unknown_action` 显式拒绝。对外经 127.0.0.1 TCP JSON-RPC 与 MCP（`tools/gs3d_mcp`）暴露，语义只有一份，见 [docs/architecture-target.md](docs/architecture-target.md)。
 
 ## R3 单一渲染核心（gs3d_engine）
 - **核心且唯一**原生渲染路径为单进程 `gs3d_engine_*`；**禁止**纯 Dart 软件点云预览，也**禁止** spawn 双进程 Viewer；
@@ -95,7 +99,7 @@
 MCP `tools/gs3d_mcp` / CLI）都只是转发者，**不含任何动作名、参数映射或
 默认值**。因此：
 
-**要加一个动作，只改一个文件：`src/ffi/EngineActions.cpp`。**
+**要加一个动作，只改一个文件：`native/src/ffi/EngineActions.cpp`。**
 
 ```cpp
 // 1) 在对应族里注册；schema 就是 MCP tools/list 的 inputSchema
@@ -136,13 +140,13 @@ register_one(actions, make_spec(
 
 禁止事项（这些都会引入第二份真相）：
 
-- 禁止在 `src/ffi/geoscatter3d_ffi.cpp` 的 `gs3d_ffi_execute_command` 里新增
+- 禁止在 `native/src/ffi/geoscatter3d_ffi.cpp` 的 `gs3d_ffi_execute_command` 里新增
   `req.method == "..."` 分支——该通道已标为历史/废弃（仓库内零调用方，
   `performance.get_metrics` 返回的是占位值），并被
   `check_engineering_guardrails.py` 的 `FFI_METHOD_BRANCH_BASELINE` 棘轮冻结
   （当前 12 条，超出即 VIOLATION）；
 - 禁止在 Dart `executeAction` 里新增 `switch`/`case` 分支或参数映射；
-- 禁止在 `gs3d_mcp`（`include/mcp/McpFacade.hpp`）里维护动作白名单或改名；
+- 禁止在 `gs3d_mcp`（`native/include/mcp/McpFacade.hpp`）里维护动作白名单或改名；
 - 禁止为某个传输单独实现参数默认值、夹取规则或错误码翻译表；
 - 禁止把未注册的动作"兜底成成功"；未知动作必须是
   `ok=false, code=unknown_action`。
@@ -180,7 +184,7 @@ cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test
    `.vcxproj` 地面真值（并区分**被移除目标的遗留产物**——`.obj` 可能是几周前的遗物）、
    `#include` 传递闭包、跟踪文件的 grep 引用数。此类判定极易出错，实测踩过两次：
    扫描器不展开 `${PROJECT_SOURCE_DIR}` 会把在编译的
-   `src/app/systems/ViewportCameraSystem.cpp` 判成死文件；只按 `<名>.cpp.obj` 匹配
+   `native/src/app/systems/ViewportCameraSystem.cpp` 判成死文件；只按 `<名>.cpp.obj` 匹配
    会把 `tools/gs3d_bench_bundle.cpp`（产物实为 `gs3d_bench_bundle.obj`）判成死文件，
    而它是 E2E 百万点用例的依赖。
 4. **交付物只落 `tmp/`**：分析脚本、日志、清单、截图一律写在仓库 `tmp/` 下
@@ -191,7 +195,7 @@ cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test
      CppStudio 治理状态机与技术叠加层细则以 [`docs/RULES.md`](docs/RULES.md) 为准；
      `CLAUDE.md` **只作指针**，不得再承载第二套规则文本。
    - 文档有效性分级以 [`docs/index.md`](docs/index.md) 为准。已删除对象（原生
-     `GeoScatter3D.exe`、`src/main.cpp`、`ViewerApp*`、`--no-welcome` / `--headless`、
+     `GeoScatter3D.exe`、`native/src/main.cpp`、`ViewerApp*`、`--no-welcome` / `--headless`、
      控制面 `quit` / `screenshot`、ImGui 面板 `.cpp`）只允许出现在标注 **历史** 的段落
      里，且标注必须紧邻正文——隔着十行以上的横幅视为无效（历史上正是因为 §3 的横幅
      离参数表太远，读者把 `--no-welcome` 当成现行要求）。

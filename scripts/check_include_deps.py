@@ -26,7 +26,9 @@ EXEMPT_EDGES = {
     ("render", "camera"),
 }
 
-SCAN_ROOTS = ("include", "src")
+# 原生代码在 2026-10-26 整体搬到 native/ 下（include+src 与 Flutter 前台平级）；
+# 模块名仍取各自根下第一级目录，因此 MODULE_ORDER / 豁免边不受影响。
+SCAN_ROOTS = ("native/include", "native/src")
 SCAN_SUFFIXES = {".hpp", ".cpp"}
 
 

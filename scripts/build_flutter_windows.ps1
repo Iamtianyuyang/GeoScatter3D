@@ -47,7 +47,9 @@ if (-not (Test-Path (Join-Path $BuildDir 'CMakeCache.txt'))) {
 Write-Host "==> Building native runtime ($NativeConfig)..."
 Invoke-Checked $Cmake $ConfigureArgs
  # Flutter 桌面端通过 gs3d_ffi 直连单进程引擎；已移除的旧 viewer 可执行
- # GeoScatter3D（src/main.cpp，随 a690eb6 前端迁移删除）不要再加回来。
+ # GeoScatter3D（旧 viewer 入口 main.cpp，已随 a690eb6 前端迁移删除）不要再加回来。
+ # 原生代码在 2026-10-26 整体搬到 native/ 下，下面的构建树取径必须是 native/src/…；
+ # 不要退回旧径——旧径可能残留搬迁前的 DLL，会把过期二进制"成功"部署进 Runner。
  # GeoScatter3DPreprocess 是独立的数据预处理 CLI，依旧在构建与文档里。
 # gs3d_mcp 是 agent/MCP 接入点（stdio 转发到引擎控制面），跟着运行时一起出：
 # 控制面默认不开（需 GS3D_CONTROL_PORT 或 control_start），因此带上它不会
@@ -57,8 +59,8 @@ Invoke-Checked $Cmake @('--build', $BuildDir, '--config', $NativeConfig, '--targ
 
 # 原生资源只暂存到 tmp；Flutter CMake 的 install 步骤负责部署 Debug/Release。
 $StageDir = Join-Path $RepoRoot "tmp/flutter-native/$Config"
-$NativeDir = Join-Path $BuildDir "src/$NativeConfig"
-$FfiDir = Join-Path $BuildDir "src/ffi/$NativeConfig"
+$NativeDir = Join-Path $BuildDir "native/src/$NativeConfig"
+$FfiDir = Join-Path $BuildDir "native/src/ffi/$NativeConfig"
 # 暂存目录必须每次重建：Copy-Item 只合并不删除，源里删过的资源（如旧字体/图标）
 # 会一直留在暂存目录，随后被 Flutter install 打进 runner 目录继续出货。
 if (Test-Path -LiteralPath $StageDir) {

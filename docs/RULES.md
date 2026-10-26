@@ -51,8 +51,8 @@ CppStudio state: <Standard|Investigative|Governed|Recovery>; reason=<依据>; ev
 | **#8** | **立即模式 UI 心智模型** | UI 每帧从零构建，严禁在 UI 回调中保存控件指针或持久对象；耗时计算禁止放在 ImGui 绘制循环内；所有业务状态必须由外部模型持有。 |
 | **#9** | **ImGui ID 栈与配对严谨性** | 循环与动态列表中必须使用 `PushID`/`PopID` 或带 `##` 唯一标识；`Begin` 返回 false 时仍须调用 `End()`；而 `BeginChild` / `BeginTable` / `BeginPopup` 返回 false 时严禁调用对应 `End`。 |
 | **#10** | **数据层依赖单向性** | `data` 模块是基础文件格式与内存数据抽象层，**绝对禁止**反向 `#include "preprocess/..."`；公共统计结构必须统一下沉到 `data` 或 `core`。 |
-| **#11** | **图形句柄不穿透到业务与 UI** | `AppState.hpp` 及呈现层头文件**禁止直接包含 `<vulkan/vulkan.h>`**；纹理一律以不透明句柄 `include/core/TextureHandle.hpp` 传递。**历史**：旧条文里的 `ImTextureID` 属已删除的 ImGui 前端。 |
-| **#12** | **工程护栏与行数预算** | `scripts/check_engineering_guardrails.py` 的行数预算是硬性上限，只允许下降。当前生效项：`LINE_BUDGETS = {src/app/AppConfig.cpp: 763}`、`AGGREGATE_LINE_BUDGETS = {include/app/AppState.hpp: 660}`、`FFI_METHOD_BRANCH_BASELINE = {src/ffi/geoscatter3d_ffi.cpp: 12}`。**历史**：`ViewerApp.cpp: 912` / `ViewerApp::run(): 716` / `UiRoot.cpp: 1207` / `ViewerAppGpuPick.hpp: 530` / `ViewerAppTileStreaming.cpp: 1030` 已随 viewer 死代码删除，预算项同步移除（护栏脚本自己会因预算目标缺失而报错，这就是它承重的证明）。 |
+| **#11** | **图形句柄不穿透到业务与 UI** | `AppState.hpp` 及呈现层头文件**禁止直接包含 `<vulkan/vulkan.h>`**；纹理一律以不透明句柄 `native/include/core/TextureHandle.hpp` 传递。**历史**：旧条文里的 `ImTextureID` 属已删除的 ImGui 前端。 |
+| **#12** | **工程护栏与行数预算** | `scripts/check_engineering_guardrails.py` 的行数预算是硬性上限，只允许下降。当前生效项：`LINE_BUDGETS = {native/src/app/AppConfig.cpp: 763}`、`AGGREGATE_LINE_BUDGETS = {native/include/app/AppState.hpp: 660}`、`FFI_METHOD_BRANCH_BASELINE = {native/src/ffi/geoscatter3d_ffi.cpp: 12}`。**历史**：`ViewerApp.cpp: 912` / `ViewerApp::run(): 716` / `UiRoot.cpp: 1207` / `ViewerAppGpuPick.hpp: 530` / `ViewerAppTileStreaming.cpp: 1030` 已随 viewer 死代码删除，预算项同步移除（护栏脚本自己会因预算目标缺失而报错，这就是它承重的证明）。 |
 
 ---
 
@@ -64,7 +64,7 @@ CppStudio state: <Standard|Investigative|Governed|Recovery>; reason=<依据>; ev
 flowchart TD
     subgraph CurrentCoupling["当前高耦合现状"]
         %% 下图为 2026-08 的依赖快照（仅历史）：ViewerApp/UI 面板/休眠代码
-        %% 已随前端迁移到 Flutter 删除；StatisticsPass 反向包含已改为 include/data/DataSchema.hpp
+        %% 已随前端迁移到 Flutter 删除；StatisticsPass 反向包含已改为 native/include/data/DataSchema.hpp
         VULKAN["<vulkan/vulkan.h>"] --> APPSTATE["AppState 聚合根 (实测 640 行)"]
         APPSTATE <--> UI["UI 面板 (37处依赖)"]
         DORMANT["方案 B/C 休眠代码 (5500+ lines)"] --> UI
@@ -85,7 +85,7 @@ flowchart TD
 ### 1. `AppState` 上帝对象拆解契约
 - **现状**：混杂业务数据、渲染配置、瓦片流式进度、控件动效计时器与 Vulkan 句柄。
 - **解耦动作**：
-  1. 将 3 个 `VkDescriptorSet` 替换为不透明别名 `using TextureHandle = std::uint64_t;`，从 `include/app/AppState.hpp` 中移除 `#include <vulkan/vulkan.h>`；
+  1. 将 3 个 `VkDescriptorSet` 替换为不透明别名 `using TextureHandle = std::uint64_t;`，从 `native/include/app/AppState.hpp` 中移除 `#include <vulkan/vulkan.h>`；
   2. 提取 `DatasetSummary`（点数、边界、字段通道）；
   3. 将抽屉、卡片动效等瞬态 UI 变量从 `AppState` 下放至对应 UI 局部上下文，避免任何 UI 样式调整导致全工程重新编译。
 
@@ -95,7 +95,7 @@ flowchart TD
 - 保留本节作为裁决记录，不再当作待办。
 
 ### 3. 主循环流水线化（Frame Pipeline）—— **前提已消失（2026-10-26）**
-- 本节针对的 `ViewerApp::run()`（曾 689 行 / 7 项异构职责）连同 `src/app/ViewerApp*.cpp` 已整体删除；帧编排现在只有一份，在 `src/ffi/EngineHost.cpp` 的渲染线程循环，Stage 3/4 的语义由 `HeadlessRenderKernel` 与 `src/ffi/EngineActions.cpp` 的已注册动作承担。
+- 本节针对的 `ViewerApp::run()`（曾 689 行 / 7 项异构职责）连同 `native/src/app/ViewerApp*.cpp` 已整体删除；帧编排现在只有一份，在 `native/src/ffi/EngineHost.cpp` 的渲染线程循环，Stage 3/4 的语义由 `HeadlessRenderKernel` 与 `native/src/ffi/EngineActions.cpp` 的已注册动作承担。
 - 原文的六段式划分作为设计意图保留，**不再**是待执行项：
 - **解耦动作**：
   1. 定义 `IFrameStage` 或显式流水线分步：
@@ -110,9 +110,9 @@ flowchart TD
 
 ### 4. 数据层反向包含清理
 - **已完成（路径与本文原写法不同）**：字段统计指标现在住在
-  `include/data/DataSchema.hpp` + `src/data/DataSchema.cpp`（**不是**本文早期
-  设想的 `include/core/DataSchema.hpp`，该文件从未创建）。
-- **实测现状（2026-10-26）**：`src/data/*.cpp` 已无任何 `#include "preprocess/..."`；
+  `native/include/data/DataSchema.hpp` + `native/src/data/DataSchema.cpp`（**不是**本文早期
+  设想的 `native/include/core/DataSchema.hpp`，该文件从未创建）。
+- **实测现状（2026-10-26）**：`native/src/data/*.cpp` 已无任何 `#include "preprocess/..."`；
   `scripts/check_include_deps.py` 的 `EXEMPT_EDGES` 只剩 `render->camera` 一条，
   输出 result = OK。
 
@@ -126,12 +126,12 @@ flowchart TD
 - 保持严格的生命周期顺序：`VulkanContext` 晚于所有缓冲区与描述符释放。
   **历史**：后半句「`ImGuiLayer` 在 `ViewportManager` 销毁后再关闭」针对的 ImGui 层
   已随前端迁移删除（无 `ImGuiLayer.*` 文件）；现行销毁次序见
-  `src/ffi/EngineHost.cpp` 渲染线程收尾与 `HeadlessRenderKernel` 析构。
+  `native/src/ffi/EngineHost.cpp` 渲染线程收尾与 `HeadlessRenderKernel` 析构。
 - 严禁隐式同步；对设备级等待（`vkDeviceWaitIdle`）保持零容忍，多视口 resize 必须采用防抖合并；
 - 修改着色器或 push constant 布局时，必须同步核验 `PointPipeline` 的字节对齐（16 字节对齐）。
 
 ### 2. Native C++ GUI & HUD Overlay
-- 遵循碳蓝工作台 2.0 规范，主题由 `include/ui/Theme.hpp` 集中调度；
+- 遵循碳蓝工作台 2.0 规范，主题由 `native/include/ui/Theme.hpp` 集中调度；
 - 所有 UI 产生的作用力只能通过 `UiActions` 数据结构向外返回，严禁 UI 内部直接向 Vulkan、文件系统或工作线程发起副作用请求。
 
 ### 3. Agentic Control Harness Overlay

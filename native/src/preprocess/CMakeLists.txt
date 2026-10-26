@@ -11,7 +11,7 @@ add_library(gs3d_preprocess STATIC
 )
 
 target_include_directories(gs3d_preprocess PUBLIC
-    ${PROJECT_SOURCE_DIR}/include
+    ${GS3D_INCLUDE_DIR}
 )
 
 target_link_libraries(gs3d_preprocess PUBLIC

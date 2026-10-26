@@ -18,7 +18,7 @@ CLI 都只是把同一个请求送到同一个地方。
 
 ## 2. C++ 侧：`ActionRegistry` 是唯一语义层
 
-新增（建议放 `include/command/` + `src/command/`，避免继续堆进 `app`）：
+新增（建议放 `native/include/command/` + `native/src/command/`，避免继续堆进 `app`）：
 
 ```cpp
 namespace gs3d::command {
@@ -60,7 +60,7 @@ public:
    网络与解析线程只做 framing/校验/超时。
 3. `params_schema` 是 MCP `tools/list`、Dart 动作面、CLI `--help`、控制面
    `actions.describe` 的**同一个**来源。
-4. 现有动作清单（25 项）见 `src/ffi/EngineActions.cpp`：
+4. 现有动作清单（25 项）见 `native/src/ffi/EngineActions.cpp`：
    · camera.input / camera.reset / camera.look_at
    · dataset.load / dataset.load_sample / dataset.load_synthetic /
      dataset.unload / dataset.export
@@ -76,7 +76,7 @@ public:
    会诱导 agent 无意义重试。`measure.region_stats` 已与 A 组共用
    `data::compute_region_stats`（两条数据来源：有源文件时扫完整文件，
    示例/合成数据集在内存点集上统计），不再有第二份统计语义。
-5. 现有 `include/app/UiActions.hpp` 的字段旗标不删：它是 UI 帧内批处理结构，
+5. 现有 `native/include/app/UiActions.hpp` 的字段旗标不删：它是 UI 帧内批处理结构，
    由 `main` 亲和的动作负责把命令折叠成 `UiActions`。`AppState` 同理保持只读投影。
 
 ### 2.1 契约与执行体分离（多宿主一致性的实现方式）
@@ -112,7 +112,7 @@ registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=Engin
 `bound` 字段如实报出。
 
 > 勘误：仓库里**只有 `gs3d::ffi::EngineHost` 一个宿主类**（
-> `include/ffi/EngineHost.hpp`），不存在 `HeadlessEngineHost` 这个类，也没有
+> `native/include/ffi/EngineHost.hpp`），不存在 `HeadlessEngineHost` 这个类，也没有
 > `gs3d_headless.exe` 这个目标；`HeadlessRenderKernel` 是渲染内核类，不是
 > 控制面宿主。离屏渲染能力归 `gs3d::render`，不单独提供第二份动作面。
 
@@ -134,7 +134,7 @@ registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=Engin
 停在 9 月），不代表该路径仍在编译。
 
 同理，部署目录里的 `GeoScatter3D.exe`（旧 viewer 时代的启动壳）也是遗留产物：
-当前没有任何 CMake 目标编译旧启动壳 `src/main.cpp`（该文件与 viewer 实现已于
+当前没有任何 CMake 目标编译旧启动壳 `native/src/main.cpp`（该文件与 viewer 实现已于
 本轮一并删除），打包脚本第 4 道校验只校
 `ui_flutter.exe`。日常/自动化入口是 **`ui_flutter.exe`**。
 
@@ -171,7 +171,7 @@ Start-Process .\ui_flutter.exe -WorkingDirectory $env:USERPROFILE
 .\gs3d_mcp.exe --invoke camera.does_not_exist '{}'   # ok=false code=unknown_action exit=1
 ```
 
-对账：`--status` 报出的 25 个动作名与从 `src/ffi/EngineActions.cpp` 直接
+对账：`--status` 报出的 25 个动作名与从 `native/src/ffi/EngineActions.cpp` 直接
 提取的 25 个名字 `diff` 为空（同一份注册表，不是两份）。退出后
 `Get-Process -Name ui_flutter,gs3d_mcp` 计数为 0，无孤儿进程。
 强杀会让端点文件残留（只有 `controlStop()`/引擎销毁会删），此时
@@ -231,7 +231,7 @@ CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unkno
   JSON 数组打到 stdout（可 `| jq length`）。两者都是**一次性命令**，引擎没起就
   如实 `reachable:false` + 退出码 1，**绝不回退到内置清单**——facade 里存一份
   动作表就等于制造第二份真相。
-- 已实现（S3b）：`include/mcp/McpFacade.hpp` + `src/mcp/`（纯逻辑，可用假后端单测）
+- 已实现（S3b）：`native/include/mcp/McpFacade.hpp` + `native/src/mcp/`（纯逻辑，可用假后端单测）
   与 `tools/gs3d_mcp.cpp`（stdio ⇄ TCP 传输）。真实链路验收在
   `ui_flutter/test/engine_test.dart` 的 `gs3d_mcp tools/list and tools/call drive
   the real engine`：真实引擎 + 真实 control plane + 真实子进程。
@@ -348,7 +348,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 2. **逐视图的投影/覆盖层数据已经在正确的所有者里。** 轴几何
    （`axis_lines` / `axis_tick_labels`）、gizmo 三轴、悬停 tooltip、选中点、
    框选拖拽、测量覆盖层全部是 `RenderViewState` 的成员
-   （`include/app/AppState.hpp:260-409`），而 `AppState` 持有
+   （`native/include/app/AppState.hpp:260-409`），而 `AppState` 持有
    `std::vector<RenderViewState> render_views`。也就是说它们本来就是
    **每视口**的数据，不是根级单例——不存在"越级共享"的缺陷。
 3. **fan-in 99 度量的是"谁读过聚合根"，不是"字段耦合度"。** 字段级统计里
@@ -366,10 +366,10 @@ lib/src/ffi/                                  ViewportController 的生产实现
 
 | 载体 | 当前 | 上限 |
 |---|---|---|
-| `include/app/AppState.hpp` | 640 | 660 |
-| ~~`include/app/ViewerAppGpuPick.hpp`~~ | ~~515~~ | ~~530~~ 已随第二波死代码删除 |
+| `native/include/app/AppState.hpp` | 640 | 660 |
+| ~~`native/include/app/ViewerAppGpuPick.hpp`~~ | ~~515~~ | ~~530~~ 已随第二波死代码删除 |
 
-（原本还有第三行 `src/app/ViewerAppTileStreaming.cpp` 1011/1030：该文件已随
+（原本还有第三行 `native/src/app/ViewerAppTileStreaming.cpp` 1011/1030：该文件已随
 viewer 死代码一起删除，预算项同步移除。）
 
 上调预算必须在提交信息里说明理由。真正的 S4 拆分（`ViewerApp*` 子系统化——该组文件

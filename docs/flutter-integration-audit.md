@@ -17,7 +17,7 @@ Flutter UI / GeoScatter3dService
 
 ## 单进程 FFI（2026-09-11）
 
-- 公开 ABI：`gs3d_engine_*`（`include/ffi/geoscatter3d_ffi.h` §20），不透明 `gs3d_engine*`，无 HWND/Vk 句柄穿透。
+- 公开 ABI：`gs3d_engine_*`（`native/include/ffi/geoscatter3d_ffi.h` §20），不透明 `gs3d_engine*`，无 HWND/Vk 句柄穿透。
 - 能力：create/load/unload/resize、渲染设置、相机输入、Gizmo 预设、屏幕坐标拾取、`render_rgba`、`read_frame_png`、export ply/csv、clear_tile_cache、snapshot（camera/render/viewport）/诊断。
 - 视口：RGBA 帧回读 → `ui.Image`；交互由手势直接 `camera_input` + 异步渲染。
 - 拾取：engine 激活时走 `gs3d_engine_pick_point`（引擎真实 VP）；未激活时 A 组 `gs3d_ffi_pick_point` 兜底。

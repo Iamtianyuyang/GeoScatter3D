@@ -1,5 +1,9 @@
 # Triage Labels
 
+> **路径迁移提示（2026-10-26）**：本文中的 `src/...` 与 `include/...` 是当时的
+> 仓库根路径；原生代码此后整体搬到 `native/` 下（现为 `native/src/`、
+> `native/include/`）。本文正文按历史原样保留，不做回溯性改写。
+
 > 状态: 历史记录 | 核对: 2026-08-14
 > 项目任务跟踪已迁移至 Multica 平台（GitHub Issues 不再使用），GitHub label
 > 映射表不再驱动工作流。Multica 侧对应状态: `todo` / `in_progress` /
