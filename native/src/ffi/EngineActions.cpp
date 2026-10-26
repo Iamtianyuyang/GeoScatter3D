@@ -219,6 +219,14 @@ nlohmann::json viewport_state_json(const HeadlessRenderKernel& kernel) {
         {"height", viewport.height},
         {"frame_ready", viewport.frame_ready},
         {"fps", viewport.fps},
+        /*
+         * present_surface：内核是否已附加平台 surface（窗口呈现上下文）。
+         * true  -> 帧直接进交换链呈现；
+         * false -> 帧只存在于离屏回读缓冲，由前台逐帧上传（ RGBA 回读通路）。
+         * 这是回答「为什么显示帧率上不去 / 现在走哪条呈现通路」的唯一原生真相；
+         * fps 只反映显示器节拍（vsync 封顶），不反映渲染成本。
+         */
+        {"present_surface", kernel.has_surface()},
     };
 }
 
@@ -362,7 +370,11 @@ nlohmann::json diagnostics_state_props() {
         {"width", "integer"},
         {"height", "integer"},
         {"frame_ready", "boolean"},
-        {"fps", "number"}
+        {"fps", "number"},
+        // 帧耗时与呈现通路：没有这两个字段，控制面就只能看到被 vsync 封顶的
+        // fps，无法判断单帧成本与实际呈现通路（见 viewport_state_json）。
+        {"present_surface", "boolean"},
+        {"frame_time_ms", "number"}
     }));
     props["lod"] = command::object_schema(state_props({
         {"level_index", "integer"},
@@ -1345,6 +1357,14 @@ bool register_viewport_actions(
                     fail(result, "internal", "engine is not running");
                     return result;
                 }
+                /*
+                 * 帧耗时只有 EngineHost 知道（渲染线程在帧循环里写入原子量），
+                 * kernel 侧没有计时字段。它是一次原子读，不碰 Vulkan 也不碰
+                 * 内核可变态，因此在调用线程读是安全的；读到的语义是
+                 * 「最近一次完成帧的渲染耗时」。必须在 rc==0 之后取，否则
+                 * 引擎未运行时会把上一世的残留值当成当前读数。
+                 */
+                state["viewport"]["frame_time_ms"] = host.last_render_ms();
                 result.state = std::move(state);
                 return result;
             }
