@@ -863,3 +863,48 @@ class ReadoutCard extends StatelessWidget {
     );
   }
 }
+
+/// 行内错误（稿：失败必须让用户看见原因，而不是弹一下就消失）。
+class InlineError extends StatelessWidget {
+  const InlineError({super.key, required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return Container(
+      key: const ValueKey('panel_error'),
+      width: double.infinity,
+      padding: EdgeInsets.all(tokens.sizes.noticePadding),
+      decoration: BoxDecoration(
+        color: tokens.colors.error.withValues(alpha: 0.12),
+        borderRadius: tokens.radii.cardRadius,
+        border: Border.all(
+          color: tokens.colors.error,
+          width: tokens.sizes.hairline,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            Icons.error_outline_rounded,
+            size: tokens.sizes.controlIconSize,
+            color: tokens.colors.error,
+          ),
+          SizedBox(width: tokens.spacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: tokens.typography.body.copyWith(
+                color: tokens.colors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -43,6 +43,10 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
     calls.add(ActionCall(action, Map<String, Object?>.of(params)));
     final injected = handler?.call(action, params);
     if (injected != null) return injected;
+    if (action == 'diagnostics.get') {
+      // 真引擎的这个动作返回整份诊断快照，替身必须一致，否则面板测不到真路径。
+      return ActionOutcome(ok: true, state: diagnostics);
+    }
     return failure ?? const ActionOutcome(ok: true, state: {'applied': true});
   }
 

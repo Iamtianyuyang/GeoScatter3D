@@ -597,6 +597,115 @@ void _controlPlaneE2E() {
         expect(exportedFile.readAsLinesSync().first, 'x,y,z,value');
         exportedFile.deleteSync();
 
+        // ── task-5 契约：数据域的失败路径与卸载语义（真机） ──
+        Future<Map<String, dynamic>> dataInvoke(
+          String action, [
+          Map<String, Object?> params = const {},
+        ]) async {
+          final reply = await call({
+            'jsonrpc': '2.0',
+            'id': 70,
+            'method': 'actions.invoke',
+            'params': {'action': action, 'params': params},
+          });
+          return reply['result'] as Map<String, dynamic>;
+        }
+
+        // PLY 也在支持列表里，导出要真的落盘。
+        final plyPath = '../tmp/gs3d-e2e-export.ply';
+        final ply = await dataInvoke('dataset.export', {
+          'path': plyPath,
+          'format': 'ply',
+        });
+        expect(ply['ok'], isTrue, reason: '$ply');
+        expect(ply['state']['exported'], isTrue);
+        final plyFile = File(plyPath);
+        expect(plyFile.existsSync(), isTrue);
+        // PLY 头：第一行 'ply'，第二行才是 'format ascii 1.0'。
+        final plyLines = plyFile.readAsLinesSync();
+        expect(plyLines.first, 'ply');
+        expect(
+          plyLines[1],
+          'format ascii 1.0',
+          reason: '导出必须是文本 PLY（引擎写的是 ascii 1.0 头）',
+        );
+        expect(plyLines.length, greaterThan(3));
+        plyFile.deleteSync();
+
+        // 不支持的格式必须被拒（界面因此可以放心地只给 csv/ply 两个按钮）。
+        // 【已知原生缺陷 · 现状特征测试，不是期望行为】
+        // dataset.export 的 format 参数没有被校验：`export_dataset` 里只有一句
+        // `const bool csv = format == "csv" || format == "CSV";`，于是任何非 csv 的值
+        // （这里试 "las"）都走 PLY 分支：落盘成功并回 ok:true / state.exported:true。
+        // 这违反 AGENTS §三「非法值必须 invalid_params，禁止静默夹取」。修它要动 native
+        // （超出本轮 Flutter UI 范围）→ 已记录并上报，由用户决定。
+        // 本轮防线：界面只提供 csv / ply 两个导出按钮，永不产生第三种格式。
+        final lasPath = '../tmp/gs3d-e2e-export.las';
+        final badFormat = await dataInvoke('dataset.export', {
+          'path': lasPath,
+          'format': 'las',
+        });
+        expect(
+          badFormat['ok'],
+          isTrue,
+          reason: '记录现状：原生把非 csv 一律当 PLY —— $badFormat',
+        );
+        final lasFile = File(lasPath);
+        expect(
+          lasFile.existsSync() && lasFile.readAsLinesSync().first == 'ply',
+          isTrue,
+          reason: '记录现状：文件名 .las，内容其实是 PLY',
+        );
+        if (lasFile.existsSync()) lasFile.deleteSync();
+
+        // 负预算：非法值明确拒绝，且不能把已生效的预算改掉。
+        final budgetBefore = await dataInvoke('diagnostics.get');
+        final effectiveBudget = budgetBefore['state']['lod']['budget'];
+        final negativeBudget = await dataInvoke('dataset.set_point_budget', {
+          'max_points': -1,
+        });
+        expect(negativeBudget['ok'], isFalse, reason: '$negativeBudget');
+        expect(negativeBudget['code'], 'invalid_params');
+        final budgetAfter = await dataInvoke('diagnostics.get');
+        expect(
+          budgetAfter['state']['lod']['budget'],
+          effectiveBudget,
+          reason: '被拒的请求不许改动引擎状态（自动预算下生效值可能非 0）',
+        );
+
+        // 不存在的路径：如实报错，界面不能显示"已装载"。
+        final bogus = await dataInvoke('dataset.load', {
+          'path': 'Z:/definitely/not/here.gs3d',
+        });
+        expect(bogus['ok'], isFalse, reason: '$bogus');
+        expect(bogus['code'], isNot('unknown_action'));
+        expect(bogus['message'] ?? bogus['error'], isNotNull);
+
+        // 卸载 → has_dataset 变 false，随后导出必须失败（没有数据集）。
+        final unloaded = await dataInvoke('dataset.unload');
+        expect(unloaded['ok'], isTrue, reason: '$unloaded');
+        final afterUnload = await dataInvoke('diagnostics.get');
+        expect(afterUnload['state']['has_dataset'], isFalse);
+        expect(
+          afterUnload['state']['lod']['source_points'],
+          0,
+          reason: '卸载后点数读数归零，界面显示的是引擎真值',
+        );
+        final exportWithoutData = await dataInvoke('dataset.export', {
+          'path': '../tmp/gs3d-e2e-none.csv',
+          'format': 'csv',
+        });
+        expect(exportWithoutData['ok'], isFalse, reason: '$exportWithoutData');
+        expect(File('../tmp/gs3d-e2e-none.csv').existsSync(), isFalse);
+
+        // 恢复内置示例，后面的抓帧与拾取断言才有数据可用。
+        final reloaded = await dataInvoke('dataset.load_sample');
+        expect(reloaded['ok'], isTrue, reason: '$reloaded');
+        expect(
+          (await dataInvoke('diagnostics.get'))['state']['has_dataset'],
+          isTrue,
+        );
+
         // 视觉证据：先真实出一帧，再让 frame.capture_png 把最近一帧编码成 PNG。
         // 断言不止「有字符串」——必须解出合法 PNG 且 IHDR 尺寸等于视口。
         final frameImage = await engine.renderFrame();

@@ -57,7 +57,14 @@ class AppColormaps {
       index: 1,
       name: 'Viridis',
       note: '感知均匀',
-      anchors: <int>[0x440154, 0x482475, 0x20687E, 0x369E62, 0xADCA23, 0xFEE825],
+      anchors: <int>[
+        0x440154,
+        0x482475,
+        0x20687E,
+        0x369E62,
+        0xADCA23,
+        0xFEE825,
+      ],
     ),
     AppColormap(
       index: 2,
@@ -65,7 +72,12 @@ class AppColormaps {
       note: '经典彩虹',
       anchors: <int>[0x000080, 0x0080FF, 0x00FFFF, 0xFFFF00, 0xFF0000],
     ),
-    AppColormap(index: 3, name: 'Gray', note: '灰度', anchors: <int>[0x000000, 0xFFFFFF]),
+    AppColormap(
+      index: 3,
+      name: 'Gray',
+      note: '灰度',
+      anchors: <int>[0x000000, 0xFFFFFF],
+    ),
     AppColormap(
       index: 4,
       name: 'Thermal',
@@ -97,7 +109,14 @@ class AppColormaps {
       index: 7,
       name: 'Plasma',
       note: '感知均匀',
-      anchors: <int>[0x0D0887, 0x5E04A1, 0xAC1279, 0xE55027, 0xFC9E12, 0xF0F921],
+      anchors: <int>[
+        0x0D0887,
+        0x5E04A1,
+        0xAC1279,
+        0xE55027,
+        0xFC9E12,
+        0xF0F921,
+      ],
     ),
     AppColormap(
       index: 8,
