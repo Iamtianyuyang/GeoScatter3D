@@ -212,7 +212,9 @@ class MetricCard extends StatelessWidget {
                 ),
                 if (hint != null)
                   TextSpan(
-                    text: ' · $hint',
+                    // 间隔号不空两格（CJK 惯例），省下的 ~7px 让最长的一条
+                    // 「当前绘制点数·诊断读取」在 109px 卡宽里放得下（D-057）。
+                    text: '·$hint',
                     style: tokens.typography.micro.copyWith(
                       color: tokens.colors.textMuted,
                     ),
@@ -927,7 +929,9 @@ class ReadoutCard extends StatelessWidget {
                 ),
                 if (hint != null)
                   TextSpan(
-                    text: ' · $hint',
+                    // 间隔号不空两格（CJK 惯例），省下的 ~7px 让最长的一条
+                    // 「当前绘制点数·诊断读取」在 109px 卡宽里放得下（D-057）。
+                    text: '·$hint',
                     style: tokens.typography.micro.copyWith(
                       color: tokens.colors.textMuted,
                     ),

@@ -335,20 +335,20 @@ void main() {
       reason: '这些单行文字被宽度截断：${truncated.toSet().join(' / ')}',
     );
     // find.text/textContaining 默认只看 Text.data，富文本要显式 findRichText。
-    expect(find.textContaining('运行时读取', findRichText: true), findsOneWidget);
-    expect(find.textContaining('诊断读取', findRichText: true), findsOneWidget);
+    expect(find.textContaining('运行时', findRichText: true), findsOneWidget);
+    expect(find.textContaining('诊断', findRichText: true), findsOneWidget);
     // D-056：hint 存在时 label 必须同时在场上。
     // 旧实现是 hint ?? label，等于"给了来源就丢掉语义"，
     // 卡面只剩「运行时读取」，用户不知道这数是什么。
     // 语义在前、来源在后，同一条 caption 里都要在场（D-056）。
     // find.text + findRichText 比的是整段 plain text，所以用锚定的 textContaining。
     expect(
-      find.textContaining(RegExp('^源点数 · '), findRichText: true),
+      find.textContaining(RegExp('^源点数·'), findRichText: true),
       findsOneWidget,
       reason: '语义不能被来源提示顶掉',
     );
     expect(
-      find.textContaining(RegExp('^当前绘制点数 · '), findRichText: true),
+      find.textContaining(RegExp('^当前绘制点数·'), findRichText: true),
       findsOneWidget,
       reason: '语义不能被来源提示顶掉',
     );

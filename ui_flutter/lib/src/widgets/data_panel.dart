@@ -155,7 +155,7 @@ class _DataPanelState extends State<DataPanel> {
                           : formatThousands(sourcePoints),
                       // 卡宽只有 ~150px：拼成「源点数 / 运行时读取」会被 ellipsize
                       // （标准 A 逐张复核抓到，label 本身已经在说是什么）。
-                      hint: '运行时读取',
+                      hint: '运行时',
                     ),
                     // 两个卡片之间留 gap
                   ),
@@ -166,7 +166,7 @@ class _DataPanelState extends State<DataPanel> {
                       value: drawnPoints == null
                           ? null
                           : formatThousands(drawnPoints),
-                      hint: '诊断读取',
+                      hint: '诊断',
                     ),
                   ),
                 ],
