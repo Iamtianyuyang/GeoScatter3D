@@ -48,6 +48,15 @@ class _ViewportCanvasState extends State<ViewportCanvas>
    * 停机不等于没人拉帧：停表期间由心跳 Timer 继续拉，因此控制面（MCP / CLI）
    * 从外部改场景也能在心跳周期内被拉到，不会“外面改了画面不动”。
    */
+  /// 视口子树要同时听两个通道：帧图像（每帧）与状态（偶发）。
+  /// **必须在 initState 之前建好一次**：放在 build() 里会让每次重建都
+  /// 新建一个 merged listenable 并反复订阅/退订，实测把 F3 的收益全部吃掉
+  /// （8 轮配对交错 Δ = −9.1%，比不改还慢）。
+  late final Listenable _viewportListenable = Listenable.merge([
+    widget.service,
+    widget.service.frameTick,
+  ]);
+
   static const int _idleTicksToPause = 3;
   static const Duration _idleHeartbeat = Duration(milliseconds: 150);
   int _idleTicks = 0;
@@ -60,8 +69,15 @@ class _ViewportCanvasState extends State<ViewportCanvas>
     _service = widget.service;
     WidgetsBinding.instance.addObserver(this);
     _ticker = createTicker(_onTick)..start();
-    // 服务侧任何状态变更（渲染参数、数据集、拾取结果…）都必须立刻恢复满速帧泵。
+    /*
+     * 两个通道都要能唤醒帧泵：
+     *   service   —— 状态变更（渲染参数、数据集、拾取、面板动作…）
+     *   frameTick —— 真的有新帧被发布（典型：停表期间心跳从外部变更里拉回一帧）
+     * F3 把"每帧发布"从 service 挪到了 frameTick，只监听前者就会让
+     * "拉回新帧后恢复满速"失效（实测过：外部变更要等下一次心跳才继续动）。
+     */
     _service.addListener(_resumePump);
+    _service.frameTick.addListener(_resumePump);
     _lastFrameNumber = _service.frameNumber;
     _service.initialize(loadSample: widget.autoLoadSample);
   }
@@ -139,6 +155,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
     WidgetsBinding.instance.removeObserver(this);
     _idlePumpTimer?.cancel();
     _service.removeListener(_resumePump);
+    _service.frameTick.removeListener(_resumePump);
     _ticker.dispose();
     // 生命周期归持有者：本组件只停止自己的 Ticker 与观察者。
     super.dispose();
@@ -360,7 +377,9 @@ class _ViewportCanvasState extends State<ViewportCanvas>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _service,
+    // 视口是**唯一**需要每帧重建的地方：图像通道 + 状态通道都要听
+    //（状态通道负责 ready / presentScale / 拾取标记等偶发变更）。
+    listenable: _viewportListenable,
     builder: (context, child) => _buildViewport(context),
   );
 }

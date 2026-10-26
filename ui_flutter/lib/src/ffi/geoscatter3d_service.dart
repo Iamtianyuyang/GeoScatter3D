@@ -86,6 +86,16 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   double _viewScale = 1.0;
   String? _gpuName;
 
+  /*
+   * 帧节拍通道与状态通道的分离（见 ViewportController.frameTick 的约定）。
+   * 面板/顶栏/状态条监听 service 本体；视口图像监听 [_frameTick]。
+   */
+  final ChangeNotifier _frameTick = ChangeNotifier();
+
+  /// 状态通知节流：每 N 帧才把"可能有读数变化"广播给面板一次。
+  /// 60fps 下约 4Hz —— 读数刷新够快，而面板不再跟着帧率重建。
+  static const int _stateNotifyEveryFrames = 15;
+
   /// 帧率/耗时遥测；计时语义全在 FrameTelemetry，本类只转发读数。
   bool _bootLoadedSample = false;
   ui.Size? _viewportLogical;
@@ -666,7 +676,11 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         _sourcePointCount = _engine!.sourcePointCount;
         _refreshDiagnosticsSnapshot(_engine!);
       }
-      notifyListeners();
+      // 每帧只叫醒视口图像；面板/顶栏按节流与状态变更更新（见 _frameTick 注释）。
+      _frameTick.notifyListeners();
+      if (_frameNumber % _stateNotifyEveryFrames == 0) {
+        notifyListeners();
+      }
       previous?.dispose();
       // 立即预约下一帧，避免等下一个 tick 才启动渲染。
       _engine!.requestFrame();
@@ -684,7 +698,11 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     if (engine == null || _disposed) return;
     _applyDiagnostics(engine.diagnostics);
     _frameNumber++;
-    notifyListeners();
+    // present 通路同样区分：图像走 frameTick，读数按节流广播。
+    _frameTick.notifyListeners();
+    if (_frameNumber % _stateNotifyEveryFrames == 0) {
+      notifyListeners();
+    }
   }
 
   /// 视口尺寸变化（旋转/分屏）：纹理 Surface 与交换链需要一起改。
@@ -832,8 +850,13 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   }
 
   @override
+  @override
+  Listenable get frameTick => _frameTick;
+
+  @override
   void dispose() {
     shutdown();
+    _frameTick.dispose();
     super.dispose();
   }
 }
