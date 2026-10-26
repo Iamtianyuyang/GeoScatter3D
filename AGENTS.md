@@ -22,7 +22,7 @@
 - Flutter 前端与 C++ 后端之间必须通过严格的纯 C-ABI 接口（`geoscatter3d_ffi.h` / `ui_flutter/lib/src/ffi/gs3d_bindings.dart`）交互；
 - **图形句柄严禁穿透**：UI 层绝不允许直接引入 Vulkan 驱动 API 或持有底层 GPU 句柄，纹理与视口通过不透明句柄或离屏缓冲区回读；
 - 呈现层只依赖 `ui_flutter/lib/src/presentation/viewport_controller.dart` 抽象接口，`widgets/` 与 `layouts/` 严禁 import `ffi/` 或 `dart:ffi`（由 `check_engineering_guardrails.py` 强制）；
-- 控制面动作统一收敛于 C++ `gs3d::command::ActionRegistry`（`native/src/ffi/EngineActions.cpp` 注册，当前 25 项：camera.*（含 gizmo_axis）/ dataset.*（含 set_point_budget）/ render.* / pick.point / measure.region_stats / cache.clear / viewport.resize / diagnostics.get / frame.capture_png）；Dart 侧 `executeAction` 只是转发者，未注册动作按 `code=unknown_action` 显式拒绝。对外经 127.0.0.1 TCP JSON-RPC 与 MCP（`tools/gs3d_mcp`）暴露，语义只有一份，见 [docs/architecture-target.md](docs/architecture-target.md)。
+- 控制面动作统一收敛于 C++ `gs3d::command::ActionRegistry`（`native/src/ffi/EngineActions.cpp` 注册，当前 25 项：camera.*（含 gizmo_axis）/ dataset.*（含 set_point_budget）/ render.* / pick.point / measure.region_stats / cache.clear / viewport.resize / diagnostics.get / frame.capture_png）；Dart 侧 `executeAction` 只是转发者，未注册动作按 `code=unknown_action` 显式拒绝。对外经 127.0.0.1 TCP JSON-RPC 与 MCP（`native/tools/gs3d_mcp`）暴露，语义只有一份，见 [docs/architecture-target.md](docs/architecture-target.md)。
 
 ## R3 单一渲染核心（gs3d_engine）
 - **核心且唯一**原生渲染路径为单进程 `gs3d_engine_*`；**禁止**纯 Dart 软件点云预览，也**禁止** spawn 双进程 Viewer；
@@ -96,7 +96,7 @@
 
 控制面动作（相机、数据集、渲染参数、观测…）的语义只存在于 C++ 注册表
 `gs3d::command::ActionRegistry`。传输层（FFI / 127.0.0.1 TCP JSON-RPC /
-MCP `tools/gs3d_mcp` / CLI）都只是转发者，**不含任何动作名、参数映射或
+MCP `native/tools/gs3d_mcp` / CLI）都只是转发者，**不含任何动作名、参数映射或
 默认值**。因此：
 
 **要加一个动作，只改一个文件：`native/src/ffi/EngineActions.cpp`。**
@@ -156,7 +156,7 @@ register_one(actions, make_spec(
 ```powershell
 # 1) 重新编译并「重新部署」DLL（E2E 加载的是已部署副本，见 §二.2 的坑）
 cmake --build tmp/build-win --config Release --target gs3d_ffi
-cp tmp/build-win/src/ffi/Release/gs3d_ffi.dll ui_flutter/build/windows/x64/runner/Release/
+cp tmp/build-win/native/src/ffi/Release/gs3d_ffi.dll ui_flutter/build/windows/x64/runner/Release/
 
 # 2) 纯逻辑/传输层单测
 ctest --test-dir tmp/build-win -C Release --output-on-failure
@@ -185,7 +185,7 @@ cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test
    `#include` 传递闭包、跟踪文件的 grep 引用数。此类判定极易出错，实测踩过两次：
    扫描器不展开 `${PROJECT_SOURCE_DIR}` 会把在编译的
    `native/src/app/systems/ViewportCameraSystem.cpp` 判成死文件；只按 `<名>.cpp.obj` 匹配
-   会把 `tools/gs3d_bench_bundle.cpp`（产物实为 `gs3d_bench_bundle.obj`）判成死文件，
+   会把 `native/tools/gs3d_bench_bundle.cpp`（产物实为 `gs3d_bench_bundle.obj`）判成死文件，
    而它是 E2E 百万点用例的依赖。
 4. **交付物只落 `tmp/`**：分析脚本、日志、清单、截图一律写在仓库 `tmp/` 下
    （已被 `.gitignore` 覆盖），**收口时删除**，不留在仓库或工作树里；

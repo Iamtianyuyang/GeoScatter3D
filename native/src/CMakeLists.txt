@@ -37,7 +37,7 @@ target_link_libraries(GeoScatter3DPreprocess PRIVATE
 copy_runtime_assets(GeoScatter3DPreprocess)
 
 add_executable(gs3d_groundtruth
-    ${PROJECT_SOURCE_DIR}/tools/gs3d_groundtruth.cpp
+    ${GS3D_NATIVE_DIR}/tools/gs3d_groundtruth.cpp
 )
 target_include_directories(gs3d_groundtruth PRIVATE
     ${GS3D_INCLUDE_DIR}
@@ -55,7 +55,7 @@ copy_runtime_assets(gs3d_groundtruth)
 # 控制面把 Vulkan 拖进一个命令行工具。
 # ---------------------------------------------------------------------------
 add_executable(gs3d_mcp
-    ${PROJECT_SOURCE_DIR}/tools/gs3d_mcp.cpp
+    ${GS3D_NATIVE_DIR}/tools/gs3d_mcp.cpp
 )
 target_include_directories(gs3d_mcp PRIVATE
     ${GS3D_INCLUDE_DIR}

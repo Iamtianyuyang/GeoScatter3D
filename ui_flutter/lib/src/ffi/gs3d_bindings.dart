@@ -353,9 +353,10 @@ class Gs3dBindings {
         '$exeDir\\gs3d_ffi.dll',
         'gs3d_ffi.dll',
         'build/windows/x64/runner/Release/gs3d_ffi.dll',
-        '../tmp/build-win/src/ffi/Release/gs3d_ffi.dll',
-        '../../tmp/build-win/src/ffi/Release/gs3d_ffi.dll',
-        'tmp/build-win/src/ffi/Release/gs3d_ffi.dll',
+        // 构建树兜底：原生代码 2026-10-26 迁入 native/ 后产物在 native/src/ffi/ 下。
+        '../tmp/build-win/native/src/ffi/Release/gs3d_ffi.dll',
+        '../../tmp/build-win/native/src/ffi/Release/gs3d_ffi.dll',
+        'tmp/build-win/native/src/ffi/Release/gs3d_ffi.dll',
       ];
       for (final path in candidates) {
         if (File(path).existsSync()) {

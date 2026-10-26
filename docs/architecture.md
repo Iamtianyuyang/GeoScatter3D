@@ -93,7 +93,9 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 工程通过严格的领域分包（Domain-Driven Subdirectories）避免单目录文件平铺失衡，形成自底向上的四层单向依赖关系：
 
 ```text
-native/include/  +  native/src/               # 头文件与实现按模块同名配对
+native/                                       # 原生内核整体（根 CMakeLists 只 add_subdirectory(native)）
+├── CMakeLists.txt                            # GS3D_*_DIR 单点声明 + 依赖/着色器/src/tests/打包
+├── include/  +  src/                         # 头文件与实现按模块同名配对
 ├── [基础层 Foundation]
 │   ├── core/         # 基础数据契约 (PointData, TileData, DatasetDescriptor, SceneState, TextureHandle)
 │   ├── platform/     # 支撑 (CpuInfo, MemoryMappedFile；旧 Window/NativeFileDialog 已删)
@@ -124,6 +126,12 @@ native/include/  +  native/src/               # 头文件与实现按模块同�
     │   └── (根目录)  # AppConfig.cpp（旧 ViewerApp.cpp / WelcomeWindow.cpp 已删除）
     └── ffi/          # Flutter 可调用 C-ABI：EngineHost、EngineActions、HeadlessRenderKernel、
                       #           Gs3dEngineApi、FrameChannel、AndroidSurfaceJni
+
+├── tools/          # gs3d_mcp.cpp（MCP stdio + CLI 传输）、gs3d_groundtruth(.cpp/.md)、
+│                   #   gs3d_bench_bundle.cpp、control_plane_demo.py 等
+├── tests/          # Catch2 C++ 单测（ctest 34 项；含 EngineeringGuardrails 护栏用例）
+├── cmake/          # Dependencies / Shaders / Packaging
+└── assets/         # GLSL 着色器源（point.vert/.frag/push_constants）
 ```
 
 ## 启动流程

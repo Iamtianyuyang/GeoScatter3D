@@ -551,19 +551,33 @@ void _controlPlaneE2E() {
 
 /// MCP 端到端：真实引擎 + 真实 control plane + 真实 `gs3d_mcp` 子进程。
 ///
-/// 需要先构建 `tmp/build-win/src/Release/gs3d_mcp.exe`；缺失时跳过，
-/// 避免把「没构建 facade」误报成「MCP 功能坏了」。
+/// 工具查找顺序：已部署进 Runner 的副本（与用例加载的 `gs3d_ffi.dll` 同一份产物）
+/// -> 构建树 `tmp/build-win/native/src/Release/`。
+///
+/// 注意语义：设置了 `GS3D_ENGINE_E2E=1` 却找不到工具时必须**失败**，不能静默跳过。
+/// 旧写法把"没构建 facade"和"MCP 全绿"混成了一个 skip，2026-10-26 目录搬迁后就
+/// 出现过 52 通过/1 跳过的假绿（路径写死在旧的 `build-win/src/`）。
 void _mcpFacadeE2E() {
-  const mcpExe = '../tmp/build-win/src/Release/gs3d_mcp.exe';
+  const mcpExeDeployed = 'build/windows/x64/runner/Release/gs3d_mcp.exe';
+  const mcpExeBuild = '../tmp/build-win/native/src/Release/gs3d_mcp.exe';
+  final mcpExe = File(mcpExeDeployed).existsSync()
+      ? mcpExeDeployed
+      : mcpExeBuild;
   // 与其它引擎用例一致：需要显式 GS3D_ENGINE_E2E=1（真 GPU + 真实 DLL）。
-  final available =
-      Platform.environment['GS3D_ENGINE_E2E'] == '1' &&
-      File(mcpExe).existsSync();
+  final requested = Platform.environment['GS3D_ENGINE_E2E'] == '1';
 
   testWidgets('gs3d_mcp tools/list and tools/call drive the real engine', (
     tester,
   ) async {
     await tester.runAsync(() async {
+      expect(
+        File(mcpExe).existsSync(),
+        isTrue,
+        reason:
+            'GS3D_ENGINE_E2E=1 但找不到 gs3d_mcp.exe（查过 $mcpExeDeployed 与 '
+            '$mcpExeBuild）。请先跑 scripts/build_flutter_windows.ps1 -Config '
+            'Release，这是构建缺失、不是 MCP 失败，因此按报错处理而非跳过。',
+      );
       final endpointFile = File(
         '${Directory.systemTemp.path}/gs3d-control-mcp.json',
       );
@@ -947,5 +961,5 @@ void _mcpFacadeE2E() {
         if (endpointFile.existsSync()) endpointFile.deleteSync();
       }
     });
-  }, skip: !available);
+  }, skip: !requested);
 }

@@ -6,7 +6,7 @@ if(ANDROID)
     # Android: SPIR-V 随 Flutter assets 打包；跳过 glslang 编译。
     set(GS3D_GENERATED_ASSETS_DIR "" CACHE PATH "" FORCE)
     set(GS3D_GENERATED_SHADER_DIR "" CACHE PATH "" FORCE)
-    set(GS3D_SHADER_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/assets/shaders")
+    set(GS3D_SHADER_INCLUDE_DIR "${GS3D_NATIVE_DIR}/assets/shaders")
     add_custom_target(gs3d_shaders)
 else()
     set(GS3D_GENERATED_ASSETS_DIR
@@ -16,7 +16,7 @@ else()
         ${GS3D_GENERATED_ASSETS_DIR}/shaders
     )
     set(GS3D_SHADER_INCLUDE_DIR
-        ${PROJECT_SOURCE_DIR}/assets/shaders
+        ${GS3D_NATIVE_DIR}/assets/shaders
     )
     set(GS3D_SHADER_COMMON_HEADERS
         ${GS3D_SHADER_INCLUDE_DIR}/point_push_constants.glsl

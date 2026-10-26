@@ -63,7 +63,7 @@ if(NOT ANDROID)
             COMMAND ${CMAKE_COMMAND} -E remove_directory
                     $<TARGET_FILE_DIR:${target_name}>/assets
             COMMAND ${CMAKE_COMMAND} -E copy_directory
-                    ${PROJECT_SOURCE_DIR}/assets
+                    ${GS3D_NATIVE_DIR}/assets
                     $<TARGET_FILE_DIR:${target_name}>/assets
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                     ${GS3D_GENERATED_SHADER_DIR}

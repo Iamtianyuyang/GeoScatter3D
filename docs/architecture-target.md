@@ -188,7 +188,7 @@ Start-Process .\ui_flutter.exe -WorkingDirectory $env:USERPROFILE
 | FFI（Flutter） | `gs3d_engine_actions_list` / `gs3d_engine_action_describe` / `gs3d_engine_action_execute`；Dart `GeoScatter3dService.executeAction` 只做转发 | 已实现 |
 | TCP JSON-RPC（`control/ControlPlane`） | 新增 `actions.list` / `actions.describe` / `actions.invoke`，语义全部委托 `ActionRegistry` | 已实现 |
 | TCP（历史 UI 组件通道） | `execute` / `toggle` / `set_value` / `get_state` 仍走 `ComponentRegistry` | 并存，见下方"未做" |
-| MCP（`tools/gs3d_mcp`，stdio） | `tools/list` 由 `actions.list`+`actions.describe` 生成（含 `inputSchema`/`outputSchema`）；`tools/call` 1:1 转发并校验 `structuredContent` | 已实现 |
+| MCP（`native/tools/gs3d_mcp`，stdio） | `tools/list` 由 `actions.list`+`actions.describe` 生成（含 `inputSchema`/`outputSchema`）；`tools/call` 1:1 转发并校验 `structuredContent` | 已实现 |
 | CLI（同一个可执行文件） | `gs3d_mcp --actions`、`gs3d_mcp --invoke <name> ['<json>']` | 已实现 |
 | 自检 | `gs3d_mcp --status`、`--list-tools`（一次性命令，不经 MCP 客户端） | 已实现 |
 
@@ -214,7 +214,7 @@ CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unkno
 
 ### 3.1 MCP facade 的具体形态（决策）
 
-- 独立小 exe `tools/gs3d_mcp`，**stdio 传输**，由 agent host 直接 spawn。
+- 独立小 exe `native/tools/gs3d_mcp`，**stdio 传输**，由 agent host 直接 spawn。
   不在 C++ 内实现 HTTP/SSE 服务器：当前 `ControlPlane` 已是 127.0.0.1 TCP +
   换行分隔 JSON-RPC，再加一层 HTTP 只是多一处 framing，不增加语义能力。
 - 端点发现：引擎/应用启动控制面成功后写 `tmp/gs3d-control.json`
@@ -232,7 +232,7 @@ CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unkno
   如实 `reachable:false` + 退出码 1，**绝不回退到内置清单**——facade 里存一份
   动作表就等于制造第二份真相。
 - 已实现（S3b）：`native/include/mcp/McpFacade.hpp` + `native/src/mcp/`（纯逻辑，可用假后端单测）
-  与 `tools/gs3d_mcp.cpp`（stdio ⇄ TCP 传输）。真实链路验收在
+  与 `native/tools/gs3d_mcp.cpp`（stdio ⇄ TCP 传输）。真实链路验收在
   `ui_flutter/test/engine_test.dart` 的 `gs3d_mcp tools/list and tools/call drive
   the real engine`：真实引擎 + 真实 control plane + 真实子进程。
 - 只暴露包装过的真实能力；未注册的动作不出现在 `tools/list`。
@@ -314,7 +314,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S1 | Dart 呈现层抽象接口 + 边界护栏 | `flutter test` 40 通过/3 跳过不变；护栏能挡住违规 import | 本次完成 |
 | S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 已完成（现为 25 项） |
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
-| S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
+| S3b | `native/tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
 | S3c | 动作表扩容（扩到 23 项，含 measure.region_stats）+ `gs3d_mcp` 自检模式 | E2E 断言完整动作集、变更后回读、`--list-tools` 与 `tools/list` 同源 | 已完成 |
 | S3d | tools 输出契约：协议协商 + outputSchema + structuredContent 校验 | 见 §3.2；E2E 逐动作对账 schema 一致性 | 已完成 |
 | S3e | 动作表扩到 25 项（camera.gizmo_axis、dataset.set_point_budget）+ 副作用标注 | 见 §3.3；E2E 断言副作用真的发生（相机位姿改变） | 已完成 |

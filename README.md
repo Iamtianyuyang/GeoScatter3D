@@ -128,10 +128,16 @@ ctest --test-dir tmp/build-win -C Release --output-on-failure
 
 ```text
 GeoScatter3D/
-├── native/                                   # [原生内核] C++20 / Vulkan 引擎与 C-ABI 层
+├── native/                                   # [原生内核] C++20 / Vulkan 引擎、C-ABI 与其构建体系
+│   ├── CMakeLists.txt                        # 布局单点声明 + 目标组织（根 CMakeLists 只做工程声明）
 │   ├── include/                              # 头文件，按模块与 src/ 同名配对
-│   └── src/                                  # 实现：app camera command control data ffi
-│                                             #       mcp platform preprocess render ui
+│   ├── src/                                  # 实现：app camera command control data ffi
+│   │                                         #       mcp platform preprocess render ui
+│   ├── tools/                                # gs3d_mcp.cpp（MCP/CLI 接入点）、groundtruth(+用法文档)、
+│   │                                         #   bench 生成器、字体下载与 LUT 脚本
+│   ├── tests/                                # Catch2 C++ 单测（ctest 34 项）
+│   ├── cmake/                                # Dependencies / Shaders / Packaging
+│   └── assets/                               # GLSL 着色器源（.spv 由构建生成后部署到 Runner 的 assets/shaders/）
 │       ├── ffi/                              # C-ABI 边界：geoscatter3d_ffi.h、Gs3dEngineApi、
 │       │                                     #   EngineHost（唯一渲染线程）、EngineActions（25 个动作）、
 │       │                                     #   HeadlessRenderKernel、FrameChannel
@@ -151,11 +157,7 @@ GeoScatter3D/
 │   ├── lib/src/theme/                        # AppTokens（ThemeExtension 设计令牌）
 │   ├── integration_test/  maestro/  test/     # 集成测试、Maestro 流程、单元与组件测试
 │   └── windows/  android/                    # 平台 runner 与 Gradle 配置
-├── tools/                                    # gs3d_mcp.cpp（MCP/CLI 接入点）、groundtruth、bench 工具
-├── tests/                                    # Catch2 C++ 单测（ctest 34 项）
-├── cmake/                                    # Dependencies / Shaders / Packaging
 ├── config/                                   # TOML 配置模板（viewer.toml、sample-viewer.toml）
-├── assets/                                   # 字体与 GLSL 着色器源（.spv 由构建生成）
 ├── scripts/                                  # 一键构建打包与两个护栏脚本
 └── docs/                                     # 文档（有效性分级见 docs/index.md）
 ```

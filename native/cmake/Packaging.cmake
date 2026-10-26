@@ -35,7 +35,7 @@ endif()
 # copy_runtime_assets. Stale .spv in the source tree must not shadow the
 # build outputs, so only the generated directory contributes shaders.
 install(
-    DIRECTORY ${PROJECT_SOURCE_DIR}/assets/
+    DIRECTORY ${GS3D_NATIVE_DIR}/assets/
     DESTINATION assets
     PATTERN "*.spv" EXCLUDE
 )

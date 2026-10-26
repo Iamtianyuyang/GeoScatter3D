@@ -86,7 +86,9 @@ foreach ($Directory in @('assets', 'config', 'examples')) {
         # 直接取「源树静态资源 + 构建树编译出的 SPIR-V（源树没有 .spv）」，
         # 不再从某个目标的输出目录复制：那种目录是 copy_directory 合并出来的，
         # 源里已删除的资源会一直残留并被继续打包（旧字体/icon.svg 就这么出过货）。
-        Copy-Item (Join-Path $RepoRoot 'assets/*') $DestinationDir -Recurse -Force
+        # 源树资产自 2026-10-26 起在 native/assets/ 下；暂存目标仍是包内的 assets/，
+        # 部署布局（Runner 里 assets/shaders/*.spv）不变。
+        Copy-Item (Join-Path $RepoRoot 'native/assets/*') $DestinationDir -Recurse -Force
         Copy-Item (Join-Path $BuildDir 'generated-assets/shaders/*.spv') (Join-Path $DestinationDir 'shaders') -Force
     } else {
         Copy-Item (Join-Path $RepoRoot "$Directory/*") $DestinationDir -Recurse -Force

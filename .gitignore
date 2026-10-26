@@ -13,9 +13,9 @@
 *.exp
 /data/
 /bench/
-/tools/__pycache__/
+/native/tools/__pycache__/
 /.cache/
-/assets/shaders/*.spv
+/native/assets/shaders/*.spv
 
 # Local IDE and debugging state
 /.idea/

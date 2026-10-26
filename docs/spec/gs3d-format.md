@@ -265,7 +265,8 @@ bbox_min/max、value_min/max、origin) 与 `[csv_convert]` (字段映射)。
 
 - `gs3d_groundtruth`: 独立真值查询 CLI (`info` / `nearest` / `region`,
   `--list`, `--gs3d`), 用生产 reader 读取 GS3D 文件, 用于验证查看器
-  查询结果。用法见 `tools/gs3d_groundtruth.md`。
+  查询结果。用法见 `native/tools/gs3d_groundtruth.md`（工具实现
+   `native/tools/gs3d_groundtruth.cpp`）。
 - 测试: `GeoScatter3DDataTests` (Catch2) 覆盖三种格式的 round-trip、
   字节序字节级一致性 (memcmp vs 原生布局)、v1 LOD 拒绝、混合 stride
   拒绝、payload 空洞拒绝等; `GeoScatter3D.FreshCloneBundle` 用生产

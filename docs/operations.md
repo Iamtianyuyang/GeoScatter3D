@@ -84,7 +84,7 @@
 
 `native/include/ui/PanelRegistry.hpp`（`kPanelRegistry`，菜单「窗口」/ Ctrl+P 命令面板 /
 默认布局构建共用），控制面 `panel.*` 组件与 UI 绘制读取同一份
-`AppState::panels`（构造上保证一致，`tests/ComponentRegistryTests.cpp` 强制
+`AppState::panels`（构造上保证一致，`native/tests/ComponentRegistryTests.cpp` 强制
 1:1 覆盖）：
 
 | PanelId | 控制面 id | 名称 | 默认可见 | 现状载体 / 历史实现 |
@@ -208,7 +208,7 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 - 生成样例 bundle（CSV → GS3D v2）：
   `GeoScatter3DPreprocess --config config/sample-viewer.toml`
   （生成到被忽略的 `data/sample-points.gs3d.bundle/`）。可执行文件随构建目录，
-  Windows 上即 `tmp/build-win/src/Release/GeoScatter3DPreprocess.exe`。
+  Windows 上即 `tmp/build-win/native/src/Release/GeoScatter3DPreprocess.exe`。
 - 打开样例：用 Flutter 前端加载该 bundle（启动参数
   `--dart-define=GS3D_BENCH_DATASET=<bundle 路径>`，或在应用内用文件选择器导入）。
   旧的桌面 Viewer（`GeoScatter3D`）已随「Flutter 为唯一前端」的迁移移除。
