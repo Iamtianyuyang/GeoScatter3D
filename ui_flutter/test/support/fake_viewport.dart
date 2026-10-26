@@ -92,7 +92,7 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
   @override
   double get renderTimeMs => 2.4;
   @override
-  ui.Image? get frame => null;
+  ui.Image? get frame => frameImage;
   @override
   int get frameNumber => 128;
   @override
@@ -104,13 +104,13 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
   @override
   int get sourcePointCount => 124000;
   @override
-  String get renderPath => '零拷贝纹理';
+  String get renderPath => frameImage == null ? '零拷贝纹理' : 'RGBA 回读';
   @override
   String get status => statusText ?? (ready ? '就绪' : '正在初始化…');
   @override
   String get debugStats => '';
   @override
-  int? get textureId => 3;
+  int? get textureId => frameImage == null ? 3 : null;
   @override
   PointPick? pickedPoint;
 
@@ -174,6 +174,10 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
 
   /// 覆盖拾取换算比例（模拟零拷贝通路下的 dpr：present 通路引擎视口是物理像素）。
   double? presentScale;
+
+  /// 视口替身帧：给了它就走 RGBA 回读通路（RawImage），
+  /// 这样截图证据能拍到视口内容与**命中标记**（纹理通路拍不到画面）。
+  ui.Image? frameImage;
 
   @override
   Future<void> initialize({bool loadSample = true}) async {}
