@@ -112,6 +112,65 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
   @override
   int? get textureId => 3;
   @override
+  PointPick? pickedPoint;
+
+  @override
+  RegionStats? regionStats;
+
+  /// 最近一次拾取用的屏幕坐标与比例（DPI 换算断言靠它）。
+  (double x, double y, double scale)? lastPickPx;
+
+  @override
+  void pickAt(ui.Offset logicalPosition, {required double pixelRatio}) {
+    // 与真实服务同构：换算成引擎视口像素后交给动作。
+    final scale = presentScale ?? 1.0;
+    final outcome = invoke('pick.point', <String, Object?>{
+      'x': logicalPosition.dx * scale,
+      'y': logicalPosition.dy * scale,
+      'tolerance': 14 * scale,
+    });
+    lastPickPx = (
+      logicalPosition.dx * scale,
+      logicalPosition.dy * scale,
+      scale,
+    );
+    pickedPoint = outcome.ok
+        ? PointPick.fromState(outcome.state)
+        : PointPick.failed(outcome.message ?? outcome.code ?? '拾取失败');
+    notifyListeners();
+  }
+
+  @override
+  void clearPick() {
+    pickedPoint = null;
+    notifyListeners();
+  }
+
+  @override
+  void measureRegion({
+    required double minX,
+    required double maxX,
+    required double minY,
+    required double maxY,
+  }) {
+    final outcome = invoke('measure.region_stats', <String, Object?>{
+      'min_x': minX,
+      'max_x': maxX,
+      'min_y': minY,
+      'max_y': maxY,
+    });
+    regionStats = outcome.ok
+        ? RegionStats.fromState(
+            outcome.state,
+          ).withBounds(minX, maxX, minY, maxY)
+        : RegionStats.failed(outcome.message ?? outcome.code ?? '统计失败');
+    notifyListeners();
+  }
+
+  /// 覆盖拾取换算比例（模拟零拷贝通路下的 dpr：present 通路引擎视口是物理像素）。
+  double? presentScale;
+
+  @override
   Future<void> initialize({bool loadSample = true}) async {}
   @override
   void renderNextFrame() {}

@@ -673,6 +673,92 @@ void _controlPlaneE2E() {
           reason: '被拒的请求不许改动引擎状态（自动预算下生效值可能非 0）',
         );
 
+        // ── task-6 契约：pick.point 的三态与坐标空间（真机） ──
+        final viewSize = await dataInvoke('diagnostics.get');
+        final vw = (viewSize['state']['viewport']['width'] as num).toDouble();
+        final vh = (viewSize['state']['viewport']['height'] as num).toDouble();
+        expect(vw, greaterThan(0));
+
+        // 画面正中：查询必须成功执行（命中与否都是 ok=true）。
+        final center = await dataInvoke('pick.point', {
+          'x': vw / 2,
+          'y': vh / 2,
+          'tolerance': 24,
+        });
+        expect(center['ok'], isTrue, reason: '$center');
+        expect(center['state']['hit'], isA<bool>());
+        expect(center['state'].containsKey('point'), isTrue);
+        if (center['state']['hit'] == true) {
+          expect((center['state']['point'] as List).length, 4);
+        }
+
+        // 视口外：是"未命中"，不是错误 —— 界面因此不该弹错。
+        final outside = await dataInvoke('pick.point', {
+          'x': -100000,
+          'y': -100000,
+          'tolerance': 4,
+        });
+        expect(outside['ok'], isTrue, reason: '未命中不该是失败：$outside');
+        expect(outside['state']['hit'], isFalse);
+        expect(outside['state']['point'], isNull);
+
+        // 非法容差：原生确实拒绝（界面不许把它夹成正数）。
+        final badTolerance = await dataInvoke('pick.point', {
+          'x': 10,
+          'y': 10,
+          'tolerance': 0,
+        });
+        expect(badTolerance['ok'], isFalse, reason: '$badTolerance');
+        expect(badTolerance['code'], 'invalid_params');
+        expect(badTolerance['error'], contains('tolerance must be positive'));
+
+        // 【已知原生缺陷 2 · 现状特征测试，不是期望行为】
+        // schema 声明 required:[x,y]，但 handler 用 read_number(..., 0.0, ...) 给缺失值
+        // 填了默认 0，所以只传 x 也返回 ok:true（screen[1] == 0）。
+        // 违反 AGENTS §三「必填/非法值必须显式拒绝」；修它要动 native → 已记录待用户决定。
+        // 本轮防线：界面永远同时下发 x 与 y（见 geoscatter3d_service.pickAt）。
+        final missingY = await dataInvoke('pick.point', {'x': 10});
+        expect(missingY['ok'], isTrue, reason: '记录现状：缺 y 被默认成 0 —— $missingY');
+        expect((missingY['state']['screen'] as List)[1], 0.0);
+
+        // 【已知原生缺陷 3 · 现状特征测试，不是期望行为】
+        // 倒置区间（min_x > max_x）被静默接受并返回统计结果，而不是 invalid_params。
+        // 本轮防线：面板先拦倒置（analysis_panel 的「下界必须小于上界」），
+        // 这条路径不会从 UI 到达引擎；原生补校验后此处必须翻回 isFalse。
+        final inverted = await dataInvoke('measure.region_stats', {
+          'min_x': 5,
+          'max_x': -5,
+          'min_y': 0,
+          'max_y': 1,
+        });
+        expect(inverted['ok'], isTrue, reason: '记录现状：原生不校验区间方向：$inverted');
+
+        // 合法区间：逐字段回读，字段名与界面显示一一对应。
+        final statsReal = await dataInvoke('measure.region_stats', {
+          'min_x': -1e9,
+          'max_x': 1e9,
+          'min_y': -1e9,
+          'max_y': 1e9,
+        });
+        expect(statsReal['ok'], isTrue, reason: '$statsReal');
+        final globalStats = statsReal['state'] as Map;
+        expect(globalStats['count'], greaterThan(0), reason: '全数据集范围必有计数');
+        expect(
+          globalStats.keys,
+          containsAll(<String>[
+            'count',
+            'mean',
+            'min',
+            'max',
+            'std_dev',
+            'histogram',
+            'rect',
+          ]),
+          reason: '界面逐字段显示这些值，名字不能漂',
+        );
+        expect((globalStats['histogram'] as List).length, 5, reason: '5 档直方图');
+        expect(globalStats['rect'], isA<Map>(), reason: '原生回显矩形，界面优先用它');
+
         // 不存在的路径：如实报错，界面不能显示"已装载"。
         final bogus = await dataInvoke('dataset.load', {
           'path': 'Z:/definitely/not/here.gs3d',

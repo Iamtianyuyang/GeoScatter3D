@@ -136,6 +136,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     heightMultMin: 0.1,
     heightMultMax: 4,
     heightMultStep: 0.05,
+    histogramHeight: 84,
     grabHandleWidth: 40,
     grabHandleHeight: 4,
   );
@@ -867,6 +868,7 @@ class AppSizeTokens {
     required this.heightMultMin,
     required this.heightMultMax,
     required this.heightMultStep,
+    required this.histogramHeight,
     required this.grabHandleWidth,
     required this.grabHandleHeight,
   });
@@ -959,6 +961,7 @@ class AppSizeTokens {
   final double heightMultMin;
   final double heightMultMax;
   final double heightMultStep;
+  final double histogramHeight;
   final double grabHandleWidth;
   final double grabHandleHeight;
 
@@ -1062,6 +1065,7 @@ class AppSizeTokens {
       heightMultMin: mix(a.heightMultMin, b.heightMultMin),
       heightMultMax: mix(a.heightMultMax, b.heightMultMax),
       heightMultStep: mix(a.heightMultStep, b.heightMultStep),
+      histogramHeight: mix(a.histogramHeight, b.histogramHeight),
       grabHandleWidth: mix(a.grabHandleWidth, b.grabHandleWidth),
       grabHandleHeight: mix(a.grabHandleHeight, b.grabHandleHeight),
     );

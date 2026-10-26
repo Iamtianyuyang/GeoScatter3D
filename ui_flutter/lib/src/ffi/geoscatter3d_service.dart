@@ -17,6 +17,9 @@ const int kBenchPointCount = int.fromEnvironment('GS3D_BENCH_POINTS');
 /// 走“粗尺度 LOD + 细尺度 tile”路径）。
 const String kBenchDatasetPath = String.fromEnvironment('GS3D_BENCH_DATASET');
 
+/// 拾取容差（**逻辑像素**）：手指/鼠标点不精确，按原生 `tolerance` 的语义留一点吸附。
+const double logicalPickTolerance = 14;
+
 /// 真机验收：以 --dart-define=GS3D_SURFACE_SMOKE=true 构建，启动后把引擎
 /// 句柄交给平台层，用 ImageReader 附加真实 Surface 并 present 若干帧。
 const bool kSurfaceSmoke = bool.fromEnvironment('GS3D_SURFACE_SMOKE');
@@ -85,6 +88,9 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
 
   /// 帧率/耗时遥测；计时语义全在 FrameTelemetry，本类只转发读数。
   bool _bootLoadedSample = false;
+  ui.Size? _viewportLogical;
+  PointPick? _pickedPoint;
+  RegionStats? _regionStats;
   final FrameTelemetry _telemetry = FrameTelemetry(
     presentRefreshTicks: kPresentTelemetryTicks,
   );
@@ -110,6 +116,101 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   /// 格式：`cover=0 below=1243 tile=357/357 clip=1 lod=2/3`
   @override
   String get debugStats => _debugStats;
+
+  @override
+  PointPick? get pickedPoint => _pickedPoint;
+
+  @override
+  RegionStats? get regionStats => _regionStats;
+
+  /// 逻辑像素 → 引擎视口像素的比例。
+  ///
+  /// 零拷贝通路下引擎视口是**物理像素**（交换链尺寸），RGBA 回读通路下是
+  /// **逻辑像素**（`_applyViewport(engine, logical, 1.0)`）。原生 `pick_point`
+  /// 直接拿 `config_.width/height` 做屏幕投影比较，所以这个比例只能在这里算
+  /// 一次；widget 侧再乘一次 dpr 就会出现"150% 缩放时要点在偏移位置才命中"。
+  double get _viewportPixelScale {
+    final logical = _viewportLogical;
+    if (logical == null || logical.width < 1) return 1.0;
+    if (_textureId == null) return 1.0;
+    return _presentWidth / logical.width;
+  }
+
+  @override
+  void pickAt(ui.Offset logicalPosition, {required double pixelRatio}) {
+    if (!ready) {
+      _pickedPoint = null;
+      notifyListeners();
+      return;
+    }
+    final scale = _viewportPixelScale;
+    final tolerance = logicalPickTolerance * scale;
+    final outcome = _safeInvoke('pick.point', <String, Object?>{
+      'x': logicalPosition.dx * scale,
+      'y': logicalPosition.dy * scale,
+      'tolerance': tolerance,
+    });
+    setStateLike(() {
+      if (outcome == null) {
+        _pickedPoint = null;
+      } else if (outcome.ok) {
+        // 未命中是正常结果：hit=false、point=null，不能当错误显示。
+        _pickedPoint = PointPick.fromState(outcome.state);
+      } else {
+        _pickedPoint = PointPick.failed(
+          outcome.message ?? outcome.code ?? '拾取失败',
+        );
+      }
+    });
+  }
+
+  @override
+  void clearPick() => setStateLike(() => _pickedPoint = null);
+
+  @override
+  void measureRegion({
+    required double minX,
+    required double maxX,
+    required double minY,
+    required double maxY,
+  }) {
+    if (!ready) {
+      setStateLike(() => _regionStats = const RegionStats.failed('引擎尚未就绪'));
+      return;
+    }
+    final outcome = _safeInvoke('measure.region_stats', <String, Object?>{
+      'min_x': minX,
+      'max_x': maxX,
+      'min_y': minY,
+      'max_y': maxY,
+    });
+    setStateLike(() {
+      if (outcome == null) {
+        _regionStats = null;
+      } else if (outcome.ok) {
+        // bounds 取原生回显的 rect；自己发出去的值不算回读。
+        _regionStats = RegionStats.fromState(outcome.state);
+      } else {
+        _regionStats = RegionStats.failed(
+          outcome.message ?? outcome.code ?? '统计失败',
+        );
+      }
+    });
+  }
+
+  /// 统一的"调用 + 安全处理未注册/异常"，返回值可能是 null（引擎不可用）。
+  ActionOutcome? _safeInvoke(String action, Map<String, Object?> params) {
+    try {
+      return invoke(action, params);
+    } on Object {
+      return null;
+    }
+  }
+
+  void setStateLike(void Function() mutate) {
+    mutate();
+    notifyListeners();
+  }
 
   /// 引擎诊断快照（缓存值），结构对齐 `diagnostics.get`。
   @override
@@ -444,6 +545,9 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         size.height >= 1) {
       _pendingSize = size;
       _pendingPixelRatio = presentPixelRatioFor(pixelRatio);
+      // `_pendingSize` 会在出帧时被消费掉，而拾取换算需要"当前视口到底是多大"，
+      // 所以另存一份不消费的最新值。
+      _viewportLogical = size;
     }
   }
 

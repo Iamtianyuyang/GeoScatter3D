@@ -68,6 +68,36 @@ abstract class ViewportController implements Listenable {
 
   String get gpuName;
 
+  /// 最近一次拾取结果（null = 还没点过）。
+  ///
+  /// 「未命中」是一次成功的查询、不是错误，因此 [PointPick.hit] 为 false 时
+  /// 也要有这条记录（用来清空界面上的旧坐标），不能拿 null 混淆"没点过"。
+  PointPick? get pickedPoint;
+
+  /// 最近一次区域统计结果（null = 还没统计过）。
+  RegionStats? get regionStats;
+
+  /// 点选视口 -> `pick.point`。
+  ///
+  /// 入参是 **Flutter 逻辑像素**（`GestureDetector` 给的坐标）与当时的
+  /// devicePixelRatio：原生 `pick_point` 用帧缓冲像素做屏幕投影比较
+  /// （`world_to_screen(..., vp.width, vp.height)`），换算**只在这里做一次**，
+  /// widget 侧不许再乘 dpr（设计稿 §7 的坐标系约束）。
+  void pickAt(ui.Offset logicalPosition, {required double pixelRatio});
+
+  /// 清掉拾取读数（关面板/换数据集时用）。
+  void clearPick();
+
+  /// 世界 XY 矩形统计 -> `measure.region_stats`。
+  ///
+  /// 注意语义：这四个值是**数据平面的世界坐标**，不是屏幕框选（稿 §6E）。
+  void measureRegion({
+    required double minX,
+    required double maxX,
+    required double minY,
+    required double maxY,
+  });
+
   /// 当前引擎诊断快照（缓存值，**不在 `build()` 里碰 FFI**）。
   ///
   /// 结构对齐 `diagnostics.get`：`camera` / `render` / `viewport` / `lod` /
@@ -169,4 +199,166 @@ class ActionOutcome {
   @override
   String toString() =>
       'ActionOutcome(ok: $ok, code: $code, message: $message, state: $state)';
+}
+
+/// 一次点拾取的投影结果（呈现层类型，字段对齐 `pick.point` 的 state）。
+@immutable
+class PointPick {
+  const PointPick({
+    required this.hit,
+    this.x,
+    this.y,
+    this.z,
+    this.value,
+    this.screenX,
+    this.screenY,
+    this.failedMessage,
+  });
+
+  /// 由 `pick.point` 的回读 state 构造。
+  factory PointPick.fromState(Map<String, Object?> state) {
+    final point = state['point'];
+    final screen = state['screen'];
+    List<Object?>? list = point is List ? point : null;
+    if (list != null && list.length < 4) list = null;
+    final screenList = screen is List && screen.length >= 2 ? screen : null;
+    double? numAt(List<Object?>? values, int index) =>
+        values != null && values[index] is num
+        ? (values[index]! as num).toDouble()
+        : null;
+    return PointPick(
+      hit: state['hit'] == true,
+      x: numAt(list, 0),
+      y: numAt(list, 1),
+      z: numAt(list, 2),
+      value: numAt(list, 3),
+      screenX: numAt(screenList, 0),
+      screenY: numAt(screenList, 1),
+    );
+  }
+
+  /// 查询本身失败（invalid_params / rejected）时带着原生原因。
+  const PointPick.failed(String message)
+    : hit = false,
+      x = null,
+      y = null,
+      z = null,
+      value = null,
+      screenX = null,
+      screenY = null,
+      failedMessage = message;
+
+  const PointPick.empty()
+    : hit = false,
+      x = null,
+      y = null,
+      z = null,
+      value = null,
+      screenX = null,
+      screenY = null,
+      failedMessage = null;
+
+  final bool hit;
+  final double? x;
+  final double? y;
+  final double? z;
+  final double? value;
+
+  /// 原生回读的屏幕坐标（帧缓冲像素），用于界面上画命中标记。
+  final double? screenX;
+  final double? screenY;
+
+  /// 非 null 表示这次查询失败了（与"未命中"是两回事）。
+  final String? failedMessage;
+
+  bool get failed => failedMessage != null;
+}
+
+/// 一次区域统计的投影结果（字段对齐 `measure.region_stats` 的 state）。
+@immutable
+class RegionStats {
+  const RegionStats({
+    required this.count,
+    required this.mean,
+    required this.min,
+    required this.max,
+    required this.stdDev,
+    required this.histogram,
+    this.source,
+    this.bounds,
+    this.failedMessage,
+  });
+
+  factory RegionStats.fromState(Map<String, Object?> state) {
+    double? real(String key) =>
+        state[key] is num ? (state[key]! as num).toDouble() : null;
+    final raw = state['histogram'];
+    return RegionStats(
+      count: state['count'] is num ? (state['count']! as num).toInt() : 0,
+      mean: real('mean'),
+      min: real('min'),
+      max: real('max'),
+      stdDev: real('std_dev'),
+      histogram: <int>[
+        if (raw is List)
+          for (final bin in raw)
+            if (bin is num) bin.toInt(),
+      ],
+      source: state['source'] as String?,
+      // 原生把请求的矩形原样回显在 state.rect：界面用它，而不是回显自己发出去的值。
+      bounds: _boundsOf(state['rect']),
+    );
+  }
+
+  static (double, double, double, double)? _boundsOf(Object? raw) {
+    if (raw is! Map) return null;
+    final minX = raw['min_x'], maxX = raw['max_x'];
+    final minY = raw['min_y'], maxY = raw['max_y'];
+    if (minX is! num || maxX is! num || minY is! num || maxY is! num) {
+      return null;
+    }
+    return (minX.toDouble(), maxX.toDouble(), minY.toDouble(), maxY.toDouble());
+  }
+
+  final int count;
+  final double? mean;
+  final double? min;
+  final double? max;
+  final double? stdDev;
+
+  /// 5 档直方图（原生返回几档就显示几档）。
+  final List<int> histogram;
+  final String? source;
+
+  /// 查询失败（invalid_params / rejected）。"区域内 0 个点"不算失败。
+  const RegionStats.failed(String message)
+    : count = 0,
+      mean = null,
+      min = null,
+      max = null,
+      stdDev = null,
+      histogram = const <int>[],
+      source = null,
+      bounds = null,
+      failedMessage = message;
+
+  /// 回显用的矩形（世界坐标），由面板在发起时补上。
+  final (double minX, double maxX, double minY, double maxY)? bounds;
+  final String? failedMessage;
+
+  bool get failed => failedMessage != null;
+
+  RegionStats withBounds(double minX, double maxX, double minY, double maxY) =>
+      RegionStats(
+        count: count,
+        mean: mean,
+        min: min,
+        max: max,
+        stdDev: stdDev,
+        histogram: histogram,
+        source: source,
+        bounds: (minX, maxX, minY, maxY),
+      );
+
+  bool get empty => count == 0;
 }

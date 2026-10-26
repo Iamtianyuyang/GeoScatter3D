@@ -151,6 +151,13 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                 child: GestureDetector(
                   key: const ValueKey('viewport_gestures'),
                   behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) {
+                    // 点选 = 拾取；拖拽走 onScaleUpdate，不会被当成点选。
+                    _service.pickAt(
+                      details.localPosition,
+                      pixelRatio: MediaQuery.devicePixelRatioOf(context),
+                    );
+                  },
                   onScaleStart: (_) => _lastScale = 1,
                   onScaleUpdate: (details) {
                     if (details.pointerCount == 1) {

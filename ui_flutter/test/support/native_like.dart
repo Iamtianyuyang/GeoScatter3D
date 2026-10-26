@@ -124,6 +124,12 @@ ActionOutcome? nativeLike(String action, Map<String, Object?> params) {
           'max': 99.0,
           'std_dev': 12.25,
           'histogram': <Object?>[10, 120, 604, 400, 100],
+          'rect': <String, Object?>{
+            'min_x': params['min_x'],
+            'max_x': params['max_x'],
+            'min_y': params['min_y'],
+            'max_y': params['max_y'],
+          },
         },
       );
   }

@@ -6,13 +6,13 @@ import '../presentation/viewport_controller_factory.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import '../widgets/appearance_panel.dart';
+import '../widgets/analysis_panel.dart';
 import '../widgets/data_panel.dart';
 import '../widgets/axis_gizmo.dart';
 import '../widgets/inspector_panel.dart';
 import '../widgets/shell_chrome.dart';
 import '../widgets/telemetry_hud.dart';
 import '../widgets/viewport_canvas.dart';
-import '../widgets/work_panels.dart';
 
 /// 悬浮仪器岛主壳：视口是唯一的底层画布，其余全部浮在它之上。
 ///

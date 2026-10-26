@@ -22,7 +22,17 @@ void main() {
   });
 
   test('九张色表齐全且索引连续', () {
-    expect(AppColormaps.all.map((map) => map.index), <int>[0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(AppColormaps.all.map((map) => map.index), <int>[
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+    ]);
     expect(AppColormaps.maxIndex, 8);
     for (final map in AppColormaps.all) {
       expect(map.anchors.length, greaterThanOrEqualTo(2), reason: map.name);
@@ -50,11 +60,16 @@ void main() {
         // 逐通道比较：打包成单个整数后，红色通道的 1 阶差异会变成 65536，
         // 用整体容差等于只守住了蓝通道。
         for (final channel in const ['R', 'G', 'B']) {
-          final shift = channel == 'R' ? 16 : channel == 'G' ? 8 : 0;
+          final shift = channel == 'R'
+              ? 16
+              : channel == 'G'
+              ? 8
+              : 0;
           expect(
             (actual[index] >> shift) & 0xFF,
             closeTo((expected[index] >> shift) & 0xFF, 1.0),
-            reason: '${entry.value}[#$index] $channel 与着色器不一致：'
+            reason:
+                '${entry.value}[#$index] $channel 与着色器不一致：'
                 '前端 0x${actual[index].toRadixString(16).padLeft(6, '0')} vs '
                 '着色器 0x${expected[index].toRadixString(16).padLeft(6, '0')}',
           );
@@ -74,11 +89,11 @@ void main() {
   });
 
   test('着色器 dispatch 覆盖的索引与前端表一致', () {
-    final dispatched = RegExp(r'case (\d)u:\s*return colormap_(\w+)\(t\)')
-        .allMatches(source)
-        .map((m) => int.parse(m.group(1)!))
-        .toSet()
-      ..add(0); // default 分支 = geo
+    final dispatched =
+        RegExp(
+            r'case (\d)u:\s*return colormap_(\w+)\(t\)',
+          ).allMatches(source).map((m) => int.parse(m.group(1)!)).toSet()
+          ..add(0); // default 分支 = geo
     expect(
       AppColormaps.all.map((map) => map.index).toSet(),
       equals(dispatched),

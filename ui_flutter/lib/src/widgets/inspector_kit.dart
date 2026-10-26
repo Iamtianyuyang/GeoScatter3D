@@ -733,9 +733,11 @@ class PanelHistogram extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    // 柱体高度按"剩余空间 × 比例"来，不手算文字行高：字体实际行高随
+    // 字体与缩放变化（这里就踩过 3px 溢出），让布局自己分配才不会漂。
     return SizedBox(
       key: const ValueKey('histogram'),
-      height: 84,
+      height: tokens.sizes.histogramHeight,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: <Widget>[
@@ -744,16 +746,26 @@ class PanelHistogram extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: tokens.spacing.xs),
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
                   children: <Widget>[
-                    Container(
-                      height: peak == 0
-                          ? tokens.spacing.xs
-                          : (84 * bins[index] / peak).clamp(4.0, 74.0),
-                      decoration: BoxDecoration(
-                        gradient: tokens.glass.ramps.histogram,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(tokens.sizes.hairline * 4),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, box) => Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Container(
+                            width: double.infinity,
+                            height: peak == 0
+                                ? tokens.spacing.xs
+                                : (box.maxHeight * bins[index] / peak).clamp(
+                                    4.0,
+                                    box.maxHeight,
+                                  ),
+                            decoration: BoxDecoration(
+                              gradient: tokens.glass.ramps.histogram,
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(tokens.sizes.hairline * 4),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

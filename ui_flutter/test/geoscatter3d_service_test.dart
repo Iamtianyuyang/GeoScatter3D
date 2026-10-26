@@ -339,6 +339,199 @@ void main() {
     });
   });
 
+  group('拾取与区域统计（状态中枢是唯一换算点）', () {
+    test('回读通路：引擎视口=逻辑像素，屏幕坐标不再乘 dpr', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+      service.requestSize(const ui.Size(800, 600), pixelRatio: 2.5);
+      engine.extraActions['pick.point'] = {
+        'ok': true,
+        'state': {
+          'hit': true,
+          'screen': <Object?>[400, 300],
+          'point': <Object?>[1.0, 2.0, 3.0, 4.0],
+        },
+      };
+
+      service.pickAt(const ui.Offset(400, 300), pixelRatio: 2.5);
+
+      final call = engine.actionCalls.last;
+      expect(call.$1, 'pick.point');
+      expect(call.$2['x'], 400, reason: '未接管纹理时引擎就是逻辑像素');
+      expect(call.$2['y'], 300);
+      expect(call.$2['tolerance'], 14);
+      expect(service.pickedPoint?.hit, isTrue);
+      expect(service.pickedPoint?.x, 1.0);
+      expect(service.pickedPoint?.value, 4.0);
+    });
+
+    test('零拷贝通路：按引擎视口/逻辑尺寸换算一次，dpr 不再重复乘', () async {
+      final engine = FakeEngine();
+      final binder = FakePresentSurfaceBinder();
+      final service = GeoScatter3dService(
+        engine: engine,
+        presentBinder: binder,
+      );
+      addTearDown(service.dispose);
+      await service.initialize();
+      service.requestSize(const ui.Size(800, 600), pixelRatio: 1.5);
+      await service.renderNextFrame();
+      expect(service.zeroCopyPresent, isTrue);
+      expect(binder.attachSizes.single, (1200, 900));
+
+      engine.extraActions['pick.point'] = {
+        'ok': true,
+        'state': {
+          'hit': false,
+          'screen': <Object?>[600, 450],
+          'point': null,
+        },
+      };
+      service.pickAt(const ui.Offset(400, 300), pixelRatio: 1.5);
+
+      final call = engine.actionCalls.last;
+      expect(call.$2['x'], closeTo(600, 0.001), reason: '1200/800 = 1.5 只乘一次');
+      expect(call.$2['y'], closeTo(450, 0.001));
+      expect(call.$2['tolerance'], closeTo(21, 0.001));
+    });
+
+    test('不同 dpr 下同一屏幕分数落到引擎的同一相对位置', () async {
+      // 引擎按自己的视口做屏幕投影，所以不变量是"分数一致"，不是"像素值一致"：
+      // dpr 变了引擎总宽也变了。这条测试锁的就是"只换算一次"——
+      // 若 widget 侧再乘一次 dpr，fraction 会随 dpr 漂移。
+      Future<double> fractionAt(double dpr) async {
+        final engine = FakeEngine();
+        final binder = FakePresentSurfaceBinder();
+        final service = GeoScatter3dService(
+          engine: engine,
+          presentBinder: binder,
+        );
+        addTearDown(service.dispose);
+        await service.initialize();
+        // 窗口逻辑尺寸固定，只有显示缩放变化 -> 引擎视口随 dpr 变。
+        service.requestSize(const ui.Size(800, 600), pixelRatio: dpr);
+        await service.renderNextFrame();
+        engine.extraActions['pick.point'] = {
+          'ok': true,
+          'state': {
+            'hit': false,
+            'screen': <Object?>[0, 0],
+            'point': null,
+          },
+        };
+        service.pickAt(const ui.Offset(400, 300), pixelRatio: dpr);
+        final engineWidth = binder.attachSizes.last.$1;
+        return (engine.actionCalls.last.$2['x']! as double) / engineWidth;
+      }
+
+      for (final dpr in <double>[1.0, 1.25, 1.5, 2.0]) {
+        expect(
+          await fractionAt(dpr),
+          closeTo(0.5, 0.002),
+          reason: 'dpr=$dpr 时画面正中必须是引擎视口正中',
+        );
+      }
+    });
+
+    test('未命中是正常结果；查询失败才带原因', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+
+      engine.extraActions['pick.point'] = {
+        'ok': true,
+        'state': {
+          'hit': false,
+          'screen': <Object?>[10, 10],
+          'point': null,
+        },
+      };
+      service.pickAt(const ui.Offset(10, 10), pixelRatio: 1);
+      expect(service.pickedPoint?.hit, isFalse);
+      expect(service.pickedPoint?.failed, isFalse, reason: '未命中不能当错误');
+      expect(service.pickedPoint?.x, isNull);
+
+      engine.extraActions['pick.point'] = {
+        'ok': false,
+        'code': 'rejected',
+        'error': 'pick: no dataset',
+      };
+      service.pickAt(const ui.Offset(10, 10), pixelRatio: 1);
+      expect(service.pickedPoint?.failed, isTrue);
+      expect(service.pickedPoint?.failedMessage, 'pick: no dataset');
+
+      service.clearPick();
+      expect(service.pickedPoint, isNull);
+    });
+
+    test('measureRegion 逐字段对齐原生 state（含 5 档直方图）', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+      engine.extraActions['measure.region_stats'] = {
+        'ok': true,
+        'state': <String, Object?>{
+          'source': 'lod:2',
+          'count': 1234,
+          'mean': 42.5,
+          'min': 1.0,
+          'max': 99.0,
+          'std_dev': 12.25,
+          'histogram': <Object?>[10, 120, 604, 400, 100],
+          // 真机 state 里带 rect（原生回显请求的矩形），界面用它而不是自己回填。
+          'rect': <String, Object?>{
+            'min_x': -5.0,
+            'max_x': 5.0,
+            'min_y': 0.0,
+            'max_y': 10.0,
+          },
+        },
+      };
+
+      service.measureRegion(minX: -5, maxX: 5, minY: 0, maxY: 10);
+
+      final call = engine.actionCalls.last;
+      expect(call.$1, 'measure.region_stats');
+      expect(call.$2, {
+        'min_x': -5.0,
+        'max_x': 5.0,
+        'min_y': 0.0,
+        'max_y': 10.0,
+      });
+      final stats = service.regionStats!;
+      expect(stats.count, 1234);
+      expect(stats.mean, 42.5);
+      expect(stats.min, 1.0);
+      expect(stats.max, 99.0);
+      expect(stats.stdDev, 12.25);
+      expect(stats.histogram, <int>[10, 120, 604, 400, 100]);
+      expect(stats.bounds, (-5.0, 5.0, 0.0, 10.0), reason: '范围来自原生 rect 回显');
+      expect(stats.failed, isFalse);
+    });
+
+    test('统计被原生拒绝时是失败，不是"区域内 0 个点"', () async {
+      final engine = FakeEngine();
+      final service = GeoScatter3dService(engine: engine);
+      addTearDown(service.dispose);
+      await service.initialize();
+      engine.extraActions['measure.region_stats'] = {
+        'ok': false,
+        'code': 'invalid_params',
+        'error': 'measure.region_stats: min_x must be < max_x',
+      };
+      service.measureRegion(minX: 5, maxX: 1, minY: 0, maxY: 1);
+      expect(service.regionStats?.failed, isTrue);
+      expect(
+        service.regionStats?.failedMessage,
+        contains('min_x must be < max_x'),
+      );
+    });
+  });
+
   group('零拷贝呈现通路', () {
     test('拿到视口尺寸后接管纹理，present 模式不再回读像素', () async {
       final engine = FakeEngine();
