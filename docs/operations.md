@@ -338,7 +338,7 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
 {"pid":56148,"port":6610,"transport":"tcp-jsonrpc"}
 ```
 
-- 为什么锥定模块目录而不是 CWD：桌面 App 常由资源管理器或脚本从别的
+- 为什么锚定模块目录而不是 CWD：桌面 App 常由资源管理器或脚本从别的
   目录启动，CWD 每次都变，端点文件会落到不同地方而没人找得到（实测踩过：
   以 `C:\Windows` 为 CWD 时文件变成相对 `tmp\` 且写入失败，而控制面已在监听，
   构成“半可用”）。`GS3D_CONTROL_ENDPOINT` 可显式覆盖。

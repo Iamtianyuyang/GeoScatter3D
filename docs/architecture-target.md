@@ -96,10 +96,27 @@ registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=Engin
 - `bind()` 只允许绑定已声明且尚未绑定的动作：不能凭空造出没有 schema 的
   动作，也不允许偷换已发布动作的执行体。
 
-### 2.2 核查结论：当前只有一个可运行宿主
+### 2.2 宿主清单：一个可运行宿主 + 契约/执行体对账（原生 ViewerApp 已随前端迁移消失）
 
-原计划"让原生 ViewerApp 与引擎暴露同一份 `ActionRegistry` 动作面"的前提经
-代码核查**不成立**，证据：
+本条原写为"让原生 ViewerApp 与引擎暴露同一份动作面"。前端已在
+`a690eb6 feat(flutter): remove ImGui frontend, migrate fully to Flutter` 全量
+迁移到 Flutter，ViewerApp 不再作为宿主，故按已交付形态改写。当前动作面的
+持有者：
+
+| 宿主 / 对账对象 | 执行体 | 编译产物 | 谁在用 |
+|---|---|---|---|
+| `gs3d::ffi::EngineHost` | 真实 Vulkan 内核 | `gs3d_ffi.dll` | 已部署 `ui_flutter.exe`（生产路径）、Dart E2E |
+| 仅声明宿主（`declare` 不 `bind`） | 无 | 测试内 `ActionRegistry` 实例 | 证明契约与执行体真的分得开 |
+
+两者 `actions.list` 的动作名 / `affinity` / schema 完全一致，能力差别只在
+`bound` 字段如实报出。
+
+> 勘误：仓库里**只有 `gs3d::ffi::EngineHost` 一个宿主类**（
+> `include/ffi/EngineHost.hpp`），不存在 `HeadlessEngineHost` 这个类，也没有
+> `gs3d_headless.exe` 这个目标；`HeadlessRenderKernel` 是渲染内核类，不是
+> 控制面宿主。离屏渲染能力归 `gs3d::render`，不单独提供第二份动作面。
+
+为什么没有第三个宿主，证据：
 
 | 检查 | 结果 |
 |---|---|
@@ -109,18 +126,55 @@ registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=Engin
 | `Viewer*Tests` | 全部在 `GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 分支内，默认不构建 |
 | 活跃测试里带 Viewer 字样的用例 | 仅 `GeoScatter3D.ViewerFrameClock`（属 app_support，非 viewer 进程） |
 
-即：只有一个宿主（`gs3d_engine_*`，经 FFI 被 Flutter 进程内调用），这与
-AGENTS.md R3「单进程 gs3d_engine 是唯一原生渲染路径、禁止双进程 Viewer」一致。
-构建树里 `gs3d_app.dir/Release/ViewerAppControlPlane.obj` 是目标被移除后的
-遗留产物，不代表该路径仍在编译。
+即：可运行宿主只有一个——`gs3d_engine_*`（经 FFI 被 Flutter 进程内调用），
+与 AGENTS.md R3「单进程 gs3d_engine 是唯一原生渲染路径、禁止双进程 Viewer」
+一致。构建树里
+`gs3d_app.dir/Release/ViewerAppControlPlane.obj` 是目标被移除后的遗留产物，
+不代表该路径仍在编译。
+
+同理，部署目录里的 `GeoScatter3D.exe`（旧 viewer 时代的启动壳）也是遗留产物：
+当前没有任何 CMake 目标编译 `src/main.cpp`，打包脚本第 4 道校验只校
+`ui_flutter.exe`。日常/自动化入口是 **`ui_flutter.exe`**。
 
 因此本轮交付的是**机制 + 进程内两宿主对账测试**（`ControlPlaneTests` 断言
 绑定宿主与仅声明宿主给出完全相同的动作名/affinity/schema，差别只在 `bound`；
 未绑定动作报 `unsupported_here`；未注册动作在两种宿主上都报 `unknown_action`），
-而不是为了凑验收去给一个不存在的进程绑 handler，也不是把 23 个 spec 再拆一份
+而不是为了凑验收去给一个不存在的进程绑 handler，也不是把 25 个 spec 再拆一份
 出来供假想宿主使用（那属于 speculative abstraction）。真正出现第二宿主
 （JNI / Rust / 恢复的 viewer）时，它 `declare` 同一份 catalog、只 `bind`
 自己驱动得了的动作即可。
+
+**真机验证（2026-10-26，已部署 Runner，非开发树）**
+
+以生产宿主为对象跑完整条链（引擎由 Flutter 侧 `GS3D_CONTROL_PORT=auto`
+触发启动，App 自身不调 `controlStart`）：
+
+```powershell
+# 1) 从非 exe 目录启动（故意把 CWD 设为 %USERPROFILE%，验证发现不依赖 CWD）
+$env:GS3D_CONTROL_PORT='auto'
+Start-Process .\ui_flutter.exe -WorkingDirectory $env:USERPROFILE
+#    -> 写出 <exe 目录>\tmp\gs3d-control.json
+#       {"pid":63736,"port":21357,"transport":"tcp-jsonrpc"}
+
+# 2) 从第三个目录（%TEMP%）不给 --endpoint 直接自检
+.\gs3d_mcp.exe --status
+#    -> "reachable": true, "port": 21357,
+#       "endpoint_source": "...\\runner\\Release\\tmp\\gs3d-control.json",
+#       "action_count": 25, "protocol_version": "2025-06-18",
+#       每项均带 "bound": true
+
+# 3) 真调用与负路径
+.\gs3d_mcp.exe --invoke diagnostics.get '{}'        # ok=true，回读真实相机位姿
+                                                       # distance=68.652 fov=45
+.\gs3d_mcp.exe --invoke camera.does_not_exist '{}'   # ok=false code=unknown_action exit=1
+```
+
+对账：`--status` 报出的 25 个动作名与从 `src/ffi/EngineActions.cpp` 直接
+提取的 25 个名字 `diff` 为空（同一份注册表，不是两份）。退出后
+`Get-Process -Name ui_flutter,gs3d_mcp` 计数为 0，无孤儿进程。
+强杀会让端点文件残留（只有 `controlStop()`/引擎销毁会删），此时
+`--status` 仍诚实报 `reachable:false`，不会假称可用（处置见
+`docs/operations.md` §4.9）。
 
 ## 3. 传输矩阵
 
@@ -255,13 +309,17 @@ lib/src/ffi/                                  ViewportController 的生产实现
 |---|---|---|---|
 | S0 | 文档基线修正（测试数、绑定文件名、动作数） | `AGENTS.md` 与实测一致 | 本次完成 |
 | S1 | Dart 呈现层抽象接口 + 边界护栏 | `flutter test` 40 通过/3 跳过不变；护栏能挡住违规 import | 本次完成 |
-| S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 待做 |
+| S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 已完成（现为 25 项） |
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
 | S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
-| S3c | 动作表扩容（现 23 项，含 measure.region_stats）+ `gs3d_mcp` 自检模式 | E2E 断言完整动作集、变更后回读、`--list-tools` 与 `tools/list` 同源 | 已完成 |
+| S3c | 动作表扩容（扩到 23 项，含 measure.region_stats）+ `gs3d_mcp` 自检模式 | E2E 断言完整动作集、变更后回读、`--list-tools` 与 `tools/list` 同源 | 已完成 |
 | S3d | tools 输出契约：协议协商 + outputSchema + structuredContent 校验 | 见 §3.2；E2E 逐动作对账 schema 一致性 | 已完成 |
 | S3e | 动作表扩到 25 项（camera.gizmo_axis、dataset.set_point_budget）+ 副作用标注 | 见 §3.3；E2E 断言副作用真的发生（相机位姿改变） | 已完成 |
+| S3f | 宿主一致性真机验证（已部署 Flutter Runner） | 见 §2.2「真机验证」 | 已完成 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7） |
+
+> 本文早期版本把两个宿主写成 `EngineHost` 与 `HeadlessEngineHost`，后者并
+> 不存在（只有一个宿主类）；已在 §2.2 勘误。
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、
 `check_engineering_guardrails.py`、`ctest`，且工作树不留临时产物。
