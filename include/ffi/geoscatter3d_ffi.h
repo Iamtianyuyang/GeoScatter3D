@@ -76,9 +76,22 @@ GS3D_FFI_API int32_t gs3d_ffi_get_attribute_count(void);
 GS3D_FFI_API const char* gs3d_ffi_get_attribute_name(int32_t index);
 
 // ============================================================================
-// 5. 控制面与万能 JSON-RPC 命令通道 (支持扩展任何新特性，返回 JSON 字符串)
+// 5. （历史/已废弃）万能 JSON-RPC 命令通道
 // ============================================================================
-
+/*
+ * ⚠ 不要再用这个入口扩展能力：它会邀请人建立第二份命令语义（自己的
+ * method 分支、自己的参数默认值与指标），而控制面动作的语义只应存在于
+ * C++ `gs3d::command::ActionRegistry`（见 AGENTS.md §三）。事实上它的
+ * performance.get_metrics 返回的是占位值（fps=0、cache_hit_rate=99.2），
+ * 与 gs3d_engine_action_execute("diagnostics.get") 的真实读数并存。
+ *
+ * 现行入口（语义与 schema 全部来自同一个注册表）：
+ *   gs3d_engine_actions_list / gs3d_engine_action_describe /
+ *   gs3d_engine_action_execute。
+ *
+ * 保留原因：它是已发布 ABI 的一部分，删除属于对外接口变更，需单独一片
+ * （仓库内已无调用方：grep 仅命中本声明与文档）。新代码不得新增分支。
+ */
 GS3D_FFI_API const char* gs3d_ffi_execute_command(const char* json_request);
 
 // ============================================================================

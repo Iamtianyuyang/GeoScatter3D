@@ -146,8 +146,12 @@ CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unkno
    `get_dataset_summary` / `performance.get_metrics` 等）仍保留自己的
    if-chain，没有改成委托 `ActionRegistry`。它的 `performance.get_metrics`
    返回的是占位值（`fps=0`、`cache_hit_rate=99.2`），与
-   `diagnostics.get` 的真实读数并存——这是已知的一处语义重复，需要单独一片
-   把它要么接进注册表、要么删掉，不在本轮范围内。
+   `diagnostics.get` 的真实读数并存——这是已知的一处语义重复。本轮已把它
+   **冻结并标注**：头文件里该段改写为「历史/已废弃」并指向
+   `gs3d_engine_action_execute`；`check_engineering_guardrails.py` 新增
+   `FFI_METHOD_BRANCH_BASELINE` 棘轮（当前 12 条 `req.method ==` 分支），
+   再加一条就 VIOLATION，所以新动作只能进注册表。彻底删除该符号属于对外
+   ABI 变更（仓库内已无调用方），留待单独一片。
 2. `ComponentRegistry` 那条 UI 组件通道与 `ActionRegistry` 并存；收敛它属于
    S4（当前无故障驱动，见 §7）。
 

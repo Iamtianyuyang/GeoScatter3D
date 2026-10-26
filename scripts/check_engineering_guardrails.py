@@ -61,6 +61,16 @@ LINE_BUDGETS = {
 # 与 LINE_BUDGETS 不同，这里**不依赖基线提交**（LINE_BUDGETS 的 baseline 检查
 # 要求基线里已有同名 key，新加 key 反而会报错），因此用固定上限盯住「最容易
 # 继续膨胀、且不属于单一系统」的聚合载体。上调必须在提交信息里说明理由。
+# 第二份命令面的增长棘轮（ratchet）。
+#
+# 控制面动作的语义只应存在于 gs3d::command::ActionRegistry（AGENTS.md §三）。
+# A 组 gs3d_ffi_execute_command 里那串 `req.method == "..."` 是历史遗留的第二份
+# 分支表；仓库内已无调用方，但删它属于对外 ABI 变更，需要单独一片。这里先把
+# 它冻结住：新增 method 分支一律 VIOLATION，逼新动作走注册表。
+FFI_METHOD_BRANCH_BASELINE = {
+    "src/ffi/geoscatter3d_ffi.cpp": 12,
+}
+
 AGGREGATE_LINE_BUDGETS = {
     "include/app/AppState.hpp": 660,
     "include/app/ViewerAppGpuPick.hpp": 530,
@@ -295,6 +305,27 @@ def check_android_release_contract(
             violations.append("Android release build must use the production release signing config")
 
 
+def check_command_surface_ratchet(
+    root: pathlib.Path, violations: list[str]
+) -> None:
+    """禁止在 FFI 里长出第二份命令分支表。"""
+    for relative, budget in FFI_METHOD_BRANCH_BASELINE.items():
+        path = root / relative
+        if not path.exists():
+            violations.append(f"command-surface target missing: {relative}")
+            continue
+        content = path.read_text(encoding="utf-8")
+        branches = content.count('req.method == "')
+        if branches > budget:
+            violations.append(
+                "second command surface grew: "
+                f"{relative} has {branches} `req.method ==` branches, "
+                f"baseline={budget}. Register the action in "
+                "gs3d::command::ActionRegistry (src/ffi/EngineActions.cpp) "
+                "instead; see AGENTS.md section 3."
+            )
+
+
 def check_aggregate_line_budgets(
     root: pathlib.Path, violations: list[str]
 ) -> None:
@@ -396,6 +427,7 @@ def main() -> int:
 
     check_android_release_contract(root, violations)
     check_aggregate_line_budgets(root, violations)
+    check_command_surface_ratchet(root, violations)
     check_flutter_presentation_boundary(root, tracked, violations)
 
     viewer_path = root / "src/app/ViewerApp.cpp"

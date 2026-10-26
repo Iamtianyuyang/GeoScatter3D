@@ -133,6 +133,11 @@ register_one(actions, make_spec(
 
 禁止事项（这些都会引入第二份真相）：
 
+- 禁止在 `src/ffi/geoscatter3d_ffi.cpp` 的 `gs3d_ffi_execute_command` 里新增
+  `req.method == "..."` 分支——该通道已标为历史/废弃（仓库内零调用方，
+  `performance.get_metrics` 返回的是占位值），并被
+  `check_engineering_guardrails.py` 的 `FFI_METHOD_BRANCH_BASELINE` 棘轮冻结
+  （当前 12 条，超出即 VIOLATION）；
 - 禁止在 Dart `executeAction` 里新增 `switch`/`case` 分支或参数映射；
 - 禁止在 `gs3d_mcp`（`include/mcp/McpFacade.hpp`）里维护动作白名单或改名；
 - 禁止为某个传输单独实现参数默认值、夹取规则或错误码翻译表；
