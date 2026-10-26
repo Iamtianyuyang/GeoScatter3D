@@ -237,6 +237,18 @@ public:
          */
         float gpu_wait_ms = 0.0f;
         float copy_out_ms = 0.0f;
+        /*
+         * copy_out 再拆一刀：两次整帧 memcpy 的代价假定完全不同。
+         *   copy_read_ms —— 从 staging 的**映射内存**读到调用方缓冲；独显上
+         *                   HOST_VISIBLE|HOST_COHERENT 几乎必然是 write-combined，
+         *                   CPU 读 WC 内存不可缓存不可预取，典型只有几百 MB/s；
+         *   copy_keep_ms —— 内核自留副本（last_rgba_，普通内存到普通内存），
+         *                   应当是 GB/s 量级。
+         * 不拆开就只能猜到底哪一跳贵。readback_bytes 用于把时间换算成带宽。
+         */
+        float copy_read_ms = 0.0f;
+        float copy_keep_ms = 0.0f;
+        std::uint64_t readback_bytes = 0;
     };
 
     /// 大规模数据的层级状态（诊断/UI 投影用，不暴露 GPU 句柄）。
@@ -445,6 +457,9 @@ private:
     /// 最近一帧的「等 GPU」与「搬字节」耗时（见 ViewportState 注释）。
     float gpu_wait_ms_ = 0.0f;
     float copy_out_ms_ = 0.0f;
+    float copy_read_ms_ = 0.0f;
+    float copy_keep_ms_ = 0.0f;
+    std::uint64_t readback_bytes_ = 0;
 
     // ── 窗口呈现（present）──────────────────────────────────────────────────
     gs3d::render::VulkanSurfaceProvider surface_provider_{};

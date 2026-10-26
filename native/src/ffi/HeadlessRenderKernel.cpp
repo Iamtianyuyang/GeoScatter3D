@@ -1717,13 +1717,18 @@ int HeadlessRenderKernel::render_rgba(
 
         // staging 缓冲常驻映射：省掉每帧 map/unmap 的驱动往返。
         std::memcpy(out_rgba, staging_mapped_, bytes);
+        const auto read_done = std::chrono::steady_clock::now();
 
         last_rgba_.assign(out_rgba, out_rgba + bytes);
         const auto copy_done = std::chrono::steady_clock::now();
         gpu_wait_ms_ =
             std::chrono::duration<float, std::milli>(copied_at - wait_started).count();
-        copy_out_ms_ =
-            std::chrono::duration<float, std::milli>(copy_done - copied_at).count();
+        copy_read_ms_ =
+            std::chrono::duration<float, std::milli>(read_done - copied_at).count();
+        copy_keep_ms_ =
+            std::chrono::duration<float, std::milli>(copy_done - read_done).count();
+        copy_out_ms_ = copy_read_ms_ + copy_keep_ms_;
+        readback_bytes_ = bytes;
         last_w_ = w;
         last_h_ = h;
         track_frame_timing_locked();
@@ -1959,6 +1964,9 @@ HeadlessRenderKernel::ViewportState HeadlessRenderKernel::viewport_state() const
     st.fps = estimated_fps_;
     st.gpu_wait_ms = gpu_wait_ms_;
     st.copy_out_ms = copy_out_ms_;
+    st.copy_read_ms = copy_read_ms_;
+    st.copy_keep_ms = copy_keep_ms_;
+    st.readback_bytes = readback_bytes_;
     return st;
 }
 

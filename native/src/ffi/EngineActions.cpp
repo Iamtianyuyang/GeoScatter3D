@@ -233,6 +233,9 @@ nlohmann::json viewport_state_json(const HeadlessRenderKernel& kernel) {
          */
         {"gpu_wait_ms", viewport.gpu_wait_ms},
         {"copy_out_ms", viewport.copy_out_ms},
+        {"copy_read_ms", viewport.copy_read_ms},
+        {"copy_keep_ms", viewport.copy_keep_ms},
+        {"readback_bytes", viewport.readback_bytes},
     };
 }
 
@@ -383,6 +386,11 @@ nlohmann::json diagnostics_state_props() {
         {"frame_time_ms", "number"},
         {"gpu_wait_ms", "number"},
         {"copy_out_ms", "number"},
+        // 两次整帧 memcpy 分开计时 + 实际字节量：才能算出有效带宽、
+        // 判断瓶颈是不是「CPU 读 write-combined 映射内存」。
+        {"copy_read_ms", "number"},
+        {"copy_keep_ms", "number"},
+        {"readback_bytes", "integer"},
         {"publish_ms", "number"},
         {"to_ui_ms", "number"}
     }));
