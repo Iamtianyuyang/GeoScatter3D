@@ -84,7 +84,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
 
   /// 已下发给引擎的「渲染像素 / 逻辑像素」汇率（避免每帧重复跨 FFI）。
   double _viewScale = 1.0;
-  String _gpuName = 'Vulkan GPU';
+  String? _gpuName;
 
   /// 帧率/耗时遥测；计时语义全在 FrameTelemetry，本类只转发读数。
   bool _bootLoadedSample = false;
@@ -238,7 +238,8 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   @override
   double get renderTimeMs => _telemetry.renderTimeMs;
   @override
-  String get gpuName => _gpuName;
+  @override
+  String? get gpuName => _gpuName;
 
   /// Flutter 纹理 id；null 表示没有零拷贝通路（视图层回退到 RawImage）。
   /// 注意 0 是合法纹理 id，不可用 0 当哨兵值。
@@ -410,13 +411,15 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     engine.setViewScale(viewScale);
   }
 
-  String _resolveGpuName(Gs3dEngine engine) {
+  /// 只回读原生给的名字；拿不到就返回 null，由界面明说「未回读」。
+  /// 旧实现在这里 return 'Vulkan GPU'，等于把我的猜测显示成设备事实。
+  String? _resolveGpuName(Gs3dEngine engine) {
     final gpu = engine.diagnostics['gpu'];
     if (gpu is Map) {
       final name = gpu['name'];
       if (name is String && name.isNotEmpty) return name;
     }
-    return 'Vulkan GPU';
+    return null;
   }
 
   /// 平台层烟囱测试：ImageReader Surface → 引擎 present → 回读像素。

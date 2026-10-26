@@ -66,7 +66,10 @@ abstract class ViewportController implements Listenable {
   /// 原生渲染线程的帧耗时（毫秒）。
   double get renderTimeMs;
 
-  String get gpuName;
+  /// GPU 设备名，来自原生 diagnostics 的 `gpu.name`（Vulkan physical_device_name）。
+  /// null 表示尚未回读 —— 呈现层必须显示「未回读」，
+  /// 不能拿 'Vulkan GPU' 这类占位串冒充设备事实（D-058）。
+  String? get gpuName;
 
   /// 最近一次拾取结果（null = 还没点过）。
   ///

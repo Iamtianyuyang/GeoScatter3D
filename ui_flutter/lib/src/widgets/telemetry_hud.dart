@@ -168,7 +168,7 @@ class TelemetryHud extends StatelessWidget {
                   ),
                 SizedBox(height: tokens.spacing.md),
                 Text(
-                  service.gpuName,
+                  service.gpuName ?? 'GPU 名未回读',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: typography.meta.copyWith(color: colors.textMuted),
@@ -288,7 +288,7 @@ class TelemetryStatusBar extends StatelessWidget {
     this.renderTimeMs = 0,
     required this.visiblePoints,
     this.lodSummary = '',
-    this.gpuName = 'Vulkan GPU',
+    this.gpuName,
     this.status = '就绪',
     this.renderPath = '',
     this.compact = false,
@@ -301,7 +301,9 @@ class TelemetryStatusBar extends StatelessWidget {
   final double renderTimeMs;
   final int visiblePoints;
   final String lodSummary;
-  final String gpuName;
+
+  /// null = 尚未从原生回读到设备名（D-058）。
+  final String? gpuName;
   final String status;
   final String renderPath;
   final bool compact;
@@ -403,7 +405,7 @@ class TelemetryStatusBar extends StatelessWidget {
                       ? renderPath
                       : (compact || !showGpu
                             ? renderPath
-                            : '$renderPath · $gpuName'),
+                            : '$renderPath · ${gpuName ?? 'GPU 未回读'}'),
                   key: const ValueKey('status_render_path'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

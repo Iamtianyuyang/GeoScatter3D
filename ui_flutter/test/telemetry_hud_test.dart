@@ -169,4 +169,26 @@ void main() {
     expect(await blurs(degraded), isFalse, reason: '降级开关关掉后浮层也不允许再挂实时模糊');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('未回读时状态条不许冒充设备名（D-058）', (tester) async {
+    // 旧实现有两条假路：服务字段初始化成 'Vulkan GPU'，
+    // 解析失败也 return 'Vulkan GPU'。设备名只能来自原生回读，
+    // 拿不到就必须显示「未回读」，而不是一个看起来像事实的占位串。
+    await pump(
+      tester,
+      const SizedBox(
+        height: 56,
+        child: TelemetryStatusBar(
+          fps: 60,
+          frameTimeMs: 16.7,
+          visiblePoints: 39000,
+          renderPath: 'RGBA 回读',
+          gpuName: null,
+        ),
+      ),
+      size: const Size(1600, 600),
+    );
+    expect(find.textContaining('GPU 未回读'), findsOneWidget);
+    expect(find.textContaining('Vulkan GPU'), findsNothing);
+  });
 }

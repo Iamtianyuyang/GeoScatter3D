@@ -96,7 +96,8 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
   @override
   int get frameNumber => 128;
   @override
-  String get gpuName => 'NVIDIA GeForce RTX 4070';
+  @override
+  String? get gpuName => 'NVIDIA GeForce RTX 4070';
   @override
   String get lodSummary => '12.4 万 / 3.9 万 点';
   @override
