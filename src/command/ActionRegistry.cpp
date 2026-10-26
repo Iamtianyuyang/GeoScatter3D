@@ -18,6 +18,7 @@ std::string_view to_string(ThreadAffinity affinity) noexcept {
 }
 
 bool ActionRegistry::register_action(ActionSpec spec, ActionHandler handler) {
+    // 原子注册必须带执行体；只想声明契约用 declare()。
     if (spec.name.empty() || !handler) {
         return false;
     }
@@ -29,6 +30,36 @@ bool ActionRegistry::register_action(ActionSpec spec, ActionHandler handler) {
         name, Entry{std::move(spec), std::move(handler)}
     );
     return inserted.second;
+}
+
+bool ActionRegistry::declare(ActionSpec spec) {
+    if (spec.name.empty()) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::string name = spec.name;
+    return entries_
+        .emplace(name, Entry{std::move(spec), ActionHandler{}})
+        .second;
+}
+
+bool ActionRegistry::bind(std::string_view name, ActionHandler handler) {
+    if (!handler) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(name);
+    if (it == entries_.end() || it->second.handler) {
+        return false;  // 未登记，或已经绑过（不允许偷换执行体）
+    }
+    it->second.handler = std::move(handler);
+    return true;
+}
+
+bool ActionRegistry::bound(std::string_view name) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(name);
+    return it != entries_.end() && static_cast<bool>(it->second.handler);
 }
 
 bool ActionRegistry::contains(std::string_view name) const {
@@ -49,6 +80,9 @@ nlohmann::json ActionRegistry::list() const {
             {"name", name},
             {"summary", entry.spec.summary},
             {"affinity", to_string(entry.spec.affinity)},
+            // 契约在本宿主是否真的可执行。跨宿主动作集必须一致，
+            // 但能力可以不同，所以把它如实报出来而不是藏起来。
+            {"bound", static_cast<bool>(entry.handler)},
         });
     }
     return actions;
@@ -67,6 +101,7 @@ nlohmann::json ActionRegistry::describe(std::string_view name) const {
         {"affinity", to_string(spec.affinity)},
         {"params_schema", spec.params_schema},
         {"result_schema", spec.result_schema},
+        {"bound", static_cast<bool>(it->second.handler)},
     };
 }
 
@@ -81,6 +116,17 @@ ActionResult ActionRegistry::invoke(
             ActionResult result;
             result.code = "unknown_action";
             result.error = "unknown action: " + std::string(name);
+            return result;
+        }
+        if (!it->second.handler) {
+            /*
+             * 契约里有、本宿主做不了：明确拒绝。静默成功会让 agent 以为状态
+             * 已经改了，而把它当 unknown_action 又会让客户端以为动作名写错。
+             */
+            ActionResult result;
+            result.code = "unsupported_here";
+            result.error =
+                "action not supported by this host: " + std::string(name);
             return result;
         }
         handler = it->second.handler;

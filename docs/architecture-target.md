@@ -78,6 +78,49 @@ public:
 5. 现有 `include/app/UiActions.hpp` 的字段旗标不删：它是 UI 帧内批处理结构，
    由 `main` 亲和的动作负责把命令折叠成 `UiActions`。`AppState` 同理保持只读投影。
 
+### 2.1 契约与执行体分离（多宿主一致性的实现方式）
+
+`ActionRegistry` 把「契约」和「执行体」分成两步登记：
+
+```cpp
+registry.declare(spec);                  // 名字 + params/result schema + affinity
+registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=EngineHost）
+```
+
+- `invoke()` 对**已声明未绑定**的动作返回 `ok=false, code=unsupported_here`：
+  静默成功会让 agent 以为状态已改；报成 `unknown_action` 又会让客户端以为
+  动作名写错。两者都不诚实。
+- `actions.list` / `actions.describe` 带 `bound` 字段：动作集跨宿主必须一致，
+  能力可以不同，所以如实报出来而不是藏起来。
+- `bind()` 只允许绑定已声明且尚未绑定的动作：不能凭空造出没有 schema 的
+  动作，也不允许偷换已发布动作的执行体。
+
+### 2.2 核查结论：当前只有一个可运行宿主
+
+原计划"让原生 ViewerApp 与引擎暴露同一份 `ActionRegistry` 动作面"的前提经
+代码核查**不成立**，证据：
+
+| 检查 | 结果 |
+|---|---|
+| `add_executable(GeoScatter3D` | 无（任何 CMake 文件都没有） |
+| `add_library(gs3d_app` | 无定义，只有 `gs3d_app_support` |
+| `ViewerAppControlPlane.cpp` | 不被任何 CMake 目标引用（不参与编译） |
+| `Viewer*Tests` | 全部在 `GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 分支内，默认不构建 |
+| 活跃测试里带 Viewer 字样的用例 | 仅 `GeoScatter3D.ViewerFrameClock`（属 app_support，非 viewer 进程） |
+
+即：只有一个宿主（`gs3d_engine_*`，经 FFI 被 Flutter 进程内调用），这与
+AGENTS.md R3「单进程 gs3d_engine 是唯一原生渲染路径、禁止双进程 Viewer」一致。
+构建树里 `gs3d_app.dir/Release/ViewerAppControlPlane.obj` 是目标被移除后的
+遗留产物，不代表该路径仍在编译。
+
+因此本轮交付的是**机制 + 进程内两宿主对账测试**（`ControlPlaneTests` 断言
+绑定宿主与仅声明宿主给出完全相同的动作名/affinity/schema，差别只在 `bound`；
+未绑定动作报 `unsupported_here`；未注册动作在两种宿主上都报 `unknown_action`），
+而不是为了凑验收去给一个不存在的进程绑 handler，也不是把 23 个 spec 再拆一份
+出来供假想宿主使用（那属于 speculative abstraction）。真正出现第二宿主
+（JNI / Rust / 恢复的 viewer）时，它 `declare` 同一份 catalog、只 `bind`
+自己驱动得了的动作即可。
+
 ## 3. 传输矩阵
 
 | 传输 | 入口 | 目标形态 |

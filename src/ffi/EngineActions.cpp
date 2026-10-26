@@ -226,7 +226,15 @@ bool register_one(
     command::ActionRegistry& actions, ActionSpec spec, command::ActionHandler handler
 ) {
     spec.affinity = ThreadAffinity::render;
-    return actions.register_action(std::move(spec), std::move(handler));
+    /*
+     * 走声明+绑定两步而不是 register_action(spec, handler) 一步到位：
+     * 引擎自己就是“先安装契约、再绑执行体”的第一个客户，机制因此是承重的，
+     * 而不是留给假想宿主的旁门。名字必须在 move 之前取（同 emplace 那个坑）；
+     * handler 为空时 bind 会失败，整项注册失败→引擎创建报错，不会留半截契约。
+     */
+    const std::string name = spec.name;
+    if (!actions.declare(std::move(spec))) return false;
+    return actions.bind(name, std::move(handler));
 }
 
 /// {"字段","类型"} 列表 → {字段:{"type":类型}}；状态字段几乎都是标量。

@@ -53,7 +53,8 @@ struct ActionSpec {
 struct ActionResult {
     /// 由动作声明的不变量决定；被拒绝或未生效的变更必须为 false。
     bool ok = false;
-    /// 机器可读的失败类别：unknown_action / invalid_params / rejected（默认）。
+    /// 机器可读的失败类别：unknown_action / invalid_params /
+    /// unsupported_here / rejected（默认）。
     /// 传输层据此映射到各自的错误类型（Dart 异常、JSON-RPC code、MCP isError）。
     std::string code;
     /// 提交后的状态片段（before/after 至少给出 after）。
@@ -71,7 +72,26 @@ using ActionHandler = std::function<ActionResult(const nlohmann::json& params)>;
 class ActionRegistry {
 public:
     /// 注册动作。名字已存在、或 handler 为空时返回 false（不覆盖已有语义）。
+    /// 只需要“声明契约而不在本宿主执行”时用 declare()。
     bool register_action(ActionSpec spec, ActionHandler handler);
+
+    /*
+     * 契约与执行分开注册（多宿主一致性的关键）。
+     *
+     * 名字、schema、affinity 是跨宿主必须一致的「契约」；handler 只能碰本宿主
+     * 拥有的东西（引擎动作绑定 EngineHost，其他前端绑定自己的 sink）。两边
+     * 分开后，新前端可以原样安装同一份 catalog，只为自己真正能做的动作
+     * 绑 handler，做不了的由 invoke 统一报 unsupported_here——既不复制第二
+     * 份动作表，也不把不支持当成成功。
+     */
+    /// 只登记契约（无 handler）。空名/重名返回 false。
+    bool declare(ActionSpec spec);
+
+    /// 给已登记的动作绑定本宿主的执行体；未登记或重复绑定返回 false。
+    bool bind(std::string_view name, ActionHandler handler);
+
+    /// 本宿主是否已经为该动作绑定了执行体。
+    [[nodiscard]] bool bound(std::string_view name) const;
 
     [[nodiscard]] bool contains(std::string_view name) const;
     [[nodiscard]] std::size_t size() const;
@@ -82,7 +102,8 @@ public:
     /// 单个动作的完整描述（含两份 schema）；未注册返回 null。
     [[nodiscard]] nlohmann::json describe(std::string_view name) const;
 
-    /// 唯一执行入口。未注册 → ok=false，error="unknown action: <name>"。
+    /// 唯一执行入口。未注册 → ok=false，error="unknown action: <name>"；
+    /// 只声明未绑定（契约存在但本宿主做不到）→ code="unsupported_here"。
     [[nodiscard]] ActionResult invoke(
         std::string_view name,
         const nlohmann::json& params

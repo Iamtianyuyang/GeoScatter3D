@@ -535,3 +535,87 @@ TEST_CASE("TCP round trip: actions.list and actions.invoke over 127.0.0.1", "[co
 
     plane.stop();
 }
+
+TEST_CASE("Dispatcher: catalog-only host lists the same actions and refuses them", "[control_plane][actions]") {
+    /*
+     * 多宿主一致性的最小可验证形态：契约（名字+schema）跨宿主必须完全相同，
+     * 能力差异通过 bound/unsupported_here 如实暴露。这里用同一份 spec 分别
+     * 装到「绑定了执行体的宿主」和「只安装契约的宿主」上，比对两侧清单。
+     */
+    AppState state;
+    ComponentRegistry registry = make_registry(state);
+
+    gs3d::command::ActionRegistry bound_host;
+    gs3d::command::ActionRegistry catalog_host;
+    for (const char* name : {"camera.input", "camera.reset", "diagnostics.get"}) {
+        REQUIRE(bound_host.declare(make_demo_spec(name)));
+        REQUIRE(bound_host.bind(name, [](const nlohmann::json&) {
+            gs3d::command::ActionResult result;
+            result.ok = true;
+            result.state = {{"applied", true}};
+            return result;
+        }));
+        REQUIRE(catalog_host.declare(make_demo_spec(name)));
+    }
+
+    ControlDispatcher bound_dispatcher(registry, {}, &bound_host);
+    ControlDispatcher thin_dispatcher(registry, {}, &catalog_host);
+
+    const auto bound_list = bound_dispatcher.handle_request(
+        1, R"({"jsonrpc":"2.0","id":1,"method":"actions.list"})"
+    );
+    const auto thin_list = thin_dispatcher.handle_request(
+        1, R"({"jsonrpc":"2.0","id":2,"method":"actions.list"})"
+    );
+    REQUIRE(bound_list.has_value());
+    REQUIRE(thin_list.has_value());
+    const nlohmann::json bound_actions =
+        nlohmann::json::parse(bound_list->payload)["result"]["actions"];
+    const nlohmann::json thin_actions =
+        nlohmann::json::parse(thin_list->payload)["result"]["actions"];
+    REQUIRE(bound_actions.size() == thin_actions.size());
+    for (nlohmann::json::size_type i = 0; i < bound_actions.size(); ++i) {
+        // 动作名与 affinity 必须一致；差别只在 bound。
+        CHECK(bound_actions[i]["name"] == thin_actions[i]["name"]);
+        CHECK(bound_actions[i]["affinity"] == thin_actions[i]["affinity"]);
+        CHECK(bound_actions[i]["bound"] == true);
+        CHECK(thin_actions[i]["bound"] == false);
+    }
+
+    // 契约里有、本宿主做不了 → unsupported_here（不是成功，也不是 unknown）。
+    const auto refused = thin_dispatcher.handle_request(
+        1,
+        R"({"jsonrpc":"2.0","id":3,"method":"actions.invoke",
+            "params":{"action":"camera.reset"}})"
+    );
+    REQUIRE(refused.has_value());
+    const nlohmann::json refused_body =
+        nlohmann::json::parse(refused->payload)["result"];
+    CHECK(refused_body["ok"] == false);
+    CHECK(refused_body["code"] == "unsupported_here");
+
+    // 但同一个动作在绑定了执行体的宿主上必须成功。
+    const auto accepted = bound_dispatcher.handle_request(
+        1,
+        R"({"jsonrpc":"2.0","id":4,"method":"actions.invoke",
+            "params":{"action":"camera.reset"}})"
+    );
+    REQUIRE(accepted.has_value());
+    const nlohmann::json accepted_body =
+        nlohmann::json::parse(accepted->payload)["result"];
+    CHECK(accepted_body["ok"] == true);
+
+    // 未注册动作在两种宿主上都报 unknown_action（语义不随宿主变）。
+    for (ControlDispatcher* dispatcher : {&bound_dispatcher, &thin_dispatcher}) {
+        const auto unknown = dispatcher->handle_request(
+            1,
+            R"({"jsonrpc":"2.0","id":5,"method":"actions.invoke",
+                "params":{"action":"camera.ghost"}})"
+        );
+        REQUIRE(unknown.has_value());
+        const nlohmann::json body =
+            nlohmann::json::parse(unknown->payload)["result"];
+        CHECK(body["ok"] == false);
+        CHECK(body["code"] == "unknown_action");
+    }
+}

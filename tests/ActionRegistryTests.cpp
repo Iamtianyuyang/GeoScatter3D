@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <string>
 
 using gs3d::command::ActionResult;
@@ -12,7 +13,9 @@ using gs3d::command::to_json;
 
 namespace {
 
-ActionSpec make_spec(std::string name, ThreadAffinity affinity = ThreadAffinity::main) {
+ActionSpec make_spec(
+    std::string name, ThreadAffinity affinity = ThreadAffinity::main
+) {
     ActionSpec spec;
     spec.name = std::move(name);
     spec.summary = "测试动作";
@@ -258,4 +261,79 @@ TEST_CASE("validate_envelope_state is permissive when nothing was declared") {
     CHECK_FALSE(gs3d::command::validate_envelope_state(
         nlohmann::json::object(), nullptr
     ).has_value());
+}
+
+TEST_CASE("Declared-only actions keep the contract but refuse execution", "[catalog]") {
+    /*
+     * 多宿主一致性的机制：契约（名字+schema+affinity）跨宿主必须相同，
+     * 执行体只能碰本宿主拥有的东西。所以声明与绑定分开，做不了的动作
+     * 由 invoke 统一报 unsupported_here。
+     */
+    ActionRegistry catalog_only;
+    REQUIRE(catalog_only.declare(make_spec("camera.reset")));
+    CHECK(catalog_only.contains("camera.reset"));
+    CHECK_FALSE(catalog_only.bound("camera.reset"));
+
+    const ActionResult result =
+        catalog_only.invoke("camera.reset", nlohmann::json::object());
+    CHECK_FALSE(result.ok);
+    CHECK(result.code == "unsupported_here");
+    // 不能报成 unknown_action：动作名是对的，只是本宿主驱动不了它。
+    CHECK(result.code != "unknown_action");
+
+    // 契约仍然完整可见：list/describe 与绑定了执行体的宿主给出同样的名字。
+    const nlohmann::json listed = catalog_only.list();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0]["name"] == "camera.reset");
+    CHECK(listed[0]["bound"] == false);
+    CHECK(catalog_only.describe("camera.reset")["bound"] == false);
+}
+
+TEST_CASE("Binding requires a prior declaration and happens at most once", "[catalog]") {
+    ActionRegistry registry;
+    // 没声明过就绑：拒绝（否则会凭空造出一个没有 schema 的动作）。
+    CHECK_FALSE(registry.bind("camera.reset", echo_handler));
+    CHECK_FALSE(registry.contains("camera.reset"));
+
+    REQUIRE(registry.declare(make_spec("camera.reset")));
+    REQUIRE(registry.bind("camera.reset", echo_handler));
+    CHECK(registry.bound("camera.reset"));
+
+    // 重复绑定必须失败：偷换执行体会让已发布的行为悄悄改变。
+    CHECK_FALSE(registry.bind("camera.reset", echo_handler));
+    // declare 重名同样失败，契约不会被第二份声明覆盖。
+    CHECK_FALSE(registry.declare(make_spec("camera.reset")));
+    CHECK(registry.size() == 1);
+
+    // 空 handler 既不是合法声明也不是合法绑定。
+    ActionRegistry other;
+    CHECK_FALSE(other.declare(make_spec("")));
+    CHECK_FALSE(other.bind("camera.reset", nullptr));
+}
+
+TEST_CASE("A second host with the same catalog reports the same action set", "[catalog]") {
+    ActionRegistry engine_host;
+    ActionRegistry thin_host;
+    const char* names[] = {"camera.input", "camera.reset", "diagnostics.get"};
+    for (const char* name : names) {
+        REQUIRE(engine_host.declare(make_spec(name)));
+        REQUIRE(engine_host.bind(name, echo_handler));
+        // 另一宿主只安装契约，不驱动渲染线程。
+        REQUIRE(thin_host.declare(make_spec(name)));
+    }
+
+    const nlohmann::json engine_list = engine_host.list();
+    const nlohmann::json thin_list = thin_host.list();
+    REQUIRE(engine_list.size() == thin_list.size());
+    for (std::size_t i = 0; i < engine_list.size(); ++i) {
+        const nlohmann::json& engine_entry = engine_list[i];
+        const nlohmann::json& thin_entry = thin_list[i];
+        CHECK(engine_entry["name"] == thin_entry["name"]);
+        CHECK(engine_entry["affinity"] == thin_entry["affinity"]);
+        CHECK(engine_entry["bound"] == true);
+        CHECK(thin_entry["bound"] == false);
+        // describe 给出的 schema 必须逐字段相同：契约只有一份。
+        CHECK(engine_host.describe(engine_entry["name"])["params_schema"] ==
+              thin_host.describe(thin_entry["name"])["params_schema"]);
+    }
 }
