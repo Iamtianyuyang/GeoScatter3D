@@ -168,4 +168,43 @@ void main() {
     expect(find.text('2.34 ms'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('hud is a real-blur lens that degrades with the token switch', (
+    tester,
+  ) async {
+    Future<bool> blurs(AppTokens tokens) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(extensions: [tokens]),
+          home: Scaffold(
+            body: TelemetryHud(
+              fps: 60,
+              frameTimeMs: 16.67,
+              visiblePoints: 10000,
+              status: '就绪',
+            ),
+          ),
+        ),
+      );
+      final found = find.byType(BackdropFilter).evaluate().isNotEmpty;
+      await tester.pumpWidget(const SizedBox.shrink());
+      return found;
+    }
+
+    expect(AppTokens.dark.glass.blur.realBlur, isTrue);
+    expect(AppTokens.light.glass.blur.realBlur, isTrue);
+    expect(await blurs(AppTokens.dark), isTrue);
+
+    final degraded = AppTokens.dark.copyWith(
+      glass: AppTokens.dark.glass.copyWith(
+        blur: const AppBlurTokens(
+          lensSigma: 0,
+          chromeSigma: 0,
+          realBlur: false,
+        ),
+      ),
+    );
+    expect(await blurs(degraded), isFalse, reason: '降级开关关掉后浮层也不允许再挂实时模糊');
+    expect(tester.takeException(), isNull);
+  });
 }

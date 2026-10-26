@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/src/layouts/main_shell.dart';
+import 'package:ui_flutter/src/theme/app_theme.dart';
 import 'package:ui_flutter/src/theme/app_tokens.dart';
+import 'package:ui_flutter/src/widgets/glass_surface.dart';
 
 void main() {
   testWidgets('MainShell keeps the viewport as the full-screen base layer', (
@@ -13,22 +15,50 @@ void main() {
 
     await tester.pumpWidget(_testApp(_shell()));
 
-    expect(find.byKey(const ValueKey('top_navigation')), findsOneWidget);
-    expect(find.byKey(const ValueKey('left_tool_rail')), findsOneWidget);
-    expect(find.byKey(const ValueKey('right_tool_rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('top_bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('workspace_dock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('property_dock')), findsOneWidget);
     expect(find.byKey(const ValueKey('center_viewport_panel')), findsOneWidget);
-    expect(find.byKey(const ValueKey('bottom_status_bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('status_strip')), findsOneWidget);
     expect(find.byKey(const ValueKey('telemetry_status_bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('left_project_drawer')), findsNothing);
     expect(find.byKey(const ValueKey('right_property_drawer')), findsNothing);
 
     expect(find.text('GeoScatter 3D'), findsOneWidget);
-    expect(find.text('顶部导航区'), findsOneWidget);
-    expect(find.text('地形扫描演示场景'), findsNothing);
+    expect(find.text('点云工作台'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('left rail opens contextual drawers without resizing viewport', (
+  testWidgets(
+    'workspace dock opens contextual drawers without resizing viewport',
+    (tester) async {
+      tester.view.physicalSize = const Size(1668, 944);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(_testApp(_shell()));
+      final center = find.byKey(const ValueKey('center_viewport_panel'));
+      final initialSize = tester.getSize(center);
+
+      await tester.tap(find.byKey(const ValueKey('dock_project')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('left_project_drawer')), findsOneWidget);
+      expect(_panelText('left_project_drawer', '项目资源'), findsOneWidget);
+      expect(tester.getSize(center), initialSize);
+
+      await tester.tap(find.byKey(const ValueKey('dock_data')));
+      await tester.pump();
+      expect(_panelText('left_project_drawer', '数据图层'), findsOneWidget);
+      expect(_panelText('left_project_drawer', '项目资源'), findsNothing);
+
+      await tester.tap(find.byTooltip('关闭面板'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('left_project_drawer')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('property dock opens the contextual property drawer', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1668, 944);
@@ -36,48 +66,20 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(_testApp(_shell()));
-    final center = find.byKey(const ValueKey('center_viewport_panel'));
-    final initialSize = tester.getSize(center);
 
-    await tester.tap(find.byKey(const ValueKey('rail_project')));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('left_project_drawer')), findsOneWidget);
-    expect(find.text('项目资源'), findsOneWidget);
-    expect(tester.getSize(center), initialSize);
-
-    await tester.tap(find.byKey(const ValueKey('rail_data')));
-    await tester.pump();
-    expect(find.text('数据图层'), findsOneWidget);
-    expect(find.text('项目资源'), findsNothing);
-
-    await tester.tap(find.byTooltip('关闭面板'));
-    await tester.pump();
-    expect(find.byKey(const ValueKey('left_project_drawer')), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('right rail opens the contextual property drawer', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1668, 944);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(_testApp(_shell()));
-
-    await tester.tap(find.byKey(const ValueKey('rail_properties')));
+    await tester.tap(find.byKey(const ValueKey('dock_properties')));
     await tester.pump();
     expect(find.byKey(const ValueKey('right_property_drawer')), findsOneWidget);
-    expect(find.text('属性检查器'), findsOneWidget);
+    expect(_panelText('right_property_drawer', '属性检查器'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('rail_layers')));
+    await tester.tap(find.byKey(const ValueKey('dock_layers')));
     await tester.pump();
-    expect(find.text('图层控制'), findsOneWidget);
-    expect(find.text('属性检查器'), findsNothing);
+    expect(_panelText('right_property_drawer', '图层控制'), findsOneWidget);
+    expect(_panelText('right_property_drawer', '属性检查器'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('collapsed status keeps telemetry and viewport size', (
+  testWidgets('collapsed status strip keeps telemetry and viewport size', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1668, 944);
@@ -88,11 +90,11 @@ void main() {
     final center = find.byKey(const ValueKey('center_viewport_panel'));
     final initialSize = tester.getSize(center);
 
-    await tester.tap(find.byKey(const ValueKey('toggle_bottom_status')));
+    await tester.tap(find.byKey(const ValueKey('toggle_status_strip')));
     await tester.pump();
 
     expect(
-      find.byKey(const ValueKey('bottom_status_collapsed')),
+      find.byKey(const ValueKey('status_strip_collapsed')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('telemetry_status_bar')), findsOneWidget);
@@ -117,21 +119,21 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('rail_project')));
+    await tester.tap(find.byKey(const ValueKey('dock_project')));
     await tester.pump();
     expect(find.byKey(const ValueKey('left_project_drawer')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byKey(const ValueKey('toggle_bottom_status')));
+    await tester.tap(find.byKey(const ValueKey('toggle_status_strip')));
     await tester.pump();
     expect(
-      find.byKey(const ValueKey('bottom_status_collapsed')),
+      find.byKey(const ValueKey('status_strip_collapsed')),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('compact layouts default to a collapsed edge status', (
+  testWidgets('compact layouts fold side docks into the bottom dock', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 600);
@@ -140,25 +142,131 @@ void main() {
 
     await tester.pumpWidget(_testApp(_shell()));
 
-    expect(find.byKey(const ValueKey('left_tool_rail')), findsOneWidget);
-    expect(find.byKey(const ValueKey('right_tool_rail')), findsOneWidget);
+    // 宽度低于水位：左右 dock 合并成底部单条，还带一个溢出入口。
+    expect(find.byKey(const ValueKey('workspace_dock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('property_dock')), findsNothing);
+    expect(find.byKey(const ValueKey('dock_more')), findsOneWidget);
+    // 高度低于水位：状态条默认折叠。
     expect(
-      find.byKey(const ValueKey('bottom_status_collapsed')),
+      find.byKey(const ValueKey('status_strip_collapsed')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('center_viewport_panel')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('compact overflow sheet opens the right-side drawers', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_testApp(_shell()));
+
+    await tester.tap(find.byKey(const ValueKey('dock_more')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact_tool_sheet')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('sheet_layers')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact_tool_sheet')), findsNothing);
+    expect(find.byKey(const ValueKey('right_property_drawer')), findsOneWidget);
+    expect(_panelText('right_property_drawer', '图层控制'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone portrait stack stays inside the safe area', (
+    tester,
+  ) async {
+    // Android arm64 竖屏（390×844 逻辑像素）。
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_testApp(_shell()));
+    expect(find.byKey(const ValueKey('top_bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('workspace_dock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('status_strip')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('dock_project')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('left_project_drawer')), findsOneWidget);
+    // 面板是底部浮层，不能顶穿顶栏。
+    final panel = tester.getRect(
+      find.byKey(const ValueKey('left_project_drawer')),
+    );
+    final topBar = tester.getRect(find.byKey(const ValueKey('top_bar')));
+    expect(panel.top, greaterThanOrEqualTo(topBar.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('theme toggle flips dark and light token sets', (tester) async {
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final controller = AppThemeController(mode: ThemeMode.dark);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_testApp(_shell(), controller: controller));
+
+    final context = tester.element(find.byType(MainShell));
+    expect(context.tokens, same(AppTokens.dark));
+
+    await tester.tap(find.byKey(const ValueKey('theme_mode_toggle')));
+    await tester.pumpAndSettle();
+
+    expect(controller.mode, ThemeMode.light);
+    expect(
+      tester.element(find.byType(MainShell)).tokens,
+      same(AppTokens.light),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('static chrome never stacks a live backdrop blur', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_testApp(_shell()));
+    await tester.tap(find.byKey(const ValueKey('dock_project')));
+    await tester.pumpAndSettle();
+
+    // 静态 chrome（顶栏 / dock / 面板 / 状态条）只用模拟玻璃。
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(
+      tester
+          .widgetList<GlassSurface>(find.byType(GlassSurface))
+          .every((surface) => surface.tier == GlassTier.chrome),
+      isTrue,
+    );
+    expect(AppTokens.dark.glass.blur.chromeSigma, 0);
+    expect(AppTokens.light.glass.blur.chromeSigma, 0);
+  });
 }
 
 Widget _shell() => const MainShell(viewport: SizedBox.expand());
 
-Widget _testApp(Widget home) {
-  return MaterialApp(
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      extensions: const [AppTokens.dark],
+/// 面板标题在顶栏也会出现，断言必须限定在面板内部。
+Finder _panelText(String panelKey, String text) => find.descendant(
+  of: find.byKey(ValueKey(panelKey)),
+  matching: find.text(text),
+);
+
+Widget _testApp(Widget home, {AppThemeController? controller}) {
+  final scope = controller ?? AppThemeController(mode: ThemeMode.dark);
+  final app = ListenableBuilder(
+    listenable: scope,
+    builder: (context, child) => MaterialApp(
+      theme: buildAppTheme(AppTokens.light, Brightness.light),
+      darkTheme: buildAppTheme(AppTokens.dark, Brightness.dark),
+      themeMode: scope.mode,
+      home: home,
     ),
-    home: home,
   );
+  return AppThemeScope(controller: scope, child: app);
 }

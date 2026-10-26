@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/src/ffi/geoscatter3d_service.dart';
+import 'package:ui_flutter/src/theme/app_tokens.dart';
+import 'package:ui_flutter/src/widgets/glass_surface.dart';
 import 'package:ui_flutter/src/widgets/viewport_canvas.dart';
 import 'support/fake_engine.dart';
 import 'support/fake_present_surface.dart';
@@ -130,6 +132,32 @@ void main() {
 
     expect(find.byKey(const ValueKey('telemetry_hud')), findsNothing);
     expect(find.byKey(const ValueKey('viewport_gestures')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('viewport control bar is glass chrome, not a hardcoded panel', (
+    tester,
+  ) async {
+    final service = GeoScatter3dService(engine: FakeEngine());
+    addTearDown(service.dispose);
+    await service.initialize();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(extensions: const [AppTokens.dark]),
+        home: Scaffold(body: ViewportCanvas(service: service, embedded: true)),
+      ),
+    );
+
+    final lenses = tester
+        .widgetList<GlassSurface>(find.byType(GlassSurface))
+        .where((surface) => surface.tier == GlassTier.lens)
+        .toList();
+    expect(lenses, hasLength(1), reason: '视口只保留一条玻璃控制浮层');
+    // lensSigma > 0 且开关打开时才允许实时模糊，且只有一层。
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(AppTokens.dark.glass.blur.lensSigma, greaterThan(0));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

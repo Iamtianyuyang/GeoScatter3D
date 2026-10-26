@@ -1,6 +1,6 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/app_tokens.dart';
+import 'glass_surface.dart';
 
 /// 浅色玻璃测绘仪器风格的实时遥测浮层。
 class TelemetryHud extends StatelessWidget {
@@ -35,106 +35,75 @@ class TelemetryHud extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: tokens.sizes.hudMaxWidth),
-      child: ClipRRect(
+      child: GlassSurface(
         key: const Key('telemetry_hud'),
-        borderRadius: tokens.radii.panelRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: tokens.effects.hudBlur,
-            sigmaY: tokens.effects.hudBlur,
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [colors.hudSurfaceTop, colors.hudSurfaceBottom],
-              ),
-              borderRadius: tokens.radii.panelRadius,
-              border: Border.all(
-                color: colors.hudBorder,
-                width: tokens.effects.hairline,
-              ),
-              boxShadow: [tokens.effects.panelShadow],
-            ),
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spacing.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        tier: GlassTier.lens,
+        padding: EdgeInsets.all(tokens.spacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'GEOSCATTER 3D',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: typography.brand.copyWith(
-                                color: colors.textPrimary,
-                              ),
-                            ),
-                            SizedBox(height: tokens.spacing.sm),
-                            Text(
-                              transport,
-                              key: const ValueKey('viewport_render_path'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: typography.meta.copyWith(
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        'GEOSCATTER 3D',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.brand.copyWith(
+                          color: colors.textPrimary,
                         ),
                       ),
-                      SizedBox(width: tokens.spacing.md),
-                      _StatusPill(label: status, isReady: isReady),
+                      SizedBox(height: tokens.spacing.sm),
+                      Text(
+                        transport,
+                        key: const ValueKey('viewport_render_path'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.meta.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
-                  SizedBox(height: tokens.spacing.md),
-                  _PrimaryMetrics(fps: fps, frameTimeMs: frameTimeMs),
-                  SizedBox(height: tokens.spacing.md),
-                  Container(
-                    height: tokens.effects.hairline,
-                    color: colors.hudDivider,
-                  ),
-                  SizedBox(height: tokens.spacing.md),
-                  _SecondaryMetrics(
-                    visiblePoints: visiblePoints,
-                    renderTimeMs: renderTimeMs,
-                  ),
-                  SizedBox(height: tokens.spacing.md),
-                  Container(
-                    height: tokens.effects.hairline,
-                    color: colors.hudDivider,
-                  ),
-                  SizedBox(height: tokens.spacing.sm),
-                  if (lodSummary.isNotEmpty) ...[
-                    Text(
-                      lodSummary,
-                      key: const ValueKey('viewport_lod'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: typography.meta.copyWith(
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                    SizedBox(height: tokens.spacing.xs),
-                  ],
-                  Text(
-                    gpuName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.meta.copyWith(color: colors.textMuted),
-                  ),
-                ],
-              ),
+                ),
+                SizedBox(width: tokens.spacing.md),
+                _StatusPill(label: status, isReady: isReady),
+              ],
             ),
-          ),
+            SizedBox(height: tokens.spacing.md),
+            _PrimaryMetrics(fps: fps, frameTimeMs: frameTimeMs),
+            SizedBox(height: tokens.spacing.md),
+            Container(height: tokens.sizes.hairline, color: colors.divider),
+            SizedBox(height: tokens.spacing.md),
+            _SecondaryMetrics(
+              visiblePoints: visiblePoints,
+              renderTimeMs: renderTimeMs,
+            ),
+            SizedBox(height: tokens.spacing.md),
+            Container(height: tokens.sizes.hairline, color: colors.divider),
+            SizedBox(height: tokens.spacing.sm),
+            if (lodSummary.isNotEmpty) ...[
+              Text(
+                lodSummary,
+                key: const ValueKey('viewport_lod'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: typography.meta.copyWith(color: colors.textSecondary),
+              ),
+              SizedBox(height: tokens.spacing.xs),
+            ],
+            Text(
+              gpuName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: typography.meta.copyWith(color: colors.textMuted),
+            ),
+          ],
         ),
       ),
     );
@@ -214,7 +183,7 @@ class TelemetryStatusBar extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: typography.meta.copyWith(
-                      color: colors.chromeTextSecondary,
+                      color: colors.textSecondary,
                     ),
                   ),
                   if (!dense) ...[
@@ -223,9 +192,7 @@ class TelemetryStatusBar extends StatelessWidget {
                       gpuName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: typography.meta.copyWith(
-                        color: colors.chromeTextMuted,
-                      ),
+                      style: typography.meta.copyWith(color: colors.textMuted),
                     ),
                   ],
                 ],
@@ -241,9 +208,7 @@ class TelemetryStatusBar extends StatelessWidget {
                   ' · 引擎 ${renderTimeMs > 0 ? renderTimeMs.toStringAsFixed(2) : '--'} ms',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: typography.status.copyWith(
-                    color: colors.chromeTextPrimary,
-                  ),
+                  style: typography.status.copyWith(color: colors.textPrimary),
                 ),
               )
             else ...[
@@ -273,9 +238,7 @@ class TelemetryStatusBar extends StatelessWidget {
                     lodSummary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: typography.meta.copyWith(
-                      color: colors.chromeTextMuted,
-                    ),
+                    style: typography.meta.copyWith(color: colors.textMuted),
                   ),
                 ),
               ],
@@ -297,10 +260,8 @@ class _StatusLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final colors = tokens.colors;
-    final dot = isReady ? colors.statusReady : colors.chromeTextMuted;
-    final foreground = isReady
-        ? colors.chromeTextPrimary
-        : colors.chromeTextSecondary;
+    final dot = isReady ? colors.statusReady : colors.textMuted;
+    final foreground = isReady ? colors.textPrimary : colors.textSecondary;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -349,7 +310,7 @@ class _InlineTelemetryMetric extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: tokens.typography.value.copyWith(
-              color: accent ? colors.chromeAccent : colors.chromeTextPrimary,
+              color: accent ? colors.accent : colors.textPrimary,
             ),
           ),
           SizedBox(height: tokens.spacing.xs),
@@ -357,9 +318,7 @@ class _InlineTelemetryMetric extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: tokens.typography.meta.copyWith(
-              color: colors.chromeTextMuted,
-            ),
+            style: tokens.typography.meta.copyWith(color: colors.textMuted),
           ),
         ],
       ),
@@ -375,9 +334,9 @@ class _TelemetryDivider extends StatelessWidget {
     final tokens = context.tokens;
 
     return SizedBox(
-      width: tokens.effects.hairline,
+      width: tokens.sizes.hairline,
       height: tokens.sizes.controlDividerHeight,
-      child: ColoredBox(color: tokens.colors.chromeDivider),
+      child: ColoredBox(color: tokens.colors.divider),
     );
   }
 }
@@ -392,10 +351,8 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final colors = tokens.colors;
-    final surface = isReady
-        ? colors.statusReadySurface
-        : colors.hudSurfaceRaised;
-    final border = isReady ? colors.statusReadyBorder : colors.hudBorder;
+    final surface = isReady ? colors.statusReadySurface : colors.placeholder;
+    final border = isReady ? colors.statusReadyBorder : colors.border;
     final foreground = isReady ? colors.statusReadyText : colors.textSecondary;
     final dot = isReady ? colors.statusReady : colors.textMuted;
 
@@ -408,7 +365,7 @@ class _StatusPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: surface,
         borderRadius: tokens.radii.pillRadius,
-        border: Border.all(color: border, width: tokens.effects.hairline),
+        border: Border.all(color: border, width: tokens.sizes.hairline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -512,10 +469,7 @@ class _PrimaryMetrics extends StatelessWidget {
             children: [
               fpsBlock,
               SizedBox(height: tokens.spacing.md),
-              Container(
-                height: tokens.effects.hairline,
-                color: colors.hudDivider,
-              ),
+              Container(height: tokens.sizes.hairline, color: colors.divider),
               SizedBox(height: tokens.spacing.md),
               frameBlock,
             ],
@@ -527,9 +481,9 @@ class _PrimaryMetrics extends StatelessWidget {
             Expanded(child: fpsBlock),
             SizedBox(width: tokens.spacing.xl),
             Container(
-              width: tokens.effects.hairline,
+              width: tokens.sizes.hairline,
               height: tokens.sizes.metricDividerHeight,
-              color: colors.hudDivider,
+              color: colors.divider,
             ),
             SizedBox(width: tokens.spacing.xl),
             Expanded(child: frameBlock),
@@ -579,10 +533,7 @@ class _SecondaryMetrics extends StatelessWidget {
               points,
               if (engine != null) ...[
                 SizedBox(height: tokens.spacing.md),
-                Container(
-                  height: tokens.effects.hairline,
-                  color: colors.hudDivider,
-                ),
+                Container(height: tokens.sizes.hairline, color: colors.divider),
                 SizedBox(height: tokens.spacing.md),
                 engine,
               ],
@@ -595,9 +546,9 @@ class _SecondaryMetrics extends StatelessWidget {
             Expanded(child: points),
             SizedBox(width: tokens.spacing.xl),
             Container(
-              width: tokens.effects.hairline,
+              width: tokens.sizes.hairline,
               height: tokens.sizes.metricDividerHeight,
-              color: colors.hudDivider,
+              color: colors.divider,
             ),
             SizedBox(width: tokens.spacing.xl),
             Expanded(child: engine),

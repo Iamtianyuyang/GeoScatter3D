@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// GeoScatter3D 的语义视觉令牌。
+/// GeoScatter3D 的语义视觉令牌（「small & beautiful · 流体玻璃」）。
 ///
-/// Widget 只描述结构；颜色、间距、圆角和字体统一从这里读取，避免局部值
-/// 在后续迭代中漂移。
+/// Widget 只描述结构；颜色、间距、圆角、材质、阴影、动效时长与字体统一从
+/// 这里读取，避免局部值在后续迭代中漂移。规范正文见
+/// `docs/frontend-design-system.md`，其中每个视觉值都能在本文件找到对应字段。
+///
+/// 令牌按主题各一份：[dark] 与 [light]，由 `ThemeMode` 在调用时解析。
+/// Widget 不允许出现 `Theme.of(context).brightness == Brightness.dark` 分支。
 @immutable
 class AppTokens extends ThemeExtension<AppTokens> {
   const AppTokens({
@@ -12,77 +16,73 @@ class AppTokens extends ThemeExtension<AppTokens> {
     required this.radii,
     required this.sizes,
     required this.typography,
-    required this.effects,
+    required this.glass,
+    required this.motion,
   });
 
+  /// 深色主题：视口为暗场，chrome 为低明度玻璃。
   static const dark = AppTokens(
     colors: AppColorTokens(
-      viewport: Color(0xFF08131F),
-      shellBackground: Color(0xFFF2F6FA),
-      chromeSurface: Color(0xF21A2028),
-      chromeSurfaceRaised: Color(0xFF242C36),
-      chromeBorder: Color(0x33FFFFFF),
-      chromeDivider: Color(0x26FFFFFF),
-      chromeTextPrimary: Color(0xFFF1F5F8),
-      chromeTextSecondary: Color(0xFFA9B6C4),
-      chromeTextMuted: Color(0xFF788696),
-      chromeAccent: Color(0xFF38A8E0),
-      chromeAccentSoft: Color(0x332FA9E3),
-      hudSurface: Color(0xFFFFFFFF),
-      hudSurfaceTop: Color(0xFFFFFFFF),
-      hudSurfaceBottom: Color(0xFFFFFFFF),
-      hudSurfaceRaised: Color(0xFFFFFFFF),
-      hudBorder: Color(0xFFE6EDF4),
-      hudDivider: Color(0xFFD7E0E8),
-      accent: Color(0xFF0B86C4),
-      accentSoft: Color(0x240B86C4),
-      statusReady: Color(0xFF0B8F35),
-      statusReadySurface: Color(0xFFE8F9ED),
-      statusReadyBorder: Color(0xFFC5F0CF),
-      statusReadyText: Color(0xFF123C23),
-      textPrimary: Color(0xFF0D1B2A),
-      textSecondary: Color(0xFF556575),
-      textMuted: Color(0xFF5F6E7D),
-      placeholder: Color(0xFFE6ECF3),
-      error: Color(0xFFE5484D),
+      viewport: Color(0xFF060E16),
+      border: Color(0x26FFFFFF),
+      divider: Color(0x1FFFFFFF),
+      textPrimary: Color(0xFFF2F6FA),
+      textSecondary: Color(0xFFA7B6C6),
+      textMuted: Color(0xFF74849A),
+      accent: Color(0xFF57C2F5),
+      accentSoft: Color(0x3357C2F5),
+      placeholder: Color(0xFF2A3644),
+      statusReady: Color(0xFF4ADE80),
+      statusReadySurface: Color(0xE61B3328),
+      statusReadyBorder: Color(0x4D4ADE80),
+      statusReadyText: Color(0xFFDCF7E6),
+      error: Color(0xFFFF6B70),
     ),
     spacing: AppSpacingTokens(xs: 4, sm: 8, md: 12, lg: 16, xl: 24),
-    radii: AppRadiusTokens(control: 12, panel: 24, pill: 999),
+    radii: AppRadiusTokens(
+      chip: 10,
+      control: 12,
+      dock: 20,
+      panel: 24,
+      pill: 999,
+    ),
     sizes: AppSizeTokens(
-      hudMaxWidth: 260,
-      controlBarMaxWidth: 620,
-      debugStatsMaxWidth: 400,
+      hudMaxWidth: 264,
+      controlBarMaxWidth: 560,
+      debugStatsMaxWidth: 360,
       tapTarget: 44,
       statusDot: 7,
-      accentRail: 3,
-      controlDividerHeight: 28,
-      controlButtonSize: 40,
+      hairline: 1,
+      progressStroke: 2,
+      errorIcon: 44,
+      controlDividerHeight: 24,
+      controlButtonSize: 36,
       controlIconSize: 20,
-      metricDividerHeight: 48,
+      metricDividerHeight: 40,
       metricStackScaleThreshold: 1.3,
-      shellHeaderHeight: 56,
-      shellFooterHeight: 56,
-      shellFooterCollapsedHeight: 44,
-      shellPanelRailWidth: 48,
-      shellDrawerWidth: 320,
-      shellSidebarBreakpoint: 900,
-      shellFooterBreakpoint: 650,
-      navItemHeight: 44,
-      placeholderBarHeight: 12,
-      lodBarHeight: 14,
+      topBarHeight: 48,
+      dockThickness: 48,
+      statusStripHeight: 40,
+      statusStripCollapsedHeight: 32,
+      panelMaxWidth: 312,
+      panelMaxHeightFactor: 0.52,
+      placeholderBarHeight: 10,
+      compactBreakpoint: 900,
+      shortBreakpoint: 620,
     ),
     typography: AppTypographyTokens(
       brand: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 12,
+        fontSize: 11,
         fontWeight: FontWeight.w800,
         height: 1,
+        letterSpacing: 1.2,
       ),
       metricHero: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 32,
+        fontSize: 30,
         fontWeight: FontWeight.w800,
         height: 0.9,
       ),
@@ -96,14 +96,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
       metricUnit: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 13,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
         height: 1.1,
       ),
       value: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
         height: 1.15,
       ),
@@ -124,50 +124,309 @@ class AppTokens extends ThemeExtension<AppTokens> {
       status: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 13,
+        fontSize: 12,
         fontWeight: FontWeight.w600,
         height: 1.1,
       ),
       shellBrand: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 20,
+        fontSize: 17,
         fontWeight: FontWeight.w800,
         height: 1.1,
+        letterSpacing: -0.2,
       ),
       sectionTitle: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
         height: 1.2,
       ),
       navLabel: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: FontWeight.w500,
         height: 1.2,
       ),
     ),
-    effects: AppEffectTokens(
-      hudBlur: 20,
+    glass: AppGlassTokens(
+      material: AppMaterialTokens(
+        chromeFill: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xD11A2430), Color(0xD1141D27)],
+        ),
+        chromeFillStrong: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xE6273341), Color(0xE61C2632)],
+        ),
+        lensFill: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xB32C3947), Color(0xB3202A36)],
+        ),
+        scrim: Color(0x99030A11),
+      ),
+      blur: AppBlurTokens(lensSigma: 18, chromeSigma: 0, realBlur: true),
+      highlight: AppHighlightTokens(
+        specular: Color(0x5CFFFFFF),
+        rim: Color(0x80000712),
+        rimWidth: 1,
+        sheen: Color(0xFFFFFFFF),
+        sheenOpacity: 0.07,
+        noise: Color(0xFFFFFFFF),
+        noiseOpacity: 0.03,
+        noiseCell: 4,
+      ),
+      elevation: AppElevationTokens(
+        dock: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x6600050C),
+            blurRadius: 24,
+            spreadRadius: -2,
+            offset: Offset(0, 10),
+          ),
+        ],
+        panel: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x7300050C),
+            blurRadius: 32,
+            spreadRadius: -4,
+            offset: Offset(0, 14),
+          ),
+        ],
+        lens: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x5900050C),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
+        control: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x4D00050C),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+    ),
+    motion: AppMotionTokens(
+      fast: Duration(milliseconds: 120),
+      base: Duration(milliseconds: 200),
+      slow: Duration(milliseconds: 320),
+      standard: Curves.easeOutCubic,
+      emphasized: Curves.easeOutQuint,
+      panelSlide: Offset(0, 10),
+      railRise: 6,
+    ),
+  );
+
+  /// 浅色主题：视口仍由引擎出图，chrome 为高明度玻璃（白色高光 + 深色文字）。
+  static const light = AppTokens(
+    colors: AppColorTokens(
+      viewport: Color(0xFFE9EFF6),
+      border: Color(0x1A0F172A),
+      divider: Color(0x170F172A),
+      textPrimary: Color(0xFF0C1824),
+      textSecondary: Color(0xFF4A5A6B),
+      textMuted: Color(0xFF6C7C8C),
+      accent: Color(0xFF0A7CBB),
+      accentSoft: Color(0x1F0A7CBB),
+      placeholder: Color(0xFFDDE6EF),
+      statusReady: Color(0xFF12A150),
+      statusReadySurface: Color(0xFFE4F7EB),
+      statusReadyBorder: Color(0xFFB2E6C6),
+      statusReadyText: Color(0xFF0A3A22),
+      error: Color(0xFFD93A3F),
+    ),
+    spacing: AppSpacingTokens(xs: 4, sm: 8, md: 12, lg: 16, xl: 24),
+    radii: AppRadiusTokens(
+      chip: 10,
+      control: 12,
+      dock: 20,
+      panel: 24,
+      pill: 999,
+    ),
+    sizes: AppSizeTokens(
+      hudMaxWidth: 264,
+      controlBarMaxWidth: 560,
+      debugStatsMaxWidth: 360,
+      tapTarget: 44,
+      statusDot: 7,
       hairline: 1,
-      panelShadow: BoxShadow(
-        color: Color(0x294C6B8A),
-        blurRadius: 28,
-        offset: Offset(0, 14),
+      progressStroke: 2,
+      errorIcon: 44,
+      controlDividerHeight: 24,
+      controlButtonSize: 36,
+      controlIconSize: 20,
+      metricDividerHeight: 40,
+      metricStackScaleThreshold: 1.3,
+      topBarHeight: 48,
+      dockThickness: 48,
+      statusStripHeight: 40,
+      statusStripCollapsedHeight: 32,
+      panelMaxWidth: 312,
+      panelMaxHeightFactor: 0.52,
+      placeholderBarHeight: 10,
+      compactBreakpoint: 900,
+      shortBreakpoint: 620,
+    ),
+    typography: AppTypographyTokens(
+      brand: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        height: 1,
+        letterSpacing: 1.2,
       ),
-      controlShadow: BoxShadow(
-        color: Color(0x244C6B8A),
-        blurRadius: 16,
-        offset: Offset(0, 7),
+      metricHero: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 30,
+        fontWeight: FontWeight.w800,
+        height: 0.9,
       ),
-      chromeShadow: BoxShadow(
-        color: Color(0x66000000),
-        blurRadius: 26,
-        offset: Offset(0, 12),
+      metric: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        height: 1.1,
       ),
+      metricUnit: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        height: 1.1,
+      ),
+      value: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        height: 1.15,
+      ),
+      label: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        height: 1.2,
+      ),
+      meta: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        height: 1.25,
+      ),
+      status: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        height: 1.1,
+      ),
+      shellBrand: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 17,
+        fontWeight: FontWeight.w800,
+        height: 1.1,
+        letterSpacing: -0.2,
+      ),
+      sectionTitle: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        height: 1.2,
+      ),
+      navLabel: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        height: 1.2,
+      ),
+    ),
+    glass: AppGlassTokens(
+      material: AppMaterialTokens(
+        chromeFill: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xF5FFFFFF), Color(0xE6EEF4FA)],
+        ),
+        chromeFillStrong: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xFAFFFFFF), Color(0xF2F4F8FD)],
+        ),
+        lensFill: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[Color(0xE6FFFFFF), Color(0xD9EDF3FA)],
+        ),
+        scrim: Color(0x66101A26),
+      ),
+      blur: AppBlurTokens(lensSigma: 18, chromeSigma: 0, realBlur: true),
+      highlight: AppHighlightTokens(
+        specular: Color(0xCCFFFFFF),
+        rim: Color(0x1F0B1A2A),
+        rimWidth: 1,
+        sheen: Color(0xFFFFFFFF),
+        sheenOpacity: 0.28,
+        noise: Color(0xFF0B1A2A),
+        noiseOpacity: 0.03,
+        noiseCell: 4,
+      ),
+      elevation: AppElevationTokens(
+        dock: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x1F1A2C42),
+            blurRadius: 24,
+            spreadRadius: -2,
+            offset: Offset(0, 10),
+          ),
+        ],
+        panel: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x291A2C42),
+            blurRadius: 32,
+            spreadRadius: -4,
+            offset: Offset(0, 14),
+          ),
+        ],
+        lens: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x241A2C42),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
+        control: <BoxShadow>[
+          BoxShadow(
+            color: Color(0x1A1A2C42),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+    ),
+    motion: AppMotionTokens(
+      fast: Duration(milliseconds: 120),
+      base: Duration(milliseconds: 200),
+      slow: Duration(milliseconds: 320),
+      standard: Curves.easeOutCubic,
+      emphasized: Curves.easeOutQuint,
+      panelSlide: Offset(0, 10),
+      railRise: 6,
     ),
   );
 
@@ -176,7 +435,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final AppRadiusTokens radii;
   final AppSizeTokens sizes;
   final AppTypographyTokens typography;
-  final AppEffectTokens effects;
+  final AppGlassTokens glass;
+  final AppMotionTokens motion;
 
   @override
   AppTokens copyWith({
@@ -185,7 +445,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     AppRadiusTokens? radii,
     AppSizeTokens? sizes,
     AppTypographyTokens? typography,
-    AppEffectTokens? effects,
+    AppGlassTokens? glass,
+    AppMotionTokens? motion,
   }) {
     return AppTokens(
       colors: colors ?? this.colors,
@@ -193,7 +454,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
       radii: radii ?? this.radii,
       sizes: sizes ?? this.sizes,
       typography: typography ?? this.typography,
-      effects: effects ?? this.effects,
+      glass: glass ?? this.glass,
+      motion: motion ?? this.motion,
     );
   }
 
@@ -206,12 +468,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
       radii: AppRadiusTokens.lerp(radii, other.radii, t),
       sizes: AppSizeTokens.lerp(sizes, other.sizes, t),
       typography: AppTypographyTokens.lerp(typography, other.typography, t),
-      effects: AppEffectTokens.lerp(effects, other.effects, t),
+      glass: AppGlassTokens.lerp(glass, other.glass, t),
+      motion: AppMotionTokens.lerp(motion, other.motion, t),
     );
   }
 }
 
 extension AppTokensContext on BuildContext {
+  /// 当前主题的令牌。必须在使用点解析（不要在 `build()` 之外缓存）。
   AppTokens get tokens =>
       Theme.of(this).extension<AppTokens>() ?? AppTokens.dark;
 }
@@ -220,114 +484,57 @@ extension AppTokensContext on BuildContext {
 class AppColorTokens {
   const AppColorTokens({
     required this.viewport,
-    required this.shellBackground,
-    required this.chromeSurface,
-    required this.chromeSurfaceRaised,
-    required this.chromeBorder,
-    required this.chromeDivider,
-    required this.chromeTextPrimary,
-    required this.chromeTextSecondary,
-    required this.chromeTextMuted,
-    required this.chromeAccent,
-    required this.chromeAccentSoft,
-    required this.hudSurface,
-    required this.hudSurfaceTop,
-    required this.hudSurfaceBottom,
-    required this.hudSurfaceRaised,
-    required this.hudBorder,
-    required this.hudDivider,
+    required this.border,
+    required this.divider,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.textMuted,
     required this.accent,
     required this.accentSoft,
+    required this.placeholder,
     required this.statusReady,
     required this.statusReadySurface,
     required this.statusReadyBorder,
     required this.statusReadyText,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.textMuted,
-    required this.placeholder,
     required this.error,
   });
 
+  /// 画布底色（视口 letterbox 与 Scaffold 背景）。
   final Color viewport;
-  final Color shellBackground;
-  final Color chromeSurface;
-  final Color chromeSurfaceRaised;
-  final Color chromeBorder;
-  final Color chromeDivider;
-  final Color chromeTextPrimary;
-  final Color chromeTextSecondary;
-  final Color chromeTextMuted;
-  final Color chromeAccent;
-  final Color chromeAccentSoft;
-  final Color hudSurface;
-  final Color hudSurfaceTop;
-  final Color hudSurfaceBottom;
-  final Color hudSurfaceRaised;
-  final Color hudBorder;
-  final Color hudDivider;
+
+  /// 玻璃边缘线（1px，弱化描边）。
+  final Color border;
+
+  final Color divider;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color textMuted;
   final Color accent;
   final Color accentSoft;
+  final Color placeholder;
   final Color statusReady;
   final Color statusReadySurface;
   final Color statusReadyBorder;
   final Color statusReadyText;
-  final Color textPrimary;
-  final Color textSecondary;
-  final Color textMuted;
-  final Color placeholder;
   final Color error;
 
   static AppColorTokens lerp(AppColorTokens a, AppColorTokens b, double t) {
+    Color mix(Color from, Color to) => Color.lerp(from, to, t)!;
     return AppColorTokens(
-      viewport: Color.lerp(a.viewport, b.viewport, t)!,
-      shellBackground: Color.lerp(a.shellBackground, b.shellBackground, t)!,
-      chromeSurface: Color.lerp(a.chromeSurface, b.chromeSurface, t)!,
-      chromeSurfaceRaised: Color.lerp(
-        a.chromeSurfaceRaised,
-        b.chromeSurfaceRaised,
-        t,
-      )!,
-      chromeBorder: Color.lerp(a.chromeBorder, b.chromeBorder, t)!,
-      chromeDivider: Color.lerp(a.chromeDivider, b.chromeDivider, t)!,
-      chromeTextPrimary: Color.lerp(
-        a.chromeTextPrimary,
-        b.chromeTextPrimary,
-        t,
-      )!,
-      chromeTextSecondary: Color.lerp(
-        a.chromeTextSecondary,
-        b.chromeTextSecondary,
-        t,
-      )!,
-      chromeTextMuted: Color.lerp(a.chromeTextMuted, b.chromeTextMuted, t)!,
-      chromeAccent: Color.lerp(a.chromeAccent, b.chromeAccent, t)!,
-      chromeAccentSoft: Color.lerp(a.chromeAccentSoft, b.chromeAccentSoft, t)!,
-      hudSurface: Color.lerp(a.hudSurface, b.hudSurface, t)!,
-      hudSurfaceTop: Color.lerp(a.hudSurfaceTop, b.hudSurfaceTop, t)!,
-      hudSurfaceBottom: Color.lerp(a.hudSurfaceBottom, b.hudSurfaceBottom, t)!,
-      hudSurfaceRaised: Color.lerp(a.hudSurfaceRaised, b.hudSurfaceRaised, t)!,
-      hudBorder: Color.lerp(a.hudBorder, b.hudBorder, t)!,
-      hudDivider: Color.lerp(a.hudDivider, b.hudDivider, t)!,
-      accent: Color.lerp(a.accent, b.accent, t)!,
-      accentSoft: Color.lerp(a.accentSoft, b.accentSoft, t)!,
-      statusReady: Color.lerp(a.statusReady, b.statusReady, t)!,
-      statusReadySurface: Color.lerp(
-        a.statusReadySurface,
-        b.statusReadySurface,
-        t,
-      )!,
-      statusReadyBorder: Color.lerp(
-        a.statusReadyBorder,
-        b.statusReadyBorder,
-        t,
-      )!,
-      statusReadyText: Color.lerp(a.statusReadyText, b.statusReadyText, t)!,
-      textPrimary: Color.lerp(a.textPrimary, b.textPrimary, t)!,
-      textSecondary: Color.lerp(a.textSecondary, b.textSecondary, t)!,
-      textMuted: Color.lerp(a.textMuted, b.textMuted, t)!,
-      placeholder: Color.lerp(a.placeholder, b.placeholder, t)!,
-      error: Color.lerp(a.error, b.error, t)!,
+      viewport: mix(a.viewport, b.viewport),
+      border: mix(a.border, b.border),
+      divider: mix(a.divider, b.divider),
+      textPrimary: mix(a.textPrimary, b.textPrimary),
+      textSecondary: mix(a.textSecondary, b.textSecondary),
+      textMuted: mix(a.textMuted, b.textMuted),
+      accent: mix(a.accent, b.accent),
+      accentSoft: mix(a.accentSoft, b.accentSoft),
+      placeholder: mix(a.placeholder, b.placeholder),
+      statusReady: mix(a.statusReady, b.statusReady),
+      statusReadySurface: mix(a.statusReadySurface, b.statusReadySurface),
+      statusReadyBorder: mix(a.statusReadyBorder, b.statusReadyBorder),
+      statusReadyText: mix(a.statusReadyText, b.statusReadyText),
+      error: mix(a.error, b.error),
     );
   }
 }
@@ -367,23 +574,39 @@ class AppSpacingTokens {
 @immutable
 class AppRadiusTokens {
   const AppRadiusTokens({
+    required this.chip,
     required this.control,
+    required this.dock,
     required this.panel,
     required this.pill,
   });
 
+  /// 小徽标 / 状态胶囊内层。
+  final double chip;
+
+  /// 图标按钮、卡片。
   final double control;
+
+  /// 浮动 dock。
+  final double dock;
+
+  /// 面板、HUD、视口控制条。
   final double panel;
+
   final double pill;
 
+  BorderRadius get chipRadius => BorderRadius.circular(chip);
   BorderRadius get controlRadius => BorderRadius.circular(control);
+  BorderRadius get dockRadius => BorderRadius.circular(dock);
   BorderRadius get panelRadius => BorderRadius.circular(panel);
   BorderRadius get pillRadius => BorderRadius.circular(pill);
 
   static AppRadiusTokens lerp(AppRadiusTokens a, AppRadiusTokens b, double t) {
     double mix(double from, double to) => from + (to - from) * t;
     return AppRadiusTokens(
+      chip: mix(a.chip, b.chip),
       control: mix(a.control, b.control),
+      dock: mix(a.dock, b.dock),
       panel: mix(a.panel, b.panel),
       pill: mix(a.pill, b.pill),
     );
@@ -398,45 +621,64 @@ class AppSizeTokens {
     required this.debugStatsMaxWidth,
     required this.tapTarget,
     required this.statusDot,
-    required this.accentRail,
+    required this.hairline,
+    required this.progressStroke,
+    required this.errorIcon,
     required this.controlDividerHeight,
     required this.controlButtonSize,
     required this.controlIconSize,
     required this.metricDividerHeight,
     required this.metricStackScaleThreshold,
-    required this.shellHeaderHeight,
-    required this.shellFooterHeight,
-    required this.shellFooterCollapsedHeight,
-    required this.shellPanelRailWidth,
-    required this.shellDrawerWidth,
-    required this.shellSidebarBreakpoint,
-    required this.shellFooterBreakpoint,
-    required this.navItemHeight,
+    required this.topBarHeight,
+    required this.dockThickness,
+    required this.statusStripHeight,
+    required this.statusStripCollapsedHeight,
+    required this.panelMaxWidth,
+    required this.panelMaxHeightFactor,
     required this.placeholderBarHeight,
-    required this.lodBarHeight,
+    required this.compactBreakpoint,
+    required this.shortBreakpoint,
   });
 
   final double hudMaxWidth;
   final double controlBarMaxWidth;
   final double debugStatsMaxWidth;
+
+  /// 最小可点击尺寸（无障碍下限，不随视觉密度缩小）。
   final double tapTarget;
   final double statusDot;
-  final double accentRail;
+
+  /// 1px 线宽：分隔线、玻璃描边。
+  final double hairline;
+  final double progressStroke;
+
+  /// 引擎错误态的图标尺寸。
+  final double errorIcon;
   final double controlDividerHeight;
   final double controlButtonSize;
   final double controlIconSize;
   final double metricDividerHeight;
+
+  /// 文本缩放阈值：超过则遥测改堆叠布局。
   final double metricStackScaleThreshold;
-  final double shellHeaderHeight;
-  final double shellFooterHeight;
-  final double shellFooterCollapsedHeight;
-  final double shellPanelRailWidth;
-  final double shellDrawerWidth;
-  final double shellSidebarBreakpoint;
-  final double shellFooterBreakpoint;
-  final double navItemHeight;
+
+  final double topBarHeight;
+
+  /// 浮动 dock 的厚度（垂直于排布方向）。
+  final double dockThickness;
+  final double statusStripHeight;
+  final double statusStripCollapsedHeight;
+  final double panelMaxWidth;
+
+  /// 紧凑档下面板最大高度占比。
+  final double panelMaxHeightFactor;
   final double placeholderBarHeight;
-  final double lodBarHeight;
+
+  /// 宽度断点：低于此值 dock 转为底部单条 + 溢出菜单。
+  final double compactBreakpoint;
+
+  /// 高度断点：低于此值状态条默认折叠。
+  final double shortBreakpoint;
 
   static AppSizeTokens lerp(AppSizeTokens a, AppSizeTokens b, double t) {
     double mix(double from, double to) => from + (to - from) * t;
@@ -446,7 +688,9 @@ class AppSizeTokens {
       debugStatsMaxWidth: mix(a.debugStatsMaxWidth, b.debugStatsMaxWidth),
       tapTarget: mix(a.tapTarget, b.tapTarget),
       statusDot: mix(a.statusDot, b.statusDot),
-      accentRail: mix(a.accentRail, b.accentRail),
+      hairline: mix(a.hairline, b.hairline),
+      progressStroke: mix(a.progressStroke, b.progressStroke),
+      errorIcon: mix(a.errorIcon, b.errorIcon),
       controlDividerHeight: mix(a.controlDividerHeight, b.controlDividerHeight),
       controlButtonSize: mix(a.controlButtonSize, b.controlButtonSize),
       controlIconSize: mix(a.controlIconSize, b.controlIconSize),
@@ -455,25 +699,18 @@ class AppSizeTokens {
         a.metricStackScaleThreshold,
         b.metricStackScaleThreshold,
       ),
-      shellHeaderHeight: mix(a.shellHeaderHeight, b.shellHeaderHeight),
-      shellFooterHeight: mix(a.shellFooterHeight, b.shellFooterHeight),
-      shellFooterCollapsedHeight: mix(
-        a.shellFooterCollapsedHeight,
-        b.shellFooterCollapsedHeight,
+      topBarHeight: mix(a.topBarHeight, b.topBarHeight),
+      dockThickness: mix(a.dockThickness, b.dockThickness),
+      statusStripHeight: mix(a.statusStripHeight, b.statusStripHeight),
+      statusStripCollapsedHeight: mix(
+        a.statusStripCollapsedHeight,
+        b.statusStripCollapsedHeight,
       ),
-      shellPanelRailWidth: mix(a.shellPanelRailWidth, b.shellPanelRailWidth),
-      shellDrawerWidth: mix(a.shellDrawerWidth, b.shellDrawerWidth),
-      shellSidebarBreakpoint: mix(
-        a.shellSidebarBreakpoint,
-        b.shellSidebarBreakpoint,
-      ),
-      shellFooterBreakpoint: mix(
-        a.shellFooterBreakpoint,
-        b.shellFooterBreakpoint,
-      ),
-      navItemHeight: mix(a.navItemHeight, b.navItemHeight),
+      panelMaxWidth: mix(a.panelMaxWidth, b.panelMaxWidth),
+      panelMaxHeightFactor: mix(a.panelMaxHeightFactor, b.panelMaxHeightFactor),
       placeholderBarHeight: mix(a.placeholderBarHeight, b.placeholderBarHeight),
-      lodBarHeight: mix(a.lodBarHeight, b.lodBarHeight),
+      compactBreakpoint: mix(a.compactBreakpoint, b.compactBreakpoint),
+      shortBreakpoint: mix(a.shortBreakpoint, b.shortBreakpoint),
     );
   }
 }
@@ -527,30 +764,238 @@ class AppTypographyTokens {
   }
 }
 
+/// 玻璃材质体系：材质配方 + 模糊预算 + 高光 + 阴影。
 @immutable
-class AppEffectTokens {
-  const AppEffectTokens({
-    required this.hudBlur,
-    required this.hairline,
-    required this.panelShadow,
-    required this.controlShadow,
-    required this.chromeShadow,
+class AppGlassTokens {
+  const AppGlassTokens({
+    required this.material,
+    required this.blur,
+    required this.highlight,
+    required this.elevation,
   });
 
-  final double hudBlur;
-  final double hairline;
-  final BoxShadow panelShadow;
-  final BoxShadow controlShadow;
-  final BoxShadow chromeShadow;
+  final AppMaterialTokens material;
+  final AppBlurTokens blur;
+  final AppHighlightTokens highlight;
+  final AppElevationTokens elevation;
 
-  static AppEffectTokens lerp(AppEffectTokens a, AppEffectTokens b, double t) {
+  /// 主题局部覆盖入口（例如弱 GPU 上把实时模糊降级掉）。
+  AppGlassTokens copyWith({
+    AppMaterialTokens? material,
+    AppBlurTokens? blur,
+    AppHighlightTokens? highlight,
+    AppElevationTokens? elevation,
+  }) {
+    return AppGlassTokens(
+      material: material ?? this.material,
+      blur: blur ?? this.blur,
+      highlight: highlight ?? this.highlight,
+      elevation: elevation ?? this.elevation,
+    );
+  }
+
+  static AppGlassTokens lerp(AppGlassTokens a, AppGlassTokens b, double t) {
+    return AppGlassTokens(
+      material: AppMaterialTokens.lerp(a.material, b.material, t),
+      blur: AppBlurTokens.lerp(a.blur, b.blur, t),
+      highlight: AppHighlightTokens.lerp(a.highlight, b.highlight, t),
+      elevation: AppElevationTokens.lerp(a.elevation, b.elevation, t),
+    );
+  }
+}
+
+@immutable
+class AppMaterialTokens {
+  const AppMaterialTokens({
+    required this.chromeFill,
+    required this.chromeFillStrong,
+    required this.lensFill,
+    required this.scrim,
+  });
+
+  /// 静态 chrome（dock / 顶栏 / 状态条 / 面板）：不叠加实时模糊。
+  final LinearGradient chromeFill;
+
+  /// 抬起层（面板内卡片、按钮底）。
+  final LinearGradient chromeFillStrong;
+
+  /// 浮层（HUD / 视口控制条）：与 [AppBlurTokens.lensSigma] 叠加使用。
+  final LinearGradient lensFill;
+
+  final Color scrim;
+
+  static AppMaterialTokens lerp(
+    AppMaterialTokens a,
+    AppMaterialTokens b,
+    double t,
+  ) {
+    return AppMaterialTokens(
+      chromeFill: LinearGradient.lerp(a.chromeFill, b.chromeFill, t)!,
+      chromeFillStrong: LinearGradient.lerp(
+        a.chromeFillStrong,
+        b.chromeFillStrong,
+        t,
+      )!,
+      lensFill: LinearGradient.lerp(a.lensFill, b.lensFill, t)!,
+      scrim: Color.lerp(a.scrim, b.scrim, t)!,
+    );
+  }
+}
+
+@immutable
+class AppBlurTokens {
+  const AppBlurTokens({
+    required this.lensSigma,
+    required this.chromeSigma,
+    required this.realBlur,
+  });
+
+  /// 浮层实时模糊半径。
+  final double lensSigma;
+
+  /// 静态 chrome 的模糊半径，恒为 0：常量面不允许 `BackdropFilter`。
+  final double chromeSigma;
+
+  /// 降级开关：false 时连浮层也不模糊（弱 GPU / 测试 / 减少动效）。
+  final bool realBlur;
+
+  static AppBlurTokens lerp(AppBlurTokens a, AppBlurTokens b, double t) {
     double mix(double from, double to) => from + (to - from) * t;
-    return AppEffectTokens(
-      hudBlur: mix(a.hudBlur, b.hudBlur),
-      hairline: mix(a.hairline, b.hairline),
-      panelShadow: BoxShadow.lerp(a.panelShadow, b.panelShadow, t)!,
-      controlShadow: BoxShadow.lerp(a.controlShadow, b.controlShadow, t)!,
-      chromeShadow: BoxShadow.lerp(a.chromeShadow, b.chromeShadow, t)!,
+    return AppBlurTokens(
+      lensSigma: mix(a.lensSigma, b.lensSigma),
+      chromeSigma: mix(a.chromeSigma, b.chromeSigma),
+      realBlur: t < 0.5 ? a.realBlur : b.realBlur,
+    );
+  }
+}
+
+@immutable
+class AppHighlightTokens {
+  const AppHighlightTokens({
+    required this.specular,
+    required this.rim,
+    required this.rimWidth,
+    required this.sheen,
+    required this.sheenOpacity,
+    required this.noise,
+    required this.noiseOpacity,
+    required this.noiseCell,
+  });
+
+  final Color specular;
+  final Color rim;
+  final double rimWidth;
+  final Color sheen;
+  final double sheenOpacity;
+  final Color noise;
+  final double noiseOpacity;
+
+  /// 噪点网格边长（像素）。
+  final double noiseCell;
+
+  static AppHighlightTokens lerp(
+    AppHighlightTokens a,
+    AppHighlightTokens b,
+    double t,
+  ) {
+    double mix(double from, double to) => from + (to - from) * t;
+    return AppHighlightTokens(
+      specular: Color.lerp(a.specular, b.specular, t)!,
+      rim: Color.lerp(a.rim, b.rim, t)!,
+      rimWidth: mix(a.rimWidth, b.rimWidth),
+      sheen: Color.lerp(a.sheen, b.sheen, t)!,
+      sheenOpacity: mix(a.sheenOpacity, b.sheenOpacity),
+      noise: Color.lerp(a.noise, b.noise, t)!,
+      noiseOpacity: mix(a.noiseOpacity, b.noiseOpacity),
+      noiseCell: mix(a.noiseCell, b.noiseCell),
+    );
+  }
+}
+
+@immutable
+class AppElevationTokens {
+  const AppElevationTokens({
+    required this.dock,
+    required this.panel,
+    required this.lens,
+    required this.control,
+  });
+
+  final List<BoxShadow> dock;
+  final List<BoxShadow> panel;
+  final List<BoxShadow> lens;
+  final List<BoxShadow> control;
+
+  static AppElevationTokens lerp(
+    AppElevationTokens a,
+    AppElevationTokens b,
+    double t,
+  ) {
+    List<BoxShadow> mix(List<BoxShadow> from, List<BoxShadow> to) {
+      if (from.length != to.length) return t < 0.5 ? from : to;
+      return <BoxShadow>[
+        for (var index = 0; index < from.length; index++)
+          BoxShadow.lerp(from[index], to[index], t)!,
+      ];
+    }
+
+    return AppElevationTokens(
+      dock: mix(a.dock, b.dock),
+      panel: mix(a.panel, b.panel),
+      lens: mix(a.lens, b.lens),
+      control: mix(a.control, b.control),
+    );
+  }
+}
+
+@immutable
+class AppMotionTokens {
+  const AppMotionTokens({
+    required this.fast,
+    required this.base,
+    required this.slow,
+    required this.standard,
+    required this.emphasized,
+    required this.panelSlide,
+    required this.railRise,
+  });
+
+  final Duration fast;
+  final Duration base;
+  final Duration slow;
+  final Curve standard;
+  final Curve emphasized;
+
+  /// 面板入场位移（像素，向上浮起）。
+  final Offset panelSlide;
+
+  /// dock / 顶栏入场位移（像素）。
+  final double railRise;
+
+  static AppMotionTokens lerp(AppMotionTokens a, AppMotionTokens b, double t) {
+    return AppMotionTokens(
+      fast: Duration(
+        milliseconds:
+            (a.fast.inMilliseconds +
+                    (b.fast.inMilliseconds - a.fast.inMilliseconds) * t)
+                .round(),
+      ),
+      base: Duration(
+        milliseconds:
+            (a.base.inMilliseconds +
+                    (b.base.inMilliseconds - a.base.inMilliseconds) * t)
+                .round(),
+      ),
+      slow: Duration(
+        milliseconds:
+            (a.slow.inMilliseconds +
+                    (b.slow.inMilliseconds - a.slow.inMilliseconds) * t)
+                .round(),
+      ),
+      standard: t < 0.5 ? a.standard : b.standard,
+      emphasized: t < 0.5 ? a.emphasized : b.emphasized,
+      panelSlide: Offset.lerp(a.panelSlide, b.panelSlide, t)!,
+      railRise: a.railRise + (b.railRise - a.railRise) * t,
     );
   }
 }

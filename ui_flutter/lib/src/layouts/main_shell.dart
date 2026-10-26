@@ -1,14 +1,21 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../presentation/viewport_controller.dart';
 import '../presentation/viewport_controller_factory.dart';
+import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/telemetry_hud.dart';
 import '../widgets/viewport_canvas.dart';
 
-/// 全屏点云工作台：画布是底层，导航、工具和状态均为按需浮层。
+/// 全屏点云工作台：画布是底层，其余全部是浮在玻璃上的按需 chrome。
+///
+/// 宽屏为「顶栏 + 左右浮动 dock + 底部状态条」；紧凑档（窄窗口 / 手机竖屏）
+/// 收敛为「顶栏 + 底部单条 dock + 溢出工具面板 + 底部状态条」，面板改作底部
+/// 浮层，保证竖屏不挤压视口。
 class MainShell extends StatefulWidget {
   const MainShell({
     super.key,
@@ -29,9 +36,10 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  int? _leftDrawerIndex;
-  int? _rightDrawerIndex;
-  bool? _bottomExpanded;
+  int? _workspaceIndex;
+  int? _toolIndex;
+  bool? _statusExpanded;
+  bool _overflowOpen = false;
   late final bool _ownsService;
   late final ViewportController _service;
 
@@ -50,280 +58,483 @@ class _MainShellState extends State<MainShell> {
     super.dispose();
   }
 
-  void _toggleLeftDrawer(int index) {
+  void _toggleWorkspace(int index) {
     setState(() {
-      _leftDrawerIndex = _leftDrawerIndex == index ? null : index;
-      if (_leftDrawerIndex != null) _rightDrawerIndex = null;
+      _overflowOpen = false;
+      _workspaceIndex = _workspaceIndex == index ? null : index;
+      if (_workspaceIndex != null) _toolIndex = null;
     });
   }
 
-  void _toggleRightDrawer(int index) {
+  void _toggleTool(int index) {
     setState(() {
-      _rightDrawerIndex = _rightDrawerIndex == index ? null : index;
-      if (_rightDrawerIndex != null) _leftDrawerIndex = null;
+      _overflowOpen = false;
+      _toolIndex = _toolIndex == index ? null : index;
+      if (_toolIndex != null) _workspaceIndex = null;
     });
+  }
+
+  String get _activeSectionTitle {
+    final workspace = _workspaceIndex;
+    if (workspace != null) return _workspaceSections[workspace].title;
+    final tool = _toolIndex;
+    if (tool != null) return _rightTools[tool].title;
+    return '点云工作台';
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final bottomExpanded = _bottomExpanded ?? true;
-    final footerHeight = bottomExpanded
-        ? tokens.sizes.shellFooterHeight
-        : tokens.sizes.shellFooterCollapsedHeight;
-    final rightInset =
-        tokens.sizes.shellPanelRailWidth +
-        tokens.spacing.sm +
-        (_rightDrawerIndex == null
-            ? 0.0
-            : tokens.sizes.shellDrawerWidth + tokens.spacing.md);
+    final brightness = Theme.of(context).brightness;
 
-    return Scaffold(
-      backgroundColor: tokens.colors.viewport,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: KeyedSubtree(
-              key: const ValueKey('center_viewport_panel'),
-              child:
-                  widget.viewport ??
-                  ViewportCanvas(
-                    key: const ValueKey('main_viewport'),
-                    service: _service,
-                    embedded: true,
-                    controlInsets: EdgeInsets.only(
-                      right: rightInset,
-                      bottom: footerHeight + tokens.spacing.md,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: appOverlayStyle(tokens, brightness),
+      child: Scaffold(
+        backgroundColor: tokens.colors.viewport,
+        body: LayoutBuilder(
+          builder: (context, window) {
+            final compact = window.maxWidth < tokens.sizes.compactBreakpoint;
+            final short = window.maxHeight < tokens.sizes.shortBreakpoint;
+            final statusExpanded = _statusExpanded ?? !short;
+            final statusHeight = statusExpanded
+                ? tokens.sizes.statusStripHeight
+                : tokens.sizes.statusStripCollapsedHeight;
+            // 视口自带的相机控制条要让开 chrome，避免叠在 dock 之上。
+            final viewportInsets = EdgeInsets.only(
+              right: compact
+                  ? tokens.spacing.lg
+                  : tokens.sizes.dockThickness + tokens.spacing.lg,
+              bottom:
+                  statusHeight +
+                  tokens.spacing.lg +
+                  (compact
+                      ? tokens.sizes.dockThickness + tokens.spacing.md
+                      : 0),
+            );
+
+            return Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: KeyedSubtree(
+                    key: const ValueKey('center_viewport_panel'),
+                    child:
+                        widget.viewport ??
+                        ViewportCanvas(
+                          key: const ValueKey('main_viewport'),
+                          service: _service,
+                          embedded: true,
+                          controlInsets: viewportInsets,
+                        ),
+                  ),
+                ),
+                SafeArea(
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spacing.md),
+                    child: _buildChrome(
+                      context,
+                      tokens,
+                      compact: compact,
+                      statusExpanded: statusExpanded,
+                      statusHeight: statusHeight,
                     ),
                   ),
-            ),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spacing.md),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  final height = constraints.maxHeight;
-                  final leftDrawerOpen = _leftDrawerIndex != null;
-                  final rightDrawerOpen = _rightDrawerIndex != null;
-                  final bottomExpanded =
-                      _bottomExpanded ??
-                      height >= tokens.sizes.shellFooterBreakpoint;
-                  final activeFooterHeight = bottomExpanded
-                      ? tokens.sizes.shellFooterHeight
-                      : tokens.sizes.shellFooterCollapsedHeight;
-                  final railTop =
-                      tokens.sizes.shellHeaderHeight + tokens.spacing.md;
-                  final railBottom = activeFooterHeight + tokens.spacing.md;
-                  final drawerWidth = math.max(
-                    tokens.sizes.tapTarget * 4,
-                    math.min(
-                      tokens.sizes.shellDrawerWidth,
-                      width -
-                          tokens.sizes.shellPanelRailWidth -
-                          tokens.spacing.md * 3,
-                    ),
-                  );
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 
-                  return Stack(
-                    children: [
-                      if (leftDrawerOpen)
-                        Positioned(
-                          left:
-                              tokens.sizes.shellPanelRailWidth +
-                              tokens.spacing.sm,
-                          top: railTop,
-                          bottom: railBottom,
-                          width: drawerWidth,
-                          child: _ChromeDrawer(
-                            key: const ValueKey('left_project_drawer'),
-                            title: _workspaceSections[_leftDrawerIndex!].title,
-                            onClose: () {
-                              setState(() => _leftDrawerIndex = null);
-                            },
-                            child: _WorkspaceDrawerContent(
-                              section: _workspaceSections[_leftDrawerIndex!],
-                            ),
+  Widget _buildChrome(
+    BuildContext context,
+    AppTokens tokens, {
+    required bool compact,
+    required bool statusExpanded,
+    required double statusHeight,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final height = constraints.maxHeight;
+        final panelTop = tokens.sizes.topBarHeight + tokens.spacing.sm;
+        final dockReserve = compact
+            ? tokens.sizes.dockThickness + tokens.spacing.sm
+            : 0.0;
+        final contentBottom = statusHeight + tokens.spacing.sm + dockReserve;
+        final panelWidth = math.min(
+          tokens.sizes.panelMaxWidth,
+          math.max(
+            0.0,
+            width - tokens.sizes.dockThickness - tokens.spacing.md * 2,
+          ),
+        );
+        final panelHeight = math.min(
+          height * tokens.sizes.panelMaxHeightFactor,
+          math.max(0.0, height - panelTop - contentBottom),
+        );
+        final workspaceOpen = _workspaceIndex != null;
+        final toolOpen = _toolIndex != null;
+
+        return Stack(
+          children: <Widget>[
+            if (_overflowOpen)
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const ValueKey('overflow_dismiss_layer'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _overflowOpen = false),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0, end: 1),
+                    duration: resolveMotion(context, tokens.motion.slow),
+                    curve: tokens.motion.standard,
+                    builder: (context, value, scrim) =>
+                        Opacity(opacity: value, child: scrim),
+                    child: ColoredBox(color: tokens.glass.material.scrim),
+                  ),
+                ),
+              ),
+
+            // ---- 面板：宽屏贴在 dock 内侧，紧凑档升为底部浮层 ----
+            if (workspaceOpen)
+              Positioned(
+                left: compact ? 0 : tokens.sizes.dockThickness,
+                right: compact ? 0 : null,
+                top: compact ? null : panelTop,
+                bottom: compact ? 0 : null,
+                width: compact ? null : panelWidth,
+                height: panelHeight,
+                child: _PanelEntrance(
+                  child: _GlassPanel(
+                    key: const ValueKey('left_project_drawer'),
+                    title: _workspaceSections[_workspaceIndex!].title,
+                    onClose: () => setState(() => _workspaceIndex = null),
+                    child: _WorkspaceDrawerContent(
+                      section: _workspaceSections[_workspaceIndex!],
+                    ),
+                  ),
+                ),
+              ),
+            if (toolOpen)
+              Positioned(
+                left: compact ? 0 : null,
+                right: compact ? 0 : tokens.sizes.dockThickness,
+                top: compact ? null : panelTop,
+                bottom: compact ? 0 : null,
+                width: compact ? null : panelWidth,
+                height: panelHeight,
+                child: _PanelEntrance(
+                  child: _GlassPanel(
+                    key: const ValueKey('right_property_drawer'),
+                    title: _rightTools[_toolIndex!].title,
+                    onClose: () => setState(() => _toolIndex = null),
+                    child: const _PropertySkeleton(),
+                  ),
+                ),
+              ),
+
+            // ---- 顶栏 ----
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: tokens.sizes.topBarHeight,
+              child: _ChromeEntrance(
+                child: _TopBar(
+                  key: const ValueKey('top_bar'),
+                  title: _activeSectionTitle,
+                ),
+              ),
+            ),
+
+            // ---- dock ----
+            if (!compact) ...<Widget>[
+              Positioned(
+                left: 0,
+                top: panelTop,
+                bottom: contentBottom,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _Dock(
+                    key: const ValueKey('workspace_dock'),
+                    axis: Axis.vertical,
+                    children: <Widget>[
+                      for (
+                        var index = 0;
+                        index < _workspaceSections.length;
+                        index++
+                      )
+                        _DockButton(
+                          key: ValueKey(
+                            'dock_${_workspaceSections[index].keyName}',
                           ),
+                          tooltip: _workspaceSections[index].label,
+                          icon: _workspaceSections[index].icon,
+                          selected: _workspaceIndex == index,
+                          onPressed: () => _toggleWorkspace(index),
                         ),
-                      if (rightDrawerOpen)
-                        Positioned(
-                          right:
-                              tokens.sizes.shellPanelRailWidth +
-                              tokens.spacing.sm,
-                          top: railTop,
-                          bottom: railBottom,
-                          width: drawerWidth,
-                          child: _ChromeDrawer(
-                            key: const ValueKey('right_property_drawer'),
-                            title: _rightTools[_rightDrawerIndex!].title,
-                            onClose: () {
-                              setState(() => _rightDrawerIndex = null);
-                            },
-                            child: const _PropertySkeleton(),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: panelTop,
+                bottom: contentBottom,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _Dock(
+                    key: const ValueKey('property_dock'),
+                    axis: Axis.vertical,
+                    slideIn: Offset(tokens.motion.railRise, 0),
+                    children: <Widget>[
+                      for (var index = 0; index < _rightTools.length; index++)
+                        _DockButton(
+                          key: ValueKey('dock_${_rightTools[index].keyName}'),
+                          tooltip: _rightTools[index].label,
+                          icon: _rightTools[index].icon,
+                          selected: _toolIndex == index,
+                          onPressed: () => _toggleTool(index),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ] else
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: statusHeight + tokens.spacing.sm,
+                child: Center(
+                  child: _Dock(
+                    key: const ValueKey('workspace_dock'),
+                    axis: Axis.horizontal,
+                    slideIn: Offset(0, tokens.motion.railRise),
+                    children: <Widget>[
+                      for (
+                        var index = 0;
+                        index < _workspaceSections.length;
+                        index++
+                      )
+                        _DockButton(
+                          key: ValueKey(
+                            'dock_${_workspaceSections[index].keyName}',
                           ),
+                          tooltip: _workspaceSections[index].label,
+                          icon: _workspaceSections[index].icon,
+                          selected: _workspaceIndex == index,
+                          onPressed: () => _toggleWorkspace(index),
                         ),
-                      Positioned(
-                        left: 0,
-                        top: railTop,
-                        child: _ChromeToolRail(
-                          key: const ValueKey('left_tool_rail'),
-                          children: [
-                            for (
-                              var index = 0;
-                              index < _workspaceSections.length;
-                              index++
-                            )
-                              _RailButton(
-                                key: ValueKey(
-                                  'rail_${_workspaceSections[index].keyName}',
-                                ),
-                                tooltip: _workspaceSections[index].label,
-                                icon: _workspaceSections[index].icon,
-                                selected: _leftDrawerIndex == index,
-                                onPressed: () => _toggleLeftDrawer(index),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        top: railTop,
-                        child: _ChromeToolRail(
-                          key: const ValueKey('right_tool_rail'),
-                          children: [
-                            for (
-                              var index = 0;
-                              index < _rightTools.length;
-                              index++
-                            )
-                              _RailButton(
-                                key: ValueKey(
-                                  'rail_${_rightTools[index].keyName}',
-                                ),
-                                tooltip: _rightTools[index].label,
-                                icon: _rightTools[index].icon,
-                                selected: _rightDrawerIndex == index,
-                                onPressed: () => _toggleRightDrawer(index),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        height: tokens.sizes.shellHeaderHeight,
-                        child: _TopCommandBar(
-                          key: const ValueKey('top_navigation'),
-                        ),
-                      ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: activeFooterHeight,
-                        child: bottomExpanded
-                            ? _BottomStatusBar(
-                                key: const ValueKey('bottom_status_bar'),
-                                service: _service,
-                                onToggle: () {
-                                  setState(() => _bottomExpanded = false);
-                                },
-                              )
-                            : _CollapsedBottomStatusBar(
-                                key: const ValueKey('bottom_status_collapsed'),
-                                service: _service,
-                                onToggle: () {
-                                  setState(() => _bottomExpanded = true);
-                                },
-                              ),
+                      _DockDivider(axis: Axis.vertical),
+                      _DockButton(
+                        key: const ValueKey('dock_more'),
+                        tooltip: '更多工具',
+                        icon: Icons.more_horiz_rounded,
+                        selected: _toolIndex != null || _overflowOpen,
+                        onPressed: () =>
+                            setState(() => _overflowOpen = !_overflowOpen),
                       ),
                     ],
-                  );
-                },
+                  ),
+                ),
+              ),
+
+            // ---- 紧凑档工具溢出面板 ----
+            if (compact && _overflowOpen)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: contentBottom,
+                child: _PanelEntrance(
+                  child: GlassSurface(
+                    key: const ValueKey('compact_tool_sheet'),
+                    borderRadius: tokens.radii.panelRadius,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.spacing.lg,
+                      vertical: tokens.spacing.sm,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (var index = 0; index < _rightTools.length; index++)
+                          _SheetRow(
+                            key: ValueKey(
+                              'sheet_${_rightTools[index].keyName}',
+                            ),
+                            icon: _rightTools[index].icon,
+                            label: _rightTools[index].title,
+                            selected: _toolIndex == index,
+                            onPressed: () => _toggleTool(index),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+            // ---- 底部状态条 ----
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: statusHeight,
+              child: _ChromeEntrance(
+                fromAbove: false,
+                child: statusExpanded
+                    ? _StatusStrip(
+                        key: const ValueKey('status_strip'),
+                        service: _service,
+                        onToggle: () => setState(() => _statusExpanded = false),
+                      )
+                    : _StatusStrip(
+                        key: const ValueKey('status_strip_collapsed'),
+                        service: _service,
+                        compact: true,
+                        onToggle: () => setState(() => _statusExpanded = true),
+                      ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 顶栏：品牌 + 当前面板标题 + 主题切换。
+class _TopBar extends StatelessWidget {
+  const _TopBar({super.key, required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return GlassSurface(
+      borderRadius: tokens.radii.dockRadius,
+      padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
+      child: Row(
+        children: <Widget>[
+          Text(
+            'GeoScatter 3D',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tokens.typography.shellBrand.copyWith(
+              color: tokens.colors.textPrimary,
+            ),
+          ),
+          SizedBox(width: tokens.spacing.md),
+          Container(
+            width: tokens.sizes.hairline,
+            height: tokens.sizes.controlDividerHeight,
+            color: tokens.colors.divider,
+          ),
+          SizedBox(width: tokens.spacing.md),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.typography.navLabel.copyWith(
+                color: tokens.colors.textSecondary,
               ),
             ),
           ),
+          SizedBox(width: tokens.spacing.sm),
+          const _ThemeToggleButton(),
         ],
       ),
     );
   }
 }
 
-class _TopCommandBar extends StatelessWidget {
-  const _TopCommandBar({super.key});
+/// 主题切换：深 ↔ 浅。没有 [AppThemeScope]（例如组件被单独挂载）时不渲染。
+class _ThemeToggleButton extends StatelessWidget {
+  const _ThemeToggleButton();
 
   @override
   Widget build(BuildContext context) {
+    final controller = AppThemeScope.maybeOf(context);
+    if (controller == null) return const SizedBox.shrink();
     final tokens = context.tokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return _ChromeSurface(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'GeoScatter 3D',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.typography.shellBrand.copyWith(
-                  color: tokens.colors.chromeTextPrimary,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                '顶部导航区',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.typography.sectionTitle.copyWith(
-                  color: tokens.colors.chromeTextPrimary,
-                ),
-              ),
-            ),
-          ],
-        ),
+    return IconButton(
+      key: const ValueKey('theme_mode_toggle'),
+      tooltip: isDark ? '切换到浅色' : '切换到深色',
+      iconSize: tokens.sizes.controlIconSize,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(
+        width: tokens.sizes.tapTarget,
+        height: tokens.sizes.tapTarget,
       ),
+      style: IconButton.styleFrom(
+        foregroundColor: tokens.colors.textSecondary,
+        shape: RoundedRectangleBorder(borderRadius: tokens.radii.chipRadius),
+      ),
+      onPressed: () =>
+          controller.toggle(MediaQuery.platformBrightnessOf(context)),
+      icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
     );
   }
 }
 
-class _ChromeToolRail extends StatelessWidget {
-  const _ChromeToolRail({super.key, required this.children});
+/// 浮动 dock：一排图标，玻璃底。
+class _Dock extends StatelessWidget {
+  const _Dock({
+    super.key,
+    required this.axis,
+    required this.children,
+    this.slideIn,
+  });
 
+  final Axis axis;
   final List<Widget> children;
 
+  /// 入场方向；null 表示不做起飞位移。
+  final Offset? slideIn;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return _ChromeSurface(
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: tokens.spacing.xs,
-          vertical: tokens.spacing.sm,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var index = 0; index < children.length; index++) ...[
-              children[index],
-              if (index != children.length - 1)
-                SizedBox(height: tokens.spacing.sm),
-            ],
+    final surface = GlassSurface(
+      borderRadius: tokens.radii.dockRadius,
+      padding: EdgeInsets.all(tokens.spacing.xs),
+      child: Flex(
+        direction: axis,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (var index = 0; index < children.length; index++) ...<Widget>[
+            children[index],
+            if (index != children.length - 1)
+              SizedBox(
+                width: axis == Axis.horizontal ? tokens.spacing.xs : 0,
+                height: axis == Axis.vertical ? tokens.spacing.xs : 0,
+              ),
           ],
-        ),
+        ],
       ),
+    );
+
+    if (slideIn == null) return surface;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: resolveMotion(context, tokens.motion.fast),
+      curve: tokens.motion.standard,
+      builder: (context, value, dock) => Opacity(
+        opacity: value,
+        child: Transform.translate(offset: slideIn! * (1 - value), child: dock),
+      ),
+      child: surface,
     );
   }
 }
 
-class _RailButton extends StatelessWidget {
-  const _RailButton({
+class _DockButton extends StatelessWidget {
+  const _DockButton({
     super.key,
     required this.tooltip,
     required this.icon,
@@ -340,29 +551,176 @@ class _RailButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      iconSize: tokens.sizes.controlIconSize,
-      constraints: BoxConstraints.tightFor(
-        width: tokens.sizes.tapTarget,
-        height: tokens.sizes.tapTarget,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tooltip,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        iconSize: tokens.sizes.controlIconSize,
+        padding: EdgeInsets.zero,
+        constraints: BoxConstraints.tightFor(
+          width: tokens.sizes.tapTarget,
+          height: tokens.sizes.tapTarget,
+        ),
+        style: IconButton.styleFrom(
+          foregroundColor: selected
+              ? tokens.colors.accent
+              : tokens.colors.textSecondary,
+          backgroundColor: selected ? tokens.colors.accentSoft : null,
+          shape: RoundedRectangleBorder(borderRadius: tokens.radii.chipRadius),
+        ),
+        icon: Icon(icon),
       ),
-      padding: EdgeInsets.zero,
-      style: IconButton.styleFrom(
-        foregroundColor: selected
-            ? tokens.colors.chromeAccent
-            : tokens.colors.chromeTextSecondary,
-        backgroundColor: selected ? tokens.colors.chromeAccentSoft : null,
-        shape: RoundedRectangleBorder(borderRadius: tokens.radii.controlRadius),
-      ),
-      icon: Icon(icon),
     );
   }
 }
 
-class _ChromeDrawer extends StatelessWidget {
-  const _ChromeDrawer({
+class _DockDivider extends StatelessWidget {
+  const _DockDivider({required this.axis});
+
+  final Axis axis;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return SizedBox(
+      width: axis == Axis.horizontal
+          ? tokens.spacing.xs
+          : tokens.sizes.hairline,
+      height: axis == Axis.vertical
+          ? tokens.spacing.xs
+          : tokens.sizes.controlDividerHeight,
+      child: Center(
+        child: axis == Axis.horizontal
+            ? Container(
+                width: tokens.sizes.hairline,
+                height: tokens.sizes.controlDividerHeight,
+                color: tokens.colors.divider,
+              )
+            : Container(
+                width: tokens.spacing.md,
+                height: tokens.sizes.hairline,
+                color: tokens.colors.divider,
+              ),
+      ),
+    );
+  }
+}
+
+/// 紧凑档溢出面板里的一行工具入口。
+class _SheetRow extends StatelessWidget {
+  const _SheetRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final foreground = selected
+        ? tokens.colors.accent
+        : tokens.colors.textPrimary;
+
+    return InkWell(
+      onTap: onPressed,
+      borderRadius: tokens.radii.controlRadius,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: tokens.spacing.xs),
+        child: Row(
+          children: <Widget>[
+            Icon(icon, size: tokens.sizes.controlIconSize, color: foreground),
+            SizedBox(width: tokens.spacing.md),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.typography.navLabel.copyWith(color: foreground),
+              ),
+            ),
+            if (selected)
+              Icon(
+                Icons.check_rounded,
+                size: tokens.sizes.controlIconSize,
+                color: tokens.colors.accent,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// chrome 入场：淡入 + [AppMotionTokens.railRise] 的轻微位移。
+///
+/// 时长走 [AppMotionTokens.fast]、曲线走 [AppMotionTokens.standard]；系统开启
+/// 「减少动效」时位移与淡入同时归零。
+class _ChromeEntrance extends StatelessWidget {
+  const _ChromeEntrance({required this.child, this.fromAbove = true});
+
+  final Widget child;
+  final bool fromAbove;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final offset = fromAbove ? -tokens.motion.railRise : tokens.motion.railRise;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: resolveMotion(context, tokens.motion.fast),
+      curve: tokens.motion.standard,
+      builder: (context, value, surface) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, (1 - value) * offset),
+          child: surface,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// 面板入场：淡入 + 轻微上浮；系统「减少动效」时立即到位。
+class _PanelEntrance extends StatelessWidget {
+  const _PanelEntrance({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: resolveMotion(context, tokens.motion.base),
+      curve: tokens.motion.emphasized,
+      builder: (context, value, panel) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, (1 - value) * tokens.motion.panelSlide.dy),
+          child: panel,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _GlassPanel extends StatelessWidget {
+  const _GlassPanel({
     super.key,
     required this.title,
     required this.onClose,
@@ -377,43 +735,51 @@ class _ChromeDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return _ChromeSurface(
-      child: Padding(
-        padding: EdgeInsets.all(tokens.spacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.sectionTitle.copyWith(
-                      color: tokens.colors.chromeTextPrimary,
-                    ),
+    return GlassSurface(
+      padding: EdgeInsets.all(tokens.spacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.typography.sectionTitle.copyWith(
+                    color: tokens.colors.textPrimary,
                   ),
                 ),
-                SizedBox(width: tokens.spacing.sm),
-                IconButton(
-                  tooltip: '关闭面板',
-                  onPressed: onClose,
-                  iconSize: tokens.sizes.controlIconSize,
-                  constraints: BoxConstraints.tightFor(
-                    width: tokens.sizes.tapTarget,
-                    height: tokens.sizes.tapTarget,
-                  ),
-                  padding: EdgeInsets.zero,
-                  color: tokens.colors.chromeTextSecondary,
-                  icon: const Icon(Icons.close_rounded),
+              ),
+              SizedBox(width: tokens.spacing.sm),
+              IconButton(
+                tooltip: '关闭面板',
+                onPressed: onClose,
+                iconSize: tokens.sizes.controlIconSize,
+                constraints: BoxConstraints.tightFor(
+                  width: tokens.sizes.tapTarget,
+                  height: tokens.sizes.tapTarget,
                 ),
-              ],
-            ),
-            SizedBox(height: tokens.spacing.lg),
-            Expanded(child: child),
-          ],
-        ),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  foregroundColor: tokens.colors.textSecondary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: tokens.radii.chipRadius,
+                  ),
+                ),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.spacing.sm),
+          Container(
+            height: tokens.sizes.hairline,
+            color: tokens.colors.divider,
+          ),
+          SizedBox(height: tokens.spacing.md),
+          Expanded(child: child),
+        ],
       ),
     );
   }
@@ -429,21 +795,21 @@ class _WorkspaceDrawerContent extends StatelessWidget {
     final tokens = context.tokens;
 
     return ListView(
-      children: [
+      children: <Widget>[
         Text(
           section.description,
           style: tokens.typography.meta.copyWith(
-            color: tokens.colors.chromeTextSecondary,
+            color: tokens.colors.textSecondary,
           ),
         ),
         SizedBox(height: tokens.spacing.xl),
-        const _PlaceholderBar(widthFactor: 1, onChrome: true),
+        const _PlaceholderBar(widthFactor: 1),
         SizedBox(height: tokens.spacing.md),
-        const _PlaceholderBar(widthFactor: 0.72, onChrome: true),
+        const _PlaceholderBar(widthFactor: 0.72),
         SizedBox(height: tokens.spacing.xl),
-        const _PlaceholderBar(widthFactor: 0.88, onChrome: true),
+        const _PlaceholderBar(widthFactor: 0.88),
         SizedBox(height: tokens.spacing.md),
-        const _PlaceholderBar(widthFactor: 0.56, onChrome: true),
+        const _PlaceholderBar(widthFactor: 0.56),
       ],
     );
   }
@@ -457,8 +823,8 @@ class _PropertySkeleton extends StatelessWidget {
     final tokens = context.tokens;
 
     return Column(
-      children: [
-        for (var index = 0; index < 3; index++) ...[
+      children: <Widget>[
+        for (var index = 0; index < 3; index++) ...<Widget>[
           const Expanded(child: _PropertyCard()),
           if (index != 2) SizedBox(height: tokens.spacing.md),
         ],
@@ -474,17 +840,84 @@ class _PropertyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return _ChromeSurface(
-      raised: true,
-      child: Padding(
-        padding: EdgeInsets.all(tokens.spacing.lg),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const _PlaceholderBar(widthFactor: 0.76, onChrome: true),
-            SizedBox(height: tokens.spacing.md),
-            const _PlaceholderBar(widthFactor: 0.56, onChrome: true),
+    return GlassSurface(
+      strong: true,
+      borderRadius: tokens.radii.controlRadius,
+      padding: EdgeInsets.all(tokens.spacing.lg),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const _PlaceholderBar(widthFactor: 0.76),
+          SizedBox(height: tokens.spacing.md),
+          const _PlaceholderBar(widthFactor: 0.56),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusStrip extends StatelessWidget {
+  const _StatusStrip({
+    super.key,
+    required this.service,
+    required this.onToggle,
+    this.compact = false,
+  });
+
+  final ViewportController service;
+  final VoidCallback onToggle;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return ListenableBuilder(
+      listenable: service,
+      builder: (context, child) => GlassSurface(
+        borderRadius: tokens.radii.dockRadius,
+        padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: TelemetryStatusBar(
+                key: const ValueKey('telemetry_status_bar'),
+                fps: service.fps,
+                frameTimeMs: service.frameTimeMs,
+                renderTimeMs: service.renderTimeMs,
+                visiblePoints: service.pointCount,
+                lodSummary: service.lodSummary,
+                gpuName: service.gpuName,
+                status: service.status,
+                renderPath: service.renderPath,
+                compact: compact,
+                showStatusPill: !compact,
+              ),
+            ),
+            SizedBox(width: tokens.spacing.sm),
+            IconButton(
+              key: const ValueKey('toggle_status_strip'),
+              tooltip: compact ? '展开状态条' : '折叠状态条',
+              onPressed: onToggle,
+              padding: EdgeInsets.zero,
+              constraints: BoxConstraints.tightFor(
+                width: tokens.sizes.tapTarget,
+                height: tokens.sizes.tapTarget,
+              ),
+              iconSize: tokens.sizes.controlIconSize,
+              style: IconButton.styleFrom(
+                foregroundColor: tokens.colors.textSecondary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: tokens.radii.chipRadius,
+                ),
+              ),
+              icon: Icon(
+                compact
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+              ),
+            ),
           ],
         ),
       ),
@@ -492,161 +925,10 @@ class _PropertyCard extends StatelessWidget {
   }
 }
 
-class _BottomStatusBar extends StatelessWidget {
-  const _BottomStatusBar({
-    super.key,
-    required this.service,
-    required this.onToggle,
-  });
-
-  final ViewportController service;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return ListenableBuilder(
-      listenable: service,
-      builder: (context, child) => _ChromeSurface(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
-          child: Row(
-            children: [
-              Text(
-                '底部状态区 / LOD',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.typography.sectionTitle.copyWith(
-                  color: tokens.colors.chromeTextPrimary,
-                ),
-              ),
-              SizedBox(width: tokens.spacing.lg),
-              Expanded(
-                child: TelemetryStatusBar(
-                  key: const ValueKey('telemetry_status_bar'),
-                  fps: service.fps,
-                  frameTimeMs: service.frameTimeMs,
-                  renderTimeMs: service.renderTimeMs,
-                  visiblePoints: service.pointCount,
-                  lodSummary: service.lodSummary,
-                  gpuName: service.gpuName,
-                  status: service.status,
-                  renderPath: service.renderPath,
-                  showStatusPill: false,
-                ),
-              ),
-              SizedBox(width: tokens.spacing.sm),
-              _PanelToggleButton(
-                key: const ValueKey('toggle_bottom_status'),
-                tooltip: '折叠底部状态区',
-                icon: Icons.keyboard_arrow_down_rounded,
-                onPressed: onToggle,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CollapsedBottomStatusBar extends StatelessWidget {
-  const _CollapsedBottomStatusBar({
-    super.key,
-    required this.service,
-    required this.onToggle,
-  });
-
-  final ViewportController service;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return ListenableBuilder(
-      listenable: service,
-      builder: (context, child) => _ChromeSurface(
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
-          child: Row(
-            children: [
-              Text(
-                '底部状态区 / LOD',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tokens.typography.sectionTitle.copyWith(
-                  color: tokens.colors.chromeTextPrimary,
-                ),
-              ),
-              SizedBox(width: tokens.spacing.lg),
-              Expanded(
-                child: TelemetryStatusBar(
-                  key: const ValueKey('telemetry_status_bar'),
-                  fps: service.fps,
-                  frameTimeMs: service.frameTimeMs,
-                  renderTimeMs: service.renderTimeMs,
-                  visiblePoints: service.pointCount,
-                  lodSummary: service.lodSummary,
-                  gpuName: service.gpuName,
-                  status: service.status,
-                  renderPath: service.renderPath,
-                  compact: true,
-                  showStatusPill: false,
-                ),
-              ),
-              SizedBox(width: tokens.spacing.sm),
-              _PanelToggleButton(
-                key: const ValueKey('toggle_bottom_status'),
-                tooltip: '展开底部状态区',
-                icon: Icons.keyboard_arrow_up_rounded,
-                onPressed: onToggle,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PanelToggleButton extends StatelessWidget {
-  const _PanelToggleButton({
-    super.key,
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      padding: EdgeInsets.zero,
-      constraints: BoxConstraints.tightFor(
-        width: tokens.sizes.tapTarget,
-        height: tokens.sizes.tapTarget,
-      ),
-      iconSize: tokens.sizes.controlIconSize,
-      color: tokens.colors.chromeTextSecondary,
-      icon: Icon(icon),
-    );
-  }
-}
-
 class _PlaceholderBar extends StatelessWidget {
-  const _PlaceholderBar({this.widthFactor = 1, this.onChrome = false});
+  const _PlaceholderBar({this.widthFactor = 1});
 
   final double widthFactor;
-  final bool onChrome;
 
   @override
   Widget build(BuildContext context) {
@@ -659,40 +941,11 @@ class _PlaceholderBar extends StatelessWidget {
         height: tokens.sizes.placeholderBarHeight,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: onChrome
-                ? tokens.colors.chromeDivider
-                : tokens.colors.placeholder,
+            color: tokens.colors.placeholder,
             borderRadius: tokens.radii.pillRadius,
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ChromeSurface extends StatelessWidget {
-  const _ChromeSurface({required this.child, this.raised = false});
-
-  final Widget child;
-  final bool raised;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: raised
-            ? tokens.colors.chromeSurfaceRaised
-            : tokens.colors.chromeSurface,
-        borderRadius: tokens.radii.controlRadius,
-        border: Border.all(
-          color: tokens.colors.chromeBorder,
-          width: tokens.effects.hairline,
-        ),
-        boxShadow: [tokens.effects.chromeShadow],
-      ),
-      child: child,
     );
   }
 }

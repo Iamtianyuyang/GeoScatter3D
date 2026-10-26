@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import '../presentation/viewport_controller.dart';
 import '../presentation/viewport_debug_config.dart';
 import '../theme/app_tokens.dart';
+import 'glass_surface.dart';
 
 /// 视口只投影服务状态并转发输入；不直接调度原生引擎。
 ///
@@ -91,36 +92,41 @@ class _ViewportCanvasState extends State<ViewportCanvas>
     return Center(
       child: CircularProgressIndicator(
         color: context.tokens.colors.accent,
-        strokeWidth: 2,
+        strokeWidth: context.tokens.sizes.progressStroke,
       ),
     );
   }
 
   Widget _buildViewport(BuildContext context) {
+    final tokens = context.tokens;
     if (_service.error != null) {
       return Container(
         key: const ValueKey('vulkan_engine_error'),
-        color: const Color(0xFF0F172A),
-        padding: const EdgeInsets.all(24),
+        color: tokens.colors.viewport,
+        padding: EdgeInsets.all(tokens.spacing.xl),
         alignment: Alignment.center,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 48),
-            const SizedBox(height: 16),
-            const Text(
+          children: <Widget>[
+            Icon(
+              Icons.error_outline,
+              color: tokens.colors.error,
+              size: tokens.sizes.errorIcon,
+            ),
+            SizedBox(height: tokens.spacing.lg),
+            Text(
               'Vulkan 渲染引擎启动失败',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+              style: tokens.typography.sectionTitle.copyWith(
+                color: tokens.colors.textPrimary,
               ),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: tokens.spacing.sm),
             Text(
               _service.error!,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+              style: tokens.typography.meta.copyWith(
+                color: tokens.colors.textSecondary,
+              ),
             ),
           ],
         ),
@@ -203,24 +209,18 @@ class _ViewportCanvasState extends State<ViewportCanvas>
             width: tokens.sizes.tapTarget,
             height: tokens.sizes.tapTarget,
             child: Center(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.colors.chromeSurfaceRaised,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: tokens.colors.chromeBorder,
-                    width: tokens.effects.hairline,
-                  ),
-                  boxShadow: [tokens.effects.chromeShadow],
-                ),
+              child: GlassSurface(
+                strong: true,
+                borderRadius: BorderRadius.circular(tokens.sizes.tapTarget),
+                shadows: tokens.glass.elevation.control,
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
                     key: key,
                     onTap: onPressed,
                     customBorder: const CircleBorder(),
-                    highlightColor: tokens.colors.chromeAccentSoft,
-                    splashColor: tokens.colors.chromeAccentSoft,
+                    highlightColor: tokens.colors.accentSoft,
+                    splashColor: tokens.colors.accentSoft,
                     child: SizedBox(
                       width: tokens.sizes.controlButtonSize,
                       height: tokens.sizes.controlButtonSize,
@@ -228,8 +228,8 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                         icon,
                         size: tokens.sizes.controlIconSize,
                         color: onPressed == null
-                            ? tokens.colors.chromeTextMuted
-                            : tokens.colors.chromeTextPrimary,
+                            ? tokens.colors.textMuted
+                            : tokens.colors.textPrimary,
                       ),
                     ),
                   ),
@@ -254,102 +254,78 @@ class _ViewportCanvasState extends State<ViewportCanvas>
           constraints: BoxConstraints(
             maxWidth: tokens.sizes.controlBarMaxWidth,
           ),
-          child: ClipRRect(
-            borderRadius: tokens.radii.panelRadius,
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(
-                sigmaX: tokens.effects.hudBlur,
-                sigmaY: tokens.effects.hudBlur,
+          child: GlassSurface(
+            tier: GlassTier.lens,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.spacing.md,
+                vertical: tokens.spacing.xs,
               ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      tokens.colors.chromeSurfaceRaised,
-                      tokens.colors.chromeSurface,
-                    ],
-                  ),
-                  borderRadius: tokens.radii.panelRadius,
-                  border: Border.all(
-                    color: tokens.colors.chromeBorder,
-                    width: tokens.effects.hairline,
-                  ),
-                  boxShadow: [tokens.effects.chromeShadow],
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.spacing.md,
-                    vertical: tokens.spacing.xs,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (kDebugControls) ...[
-                        Flexible(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: tokens.sizes.debugStatsMaxWidth,
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: tokens.spacing.md,
-                              ),
-                              child: Text(
-                                _service.debugStats.isEmpty
-                                    ? 'debug: 等待遥测'
-                                    : _service.debugStats,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: tokens.typography.meta.copyWith(
-                                  color: tokens.colors.chromeTextPrimary,
-                                ),
-                              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (kDebugControls) ...[
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: tokens.sizes.debugStatsMaxWidth,
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: tokens.spacing.md,
+                          ),
+                          child: Text(
+                            _service.debugStats.isEmpty
+                                ? 'debug: 等待遥测'
+                                : _service.debugStats,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.typography.meta.copyWith(
+                              color: tokens.colors.textPrimary,
                             ),
                           ),
                         ),
-                        SizedBox(width: tokens.spacing.md),
-                        Container(
-                          width: tokens.effects.hairline,
-                          height: tokens.sizes.controlDividerHeight,
-                          color: tokens.colors.chromeDivider,
-                        ),
-                        SizedBox(width: tokens.spacing.md),
-                        actionButton(
-                          key: const ValueKey('camera_zoom_out'),
-                          tooltip: '缩小',
-                          icon: Icons.remove,
-                          onPressed: canControl
-                              ? () => _action('camera.input', {
-                                  'scrollY': -kDebugZoomStep,
-                                })
-                              : null,
-                        ),
-                        SizedBox(width: tokens.spacing.sm),
-                        actionButton(
-                          key: const ValueKey('camera_zoom_in'),
-                          tooltip: '放大',
-                          icon: Icons.add,
-                          onPressed: canControl
-                              ? () => _action('camera.input', {
-                                  'scrollY': kDebugZoomStep,
-                                })
-                              : null,
-                        ),
-                        SizedBox(width: tokens.spacing.sm),
-                      ],
-                      actionButton(
-                        key: const ValueKey('camera_reset'),
-                        tooltip: '复位相机',
-                        icon: Icons.center_focus_strong,
-                        onPressed: canControl
-                            ? () => _action('camera.reset')
-                            : null,
                       ),
-                    ],
+                    ),
+                    SizedBox(width: tokens.spacing.md),
+                    Container(
+                      width: tokens.sizes.hairline,
+                      height: tokens.sizes.controlDividerHeight,
+                      color: tokens.colors.divider,
+                    ),
+                    SizedBox(width: tokens.spacing.md),
+                    actionButton(
+                      key: const ValueKey('camera_zoom_out'),
+                      tooltip: '缩小',
+                      icon: Icons.remove,
+                      onPressed: canControl
+                          ? () => _action('camera.input', {
+                              'scrollY': -kDebugZoomStep,
+                            })
+                          : null,
+                    ),
+                    SizedBox(width: tokens.spacing.sm),
+                    actionButton(
+                      key: const ValueKey('camera_zoom_in'),
+                      tooltip: '放大',
+                      icon: Icons.add,
+                      onPressed: canControl
+                          ? () => _action('camera.input', {
+                              'scrollY': kDebugZoomStep,
+                            })
+                          : null,
+                    ),
+                    SizedBox(width: tokens.spacing.sm),
+                  ],
+                  actionButton(
+                    key: const ValueKey('camera_reset'),
+                    tooltip: '复位相机',
+                    icon: Icons.center_focus_strong,
+                    onPressed: canControl
+                        ? () => _action('camera.reset')
+                        : null,
                   ),
-                ),
+                ],
               ),
             ),
           ),
