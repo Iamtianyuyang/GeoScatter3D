@@ -76,6 +76,12 @@
      ./scripts/build_flutter_windows.ps1 -Config Release
      ```
      确保能够完整编译 C++ FFI 库、部署资源并成功构建 Windows Release Runner。
+     该脚本同时构建并部署 agent/MCP 接入点 `gs3d_mcp.exe`（与 `gs3d_ffi.dll`
+     一起进 Runner 目录，并在末尾校验二者存在）；控制面默认不开启，因此带上
+     它不会给生产构建增加对外监听面。排障时可直接自检：
+     `./gs3d_mcp.exe --status`（端点发现 → TCP → actions.list 逐级验证）、
+     `./gs3d_mcp.exe --list-tools`（把 tools/list 原样输出）。两者在引擎未启动
+     时返回 `reachable:false` 且退出码 1，**不会**回退到内置动作清单。
 
 ---
 

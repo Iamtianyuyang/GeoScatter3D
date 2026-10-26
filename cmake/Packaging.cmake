@@ -9,7 +9,7 @@
 # 共享库；保留可选工具目标的安装能力，但不能让已裁剪掉的旧 Viewer
 # 阻塞 CMake 重新配置。
 set(GS3D_PACKAGE_TARGETS)
-foreach(_target IN ITEMS gs3d_ffi GeoScatter3D GeoScatter3DPreprocess gs3d_groundtruth)
+foreach(_target IN ITEMS gs3d_ffi gs3d_mcp GeoScatter3D GeoScatter3DPreprocess gs3d_groundtruth)
     if(TARGET ${_target})
         list(APPEND GS3D_PACKAGE_TARGETS ${_target})
     endif()

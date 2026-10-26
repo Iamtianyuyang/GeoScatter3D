@@ -48,8 +48,11 @@ Write-Host "==> Building native runtime ($NativeConfig)..."
 Invoke-Checked $Cmake $ConfigureArgs
  # Flutter 桌面端通过 gs3d_ffi 直连单进程引擎；不要再构建已移除的
  # GeoScatter3D / GeoScatter3DPreprocess 双进程目标。
+# gs3d_mcp 是 agent/MCP 接入点（stdio 转发到引擎控制面），跟着运行时一起出：
+# 控制面默认不开（需 GS3D_CONTROL_PORT 或 control_start），因此带上它不会
+# 给生产构建增加对外监听面。
 Invoke-Checked $Cmake @('--build', $BuildDir, '--config', $NativeConfig, '--target',
-    'gs3d_ffi', '--parallel')
+    'gs3d_ffi', 'gs3d_mcp', '--parallel')
 
 # 原生资源只暂存到 tmp；Flutter CMake 的 install 步骤负责部署 Debug/Release。
 $StageDir = Join-Path $RepoRoot "tmp/flutter-native/$Config"
@@ -62,6 +65,11 @@ if (Test-Path -LiteralPath $StageDir) {
 }
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $FfiDir 'gs3d_ffi.dll') -Destination $StageDir -Force
+$McpExe = Join-Path $NativeDir 'gs3d_mcp.exe'
+if (-not (Test-Path -LiteralPath $McpExe)) {
+    throw "Missing MCP facade: $McpExe (gs3d_mcp 未构建成功？)"
+}
+Copy-Item -LiteralPath $McpExe -Destination $StageDir -Force
 foreach ($RuntimeDir in @($NativeDir, $FfiDir)) {
     Get-ChildItem -LiteralPath $RuntimeDir -Filter '*.dll' | Copy-Item -Destination $StageDir -Force
 }
@@ -114,7 +122,7 @@ try {
     Pop-Location
 }
 $RunnerDir = Join-Path $FlutterDir "build/windows/x64/runner/$Config"
-foreach ($File in @('ui_flutter.exe', 'gs3d_ffi.dll', 'assets/shaders/point.vert.spv', 'assets/shaders/point.frag.spv')) {
+foreach ($File in @('ui_flutter.exe', 'gs3d_ffi.dll', 'gs3d_mcp.exe', 'assets/shaders/point.vert.spv', 'assets/shaders/point.frag.spv')) {
     if (-not (Test-Path -LiteralPath (Join-Path $RunnerDir $File))) {
         throw "Incomplete Flutter runtime: $File"
     }
