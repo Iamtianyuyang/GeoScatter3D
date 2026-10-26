@@ -337,11 +337,11 @@ class TelemetryStatusBar extends StatelessWidget {
             SizedBox(width: tokens.sizes.statusGapCompact),
             Flexible(
               child: Text(
-                compact ? renderPath : '$renderPath · $gpuName',
+                compact || !showGpu ? renderPath : '$renderPath · $gpuName',
                 key: const ValueKey('status_render_path'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: typography.meta.copyWith(color: colors.textMuted),
+                style: typography.meta.copyWith(color: colors.textSecondary),
               ),
             ),
             const Spacer(),
@@ -352,7 +352,7 @@ class TelemetryStatusBar extends StatelessWidget {
                   key: const ValueKey('status_lod'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: typography.meta.copyWith(color: colors.textMuted),
+                  style: typography.meta.copyWith(color: colors.textSecondary),
                 ),
               ),
             if (!compact && lodSummary.isNotEmpty)
@@ -423,7 +423,9 @@ class _Stat extends StatelessWidget {
           Text(
             label,
             style: tokens.typography.meta.copyWith(
-              color: tokens.colors.textMuted,
+              color: tokens
+                  .colors
+                  .textSecondary, // 状态条小字：muted 实测 3.5-3.7:1 不达 4.5
             ),
           ),
         ],

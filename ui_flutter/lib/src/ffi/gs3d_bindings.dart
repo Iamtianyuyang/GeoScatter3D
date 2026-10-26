@@ -45,10 +45,12 @@ typedef DartLoadDataset = int Function(Gs3dEnginePtr e, ffi.Pointer<Utf8> path);
 typedef CLoadSample = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartLoadSample = int Function(Gs3dEnginePtr e);
 
-typedef CLoadSynthetic = ffi.Int32 Function(Gs3dEnginePtr e, ffi.Uint64 pointCount);
+typedef CLoadSynthetic =
+    ffi.Int32 Function(Gs3dEnginePtr e, ffi.Uint64 pointCount);
 typedef DartLoadSynthetic = int Function(Gs3dEnginePtr e, int pointCount);
 
-typedef CSetPointBudget = ffi.Int32 Function(Gs3dEnginePtr e, ffi.Uint64 maxPoints);
+typedef CSetPointBudget =
+    ffi.Int32 Function(Gs3dEnginePtr e, ffi.Uint64 maxPoints);
 typedef DartSetPointBudget = int Function(Gs3dEnginePtr e, int maxPoints);
 
 typedef CSourcePointCount = ffi.Uint64 Function(Gs3dEnginePtr e);
@@ -104,7 +106,8 @@ typedef DartRenderRgba =
       ffi.Pointer<ffi.Uint32> outH,
     );
 
-typedef CCameraInput =    ffi.Int32 Function(
+typedef CCameraInput =
+    ffi.Int32 Function(
       Gs3dEnginePtr e,
       ffi.Float rotDx,
       ffi.Float rotDy,
@@ -129,40 +132,40 @@ typedef DartResetCamera = int Function(Gs3dEnginePtr e);
 typedef CActionsList = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
 typedef DartActionsList = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
 
-typedef CActionDescribe = ffi.Pointer<Utf8> Function(
-  Gs3dEnginePtr e,
-  ffi.Pointer<Utf8> name,
-);
-typedef DartActionDescribe = ffi.Pointer<Utf8> Function(
-  Gs3dEnginePtr e,
-  ffi.Pointer<Utf8> name,
-);
+typedef CActionDescribe =
+    ffi.Pointer<Utf8> Function(Gs3dEnginePtr e, ffi.Pointer<Utf8> name);
+typedef DartActionDescribe =
+    ffi.Pointer<Utf8> Function(Gs3dEnginePtr e, ffi.Pointer<Utf8> name);
 
-typedef CActionExecute = ffi.Pointer<Utf8> Function(
-  Gs3dEnginePtr e,
-  ffi.Pointer<Utf8> name,
-  ffi.Pointer<Utf8> paramsJson,
-);
-typedef DartActionExecute = ffi.Pointer<Utf8> Function(
-  Gs3dEnginePtr e,
-  ffi.Pointer<Utf8> name,
-  ffi.Pointer<Utf8> paramsJson,
-);
+typedef CActionExecute =
+    ffi.Pointer<Utf8> Function(
+      Gs3dEnginePtr e,
+      ffi.Pointer<Utf8> name,
+      ffi.Pointer<Utf8> paramsJson,
+    );
+typedef DartActionExecute =
+    ffi.Pointer<Utf8> Function(
+      Gs3dEnginePtr e,
+      ffi.Pointer<Utf8> name,
+      ffi.Pointer<Utf8> paramsJson,
+    );
 
 /// 控制面：本地 TCP + JSON-RPC（MCP/CLI 走同一条通路）。
 typedef CControlEndpoint = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
 typedef DartControlEndpoint = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
 
-typedef CControlStart = ffi.Pointer<Utf8> Function(
-  Gs3dEnginePtr e,
-  ffi.Uint16 port,
-  ffi.Pointer<Utf8> endpointPath,
-);
-typedef DartControlStart = ffi.Pointer<Utf8> Function(
-  Gs3dEnginePtr e,
-  int port,
-  ffi.Pointer<Utf8> endpointPath,
-);
+typedef CControlStart =
+    ffi.Pointer<Utf8> Function(
+      Gs3dEnginePtr e,
+      ffi.Uint16 port,
+      ffi.Pointer<Utf8> endpointPath,
+    );
+typedef DartControlStart =
+    ffi.Pointer<Utf8> Function(
+      Gs3dEnginePtr e,
+      int port,
+      ffi.Pointer<Utf8> endpointPath,
+    );
 
 typedef CControlStop = ffi.Void Function(Gs3dEnginePtr e);
 typedef DartControlStop = void Function(Gs3dEnginePtr e);
@@ -267,9 +270,10 @@ class Gs3dBindings {
     setPointBudget = lib.lookupFunction<CSetPointBudget, DartSetPointBudget>(
       'gs3d_engine_set_point_budget',
     );
-    sourcePointCount = lib.lookupFunction<CSourcePointCount, DartSourcePointCount>(
-      'gs3d_engine_source_point_count',
-    );
+    sourcePointCount = lib
+        .lookupFunction<CSourcePointCount, DartSourcePointCount>(
+          'gs3d_engine_source_point_count',
+        );
     drawnPointCount = lib.lookupFunction<CDrawnPointCount, DartDrawnPointCount>(
       'gs3d_engine_drawn_point_count',
     );

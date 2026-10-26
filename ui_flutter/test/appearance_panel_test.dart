@@ -85,7 +85,12 @@ void main() {
     expect(find.text('圆形'), findsOneWidget, reason: '形状索引 1 的名称');
     expect(find.text('Turbo 色表'), findsOneWidget);
     expect(find.text('索引 6'), findsOneWidget);
-    expect(find.text('—'), findsWidgets, reason: '高程夸张引擎没给值时显示占位，不显示 1.00 ×');
+    expect(
+      find.text('未回读'),
+      findsWidgets,
+      reason: '引擎诊断没有 height_mult：值位要写"未回读"，不能给占位符之外的假读数',
+    );
+    expect(find.text('1.00 ×'), findsNothing);
   });
 
   testWidgets('点大小：拖动只改草稿，松手提交末值并采用回读', (tester) async {
@@ -183,6 +188,8 @@ void main() {
   testWidgets('数值裁切：bool 与上下界一起下发，回读驱动角标', (tester) async {
     final service = await pumpPanel(tester);
 
+    await tester.tap(find.byKey(const ValueKey('advanced_toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('clip_enabled_switch')));
     await tester.pumpAndSettle();
     final toggled = service.calls.firstWhere(
@@ -205,6 +212,8 @@ void main() {
 
   testWidgets('裁切上下界非数字：明确报错且不下发', (tester) async {
     final service = await pumpPanel(tester);
+    await tester.tap(find.byKey(const ValueKey('advanced_toggle')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('clip_field_下界')), 'abc');
     await tester.tap(find.byKey(const ValueKey('btn_应用')));
     await tester.pumpAndSettle();
@@ -219,6 +228,8 @@ void main() {
 
   testWidgets('背景色：提交后显示原生回读的 RGBA，不显示前端预设名', (tester) async {
     final service = await pumpPanel(tester);
+    await tester.tap(find.byKey(const ValueKey('advanced_toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('background_深场')));
     await tester.pumpAndSettle();
 
@@ -235,10 +246,10 @@ void main() {
   });
 
   testWidgets('引擎未就绪：控件全部禁用，不产生任何动作', (tester) async {
+    final service = FakeViewport(ready: false);
     tester.view.physicalSize = const Size(900, 1700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final service = FakeViewport(ready: false);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(extensions: const [AppTokens.dark]),
@@ -254,19 +265,28 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 折叠状态下裁切/背景根本不在树上（也顺带保住首屏可读高度）
+    expect(find.byKey(const ValueKey('clip_enabled_switch')), findsNothing);
+    expect(find.byKey(const ValueKey('advanced_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('advanced_toggle')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Switch>(find.byKey(const ValueKey('clip_enabled_switch')))
+          .onChanged,
+      isNull,
+    );
+
     await tester.tap(
       find.byKey(const ValueKey('segment_方形')),
       warnIfMissed: false,
     );
-    await tester.tap(find.byKey(const ValueKey('clip_enabled_switch')));
-    await tester.pumpAndSettle();
-    expect(
-      service.calls.map((c) => '${c.action} ${c.params}').toList(),
-      isEmpty,
-      reason: '未就绪时任何控件都不许产生动作',
+    await tester.tap(
+      find.byKey(const ValueKey('background_深场')),
+      warnIfMissed: false,
     );
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
-    // 两个滑标（点大小 / 高程夸张）都必须彻底断开。
+    await tester.pumpAndSettle();
+    expect(service.calls, isEmpty, reason: '未就绪时任何控件都不该发动作');
     final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
     expect(sliders, hasLength(2));
     expect(sliders.every((slider) => slider.onChanged == null), isTrue);

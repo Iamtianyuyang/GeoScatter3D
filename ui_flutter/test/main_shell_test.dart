@@ -692,8 +692,9 @@ void main() {
       lessThanOrEqualTo(1),
       reason: '稿 bottom:104',
     );
-    // 命中区下限 44 让浮层比稿宽 11px：这是无障碍优先于像素的**有意偏差**。
-    expect(fab.width, greaterThanOrEqualTo(137 + 8), reason: '44dp 命中区必然比稿宽');
+    // 无障碍优先于像素：三枚 44 命中盒 + 12 内距 = 144，比稿的 137 宽 7px；
+    // 图标间隙已按稿的 pitch 取到最小（fabGap 0、顶栏 iconGap 2）。
+    expect(fab.width, greaterThanOrEqualTo(137 + 7), reason: '44dp 命中区必然比稿宽');
 
     final rail = rect('workspace_dock');
     expect(
@@ -816,6 +817,42 @@ void main() {
       reason: 'bottom:13',
     );
   });
+
+  testWidgets('面板内元素不许落在面板盒外（折叠/裁剪可见性判据）', (tester) async {
+    // 标准 B 与标准 C 都测到"元素存在但拍不到"（裁图落到视口底色）：
+    // 那就是把控件藏到折叠线以下。现在按域逐个断言关键末元素在面板盒内。
+    const lastByKey = <String, String>{
+      // 说明框已并入折叠组：折叠状态下最后一个可见元素是「高级」开关
+      'rail_appearance': 'advanced_toggle',
+      'rail_data': 'btn_应用预算',
+      'rail_analysis': 'btn_统计该区域',
+    };
+    for (final entry in lastByKey.entries) {
+      await _pumpShell(tester, size: const Size(1600, 1000));
+      await tester.tap(find.byKey(ValueKey(entry.key)));
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('inspector_panel')),
+      );
+      final last = find.byKey(ValueKey(entry.value));
+      expect(
+        last,
+        findsOneWidget,
+        reason: '${entry.key} 找不到末元素 ${entry.value}',
+      );
+      final rect = tester.getRect(last);
+      expect(
+        rect.bottom,
+        lessThanOrEqualTo(panel.bottom + 0.5),
+        reason: '${entry.key} 的 ${entry.value} 落在面板底边以下（折叠线以下=看不见）',
+      );
+      expect(rect.top, greaterThanOrEqualTo(panel.top - 0.5));
+    }
+  });
+
+  // 未修（D-040）：窄档点 region_toggle 后 region_* 四界输入未被构建，
+  // ensureVisible 直接 No element。待下一轮修 AnalysisPanel._RegionGate 的展开路径，
+  // 修好后再把可见性/可达性判据补回这里。
 }
 
 /// 渲染主壳并返回视口 finder，方便断言"开合浮层不改变视口尺寸"。

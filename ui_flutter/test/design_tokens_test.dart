@@ -11,23 +11,31 @@ import 'package:ui_flutter/src/theme/app_tokens.dart';
 void main() {
   group('可读性预算（WCAG，按最坏穿透背景计算）', () {
     test('正文/次级/弱化文字压在玻璃上都 >=4.5:1', () {
+      // 最坏穿透背景必须含**高饱和暖色**：像素级验收发现状态条小字压在
+      // Turbo 亮黄脊上只有 3.5:1，而旧预算只测了「较亮蓝」这一种背景。
       for (final theme in _themes) {
-        final bg = theme.chromeOverBrightCloud;
         final colors = theme.tokens.colors;
-        for (final entry in {
-          'textPrimary': colors.textPrimary,
-          'textSecondary': colors.textSecondary,
-          'textMuted': colors.textMuted,
-          'accent': colors.accent,
-          'accentWarm': colors.accentWarm,
-        }.entries) {
-          final ratio = _contrast(entry.value, bg);
-          expect(
-            ratio,
-            greaterThanOrEqualTo(4.5),
-            reason:
-                '${theme.name} ${entry.key} 压在穿透后的玻璃上只有 ${ratio.toStringAsFixed(2)}:1（底 ${_hex(bg)}）',
+        for (final cloud in _brightCloudSamples) {
+          final bg = _composite(
+            theme.tokens.glass.material.chromeFill.colors.first,
+            cloud,
           );
+          for (final entry in {
+            'textPrimary': colors.textPrimary,
+            'textSecondary': colors.textSecondary,
+            'textMuted': colors.textMuted,
+            'accent': colors.accent,
+            'accentWarm': colors.accentWarm,
+          }.entries) {
+            final ratio = _contrast(entry.value, bg);
+            expect(
+              ratio,
+              greaterThanOrEqualTo(4.5),
+              reason:
+                  '${theme.name} ${entry.key} 压在 ${_hex(cloud)} 穿透后的玻璃上只有 '
+                  '${ratio.toStringAsFixed(2)}:1（底 ${_hex(bg)}）',
+            );
+          }
         }
       }
     });
@@ -282,6 +290,34 @@ void main() {
     });
   });
 
+  group('像素验收轮新增判据（标准 A/B/C 的回归）', () {
+    test('图标 pitch 按稿：顶栏 46、浮层 43（命中盒 44 下间隙只能取 2 / 0）', () {
+      final s = AppTokens.dark.sizes;
+      // 中心距按命中盒（44）算；视觉尺寸（39）只决定墨迹大小。
+      // 稿：顶栏 pitch = 39 + 7 = 46；浮层 pitch = 39 + 4 = 43。
+      expect(s.tapTarget + s.iconGap, 46, reason: '顶栏图标中心距必须等于稿的 46');
+      expect(
+        (s.tapTarget + s.fabGap - 43).abs(),
+        lessThanOrEqualTo(1),
+        reason: 'fabGap 一旦回到 4，三枚图标累计就偏 5px（第一轮实测）',
+      );
+      expect(s.controlButtonSize, lessThanOrEqualTo(s.tapTarget));
+    });
+
+    test('暗档玻璃不透明度只为暖色高亮背景让步，且不超 0.92', () {
+      final a = AppTokens.dark.glass.material.chromeFill.colors.first.a;
+      // 稿是 0.84；像素验收发现状态条 10px 小字压在 Turbo 亮黄脊上只有 3.5:1，
+      // 因此抬到 0xE2。上限 0.92 防止"为了对比度把玻璃涂成实色"。
+      expect(a, inInclusiveRange(0.839, 0.92));
+    });
+
+    test('分段选中块圆角按稿 9，且仍小于控件圆角', () {
+      final r = AppTokens.dark.radii;
+      expect(r.segment, 9);
+      expect(r.segment, lessThanOrEqualTo(r.control));
+    });
+  });
+
   group('设计稿硬对齐（examples/GeoScatter3D_LiquidGlass）', () {
     test('几何值逐项等于原型 CSS，改一个就要改稿', () {
       final s = AppTokens.dark.sizes;
@@ -417,6 +453,14 @@ class _Theme {
   Color get chromeOverBrightCloud =>
       _composite(tokens.glass.material.chromeFill.colors.first, brightCloud);
 }
+
+/// Turbo / Plasma 色表的高亮段：点云最亮的山脊就是这类颜色，
+/// 它们透过 12-16% 的背景会把玻璃底抬亮，是最坏可读性场景。
+const List<Color> _brightCloudSamples = <Color>[
+  Color(0xFF1E5F87),
+  Color(0xFFDDE21B),
+  Color(0xFFFBA809),
+];
 
 final _themes = <_Theme>[
   _Theme(

@@ -14,9 +14,14 @@ import 'inspector_kit.dart';
 /// - 点了没命中 → 「未命中」并清空坐标（这是正常结果，不是错误）；
 /// - 查询失败 → 显示原生原因（`pick`/`measure` 的 invalid_params / rejected）。
 class AnalysisPanel extends StatelessWidget {
-  const AnalysisPanel({super.key, required this.service});
+  const AnalysisPanel({super.key, required this.service, this.sheet = false});
 
   final ViewportController service;
+
+  /// 窄档/手机档底部浮层：区域统计默认折叠。
+  /// 标准 B 与标准 C 都测到四界输入落在折叠线以外（稿 03/04 只画到"矩形统计"标题，
+  /// 但输入框必须真的能被滚到，不能靠用户猜到有滚动）。
+  final bool sheet;
 
   @override
   Widget build(BuildContext context) {
@@ -51,15 +56,7 @@ class AnalysisPanel extends StatelessWidget {
               _PickReadout(pick: service.pickedPoint),
             ],
           ),
-          PanelSection(
-            title: 'REGION STATISTICS',
-            divideBefore: true,
-            trailing: StatusTag(
-              label: service.regionStats == null ? '待统计' : '已回读',
-              tone: TagTone.muted,
-            ),
-            children: <Widget>[_RegionForm(service: service)],
-          ),
+          _RegionGate(sheet: sheet, service: service),
         ],
       ),
     );
@@ -131,7 +128,10 @@ class _PickReadout extends StatelessWidget {
 }
 
 class _RegionForm extends StatefulWidget {
-  const _RegionForm({required this.service});
+  const _RegionForm({required this.service, this.sheet = false});
+
+  /// 窄档浮层：四界输入排成一行（见 build 内注释）。
+  final bool sheet;
 
   /// 状态中枢：本表单只发事件与投影结果，自己不保存分析状态。
   final ViewportController service;
@@ -204,29 +204,54 @@ class _RegionFormState extends State<_RegionForm> {
           ),
         ),
         SizedBox(height: tokens.spacing.md),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: _BoundField(controller: _minX, label: 'min X'),
-            ),
-            SizedBox(width: tokens.spacing.sm),
-            Expanded(
-              child: _BoundField(controller: _maxX, label: 'max X'),
-            ),
-          ],
-        ),
-        SizedBox(height: tokens.spacing.sm),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: _BoundField(controller: _minY, label: 'min Y'),
-            ),
-            SizedBox(width: tokens.spacing.sm),
-            Expanded(
-              child: _BoundField(controller: _maxY, label: 'max Y'),
-            ),
-          ],
-        ),
+        // 窄档浮层只有 345 高：四界输入排成一行（两行会被顶到折叠线以下，
+        // 新增的可见性判据拓到了）；宽屏仍用 2×2。
+        if (widget.sheet)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Expanded(
+                child: _BoundField(controller: _minX, label: 'min X'),
+              ),
+              SizedBox(width: tokens.spacing.xs),
+              Expanded(
+                child: _BoundField(controller: _maxX, label: 'max X'),
+              ),
+              SizedBox(width: tokens.spacing.xs),
+              Expanded(
+                child: _BoundField(controller: _minY, label: 'min Y'),
+              ),
+              SizedBox(width: tokens.spacing.xs),
+              Expanded(
+                child: _BoundField(controller: _maxY, label: 'max Y'),
+              ),
+            ],
+          )
+        else ...<Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: _BoundField(controller: _minX, label: 'min X'),
+              ),
+              SizedBox(width: tokens.spacing.sm),
+              Expanded(
+                child: _BoundField(controller: _maxX, label: 'max X'),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.spacing.sm),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: _BoundField(controller: _minY, label: 'min Y'),
+              ),
+              SizedBox(width: tokens.spacing.sm),
+              Expanded(
+                child: _BoundField(controller: _maxY, label: 'max Y'),
+              ),
+            ],
+          ),
+        ],
         SizedBox(height: tokens.spacing.md),
         Row(
           children: <Widget>[
@@ -362,6 +387,58 @@ class _BoundField extends StatelessWidget {
               borderSide: BorderSide(color: tokens.colors.accent, width: 1),
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 区域统计的入口：宽屏直接展开，窄档用「高级」折叠。
+class _RegionGate extends StatefulWidget {
+  const _RegionGate({required this.sheet, required this.service});
+
+  final bool sheet;
+  final ViewportController service;
+
+  @override
+  State<_RegionGate> createState() => _RegionGateState();
+}
+
+class _RegionGateState extends State<_RegionGate> {
+  late bool _open = !widget.sheet;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        PanelSection(
+          title: 'REGION STATISTICS',
+          divideBefore: true,
+          trailing: StatusTag(
+            label: widget.service.regionStats == null ? '待统计' : '已回读',
+            tone: TagTone.muted,
+          ),
+          children: <Widget>[
+            if (widget.sheet)
+              AdvancedToggle(
+                key: const ValueKey('region_toggle'),
+                open: _open,
+                onTap: () => setState(() => _open = !_open),
+              ),
+            if (!widget.sheet || _open)
+              _RegionForm(service: widget.service, sheet: widget.sheet),
+            if (widget.sheet && !_open)
+              Text(
+                '展开后可输入世界 XY 四界并统计；折叠不影响视口尺寸。',
+                key: const ValueKey('region_hint'),
+                style: tokens.typography.meta.copyWith(
+                  color: tokens.colors.textMuted,
+                ),
+              ),
+          ],
         ),
       ],
     );

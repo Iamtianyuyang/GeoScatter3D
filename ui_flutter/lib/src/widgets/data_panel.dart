@@ -176,8 +176,11 @@ class _DataPanelState extends State<DataPanel> {
                 label: 'LOD 摘要',
                 value: levelIndex == null || levelCount == null
                     ? null
+                    : drawnPoints == null
+                    // 引擎没给 drawn_points 就只报层级，不许写「0 点」
+                    ? 'LOD ${levelIndex + 1}/$levelCount'
                     : 'LOD ${levelIndex + 1}/$levelCount · '
-                          '${formatPointCount(drawnPoints ?? 0)} 点',
+                          '${formatPointCount(drawnPoints)} 点',
               ),
             ],
           ),

@@ -212,11 +212,20 @@ class MetricCard extends StatelessWidget {
 
 /// 说明框（稿 `.notice`：field 底、13 圆角、`<b>` 用暖色强调）。
 class NoticeBox extends StatelessWidget {
-  const NoticeBox({super.key, required this.lede, required this.text});
+  const NoticeBox({
+    super.key,
+    required this.lede,
+    required this.text,
+    this.emphasis,
+  });
 
   /// 加粗的开头词（稿里的 `<strong>`）。
   final String lede;
   final String text;
+
+  /// 稿里 `<b>` 段用暖色强调（`ramps.noticeEmphasis`）：那是"用户必须看到的限制"，
+  /// 用颜色而不是字号拉出来。
+  final String? emphasis;
 
   @override
   Widget build(BuildContext context) {
@@ -238,6 +247,14 @@ class NoticeBox extends StatelessWidget {
               style: TextStyle(color: tokens.colors.textPrimary),
             ),
             TextSpan(text: text),
+            if (emphasis != null)
+              TextSpan(
+                text: emphasis!,
+                style: TextStyle(
+                  color: tokens.glass.ramps.noticeEmphasis,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
           ],
           style: tokens.typography.body.copyWith(
             color: tokens.colors.textSecondary,
@@ -399,9 +416,9 @@ class _SegmentCell extends StatelessWidget {
           height: tokens.sizes.segmentHeight,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            // 选中块用抬起玻璃（稿 .segment.active 用 --plate）。
+            // 选中块用抬起玻璃（稿 .segment.active 用 --plate，圆角 9）。
             color: selected ? tokens.colors.plate : null,
-            borderRadius: tokens.radii.chipRadius,
+            borderRadius: tokens.radii.segmentRadius,
             boxShadow: selected ? tokens.glass.elevation.control : null,
           ),
           child: Text(
@@ -458,7 +475,7 @@ class PanelSlider extends StatelessWidget {
     final tokens = context.tokens;
 
     return Padding(
-      padding: EdgeInsets.only(bottom: tokens.spacing.lg),
+      padding: EdgeInsets.only(bottom: tokens.spacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -586,13 +603,17 @@ class ColorSwatchBar extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 Expanded(
-                  child: Text(
-                    selectedName,
-                    key: const ValueKey('swatch_name'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.value.copyWith(
-                      color: tokens.colors.textPrimary,
+                  // 名字过长时等比缩放而不是切掉（标准 C 在 340 宽下测到 TRUNC）
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      selectedName,
+                      key: const ValueKey('swatch_name'),
+                      maxLines: 1,
+                      style: tokens.typography.value.copyWith(
+                        color: tokens.colors.textPrimary,
+                      ),
                     ),
                   ),
                 ),
@@ -916,6 +937,77 @@ class InlineError extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 控件级提示行（稿在「点形状」标题右侧挂 native 4 种 这类事实说明）。
+class ControlHint extends StatelessWidget {
+  const ControlHint({super.key, required this.label, this.trailing});
+
+  final String label;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: tokens.spacing.sm),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              label,
+              style: tokens.typography.value.copyWith(
+                color: tokens.colors.textPrimary,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// 「高级」折叠开关：把次要分区收起来，保证稿上那几组主控件在首屏可见。
+class AdvancedToggle extends StatelessWidget {
+  const AdvancedToggle({super.key, required this.open, required this.onTap});
+
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return InkWell(
+      key: const ValueKey('advanced_toggle'),
+      onTap: onTap,
+      borderRadius: tokens.radii.controlRadius,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: tokens.spacing.md),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                '高级（数值裁切 · 背景色）',
+                style: tokens.typography.sectionTitle.copyWith(
+                  color: tokens.colors.textMuted,
+                ),
+              ),
+            ),
+            Icon(
+              open
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              size: tokens.sizes.controlIconSize,
+              color: tokens.colors.textSecondary,
+            ),
+          ],
+        ),
       ),
     );
   }

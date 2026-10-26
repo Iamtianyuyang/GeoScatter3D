@@ -114,8 +114,7 @@ class UnsupportedPresentSurfaceBinder implements PresentSurfaceBinder {
     required int engineHandle,
     required int width,
     required int height,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> resize({

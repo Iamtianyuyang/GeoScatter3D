@@ -59,6 +59,7 @@ class FrameTelemetry {
     _fpsClock.stop();
     _frameClock.stop();
   }
+
   /// 暂停：丢弃窗口并**停表**。
   ///
   /// 必须停表：只归零而继续跑的话，恢复后的首帧会把整段后台时间算进

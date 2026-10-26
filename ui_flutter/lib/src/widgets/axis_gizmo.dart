@@ -35,8 +35,8 @@ class AxisGizmo extends StatelessWidget {
         ('-Z', 5, Alignment(0, 0.82)),
         ('-X', 0, Alignment(-0.82, 0)),
         ('+X', 1, Alignment(0.82, 0)),
-        ('-Y', 2, Alignment(0.6, -0.6)),
-        ('+Y', 3, Alignment(-0.6, 0.6)),
+        ('-Y', 2, Alignment(0.72, -0.72)),
+        ('+Y', 3, Alignment(-0.72, 0.72)),
       ];
 
   static String letterFor(int? axis) => switch (axis) {
@@ -138,15 +138,26 @@ class _GizmoPainter extends CustomPainter {
     final ramps = tokens.glass.ramps;
 
     // 底盘：稿是 radial-gradient(circle at 32% 26%, 高光 -> 主体)。
+    // 底盘必须先有一层**实底**再谈高光：只靠 13%/20% 半透层时，背后是
+    // 高亮点云标签会被冲到 1.9-2.9:1（标准 C 实测）。实底取 chrome 主体的
+    // 首色，保证标签对比度与玻璃其余部分同源。
     final plate = Paint()
-      ..shader = RadialGradient(
-        center: Alignment(-0.36, -0.48),
-        colors: <Color>[
-          tokens.colors.textPrimary.withValues(alpha: 0.13),
-          tokens.colors.viewport.withValues(alpha: 0.20),
-        ],
-        stops: const <double>[0, 1],
-      ).createShader(rect);
+      ..color = tokens.glass.material.chromeFill.colors.first
+      ..shader = null;
+    canvas.drawCircle(center, radius, plate);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          center: Alignment(-0.36, -0.48),
+          colors: <Color>[
+            tokens.colors.textPrimary.withValues(alpha: 0.13),
+            tokens.colors.viewport.withValues(alpha: 0.06),
+          ],
+          stops: const <double>[0, 1],
+        ).createShader(rect),
+    );
     canvas.drawCircle(center, radius, plate);
 
     // 深度轴两条斜线（稿 `.line` rotate(±42deg)）。

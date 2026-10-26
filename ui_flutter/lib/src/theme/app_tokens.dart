@@ -42,6 +42,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
   static const AppRadiusTokens _radii = AppRadiusTokens(
     chip: 11,
     control: 13,
+    segment: 9,
     card: 18,
     dock: 24,
     topBar: 23,
@@ -135,7 +136,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     footerPaddingY: 13,
     buttonHeight: 40,
     fabPadding: 6,
-    fabGap: 4,
+    // 稿 `.viewport-fab` 按钮 pitch 43 = 39 视觉 + 4；命中盒已 44，
+    // 间隙取 0 才最接近（pitch 44，Δ+1），原来的 4 会累计到 Δ+5/枚。
+    fabGap: 0,
+    iconGap: 2,
     brandMarkAngleDegrees: -12,
     statusDividerHeight: 19,
     brandMarkSize: 38,
@@ -330,8 +334,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
       field: Color(0x13FFFFFF),
       plate: Color(0xD9192635),
       textPrimary: Color(0xFFF6F8FC),
-      textSecondary: Color(0xFFA9BACB),
-      textMuted: Color(0xFF7F97AB),
+      textSecondary: Color(0xFFB4C4D4),
+      textMuted: Color(0xFF8CA4B8),
       accent: Color(0xFF72D2E8),
       accentSoft: Color(0x2172D2E8),
       accentWarm: Color(0xFFDCB779),
@@ -353,7 +357,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
         chromeFill: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: <Color>[Color(0xD616202C), Color(0xD6192635)],
+          // 0xD6 → 0xE2：暗档玻璃在 Turbo 亮黄/橙脊上穿透过多，
+          // 状态条小字实测掉到 3.5:1（标准 C 拓到；原先的预算只测了“较亮蓝”
+          // 这一种最坏背景，漏了高饱和暖色）。
+          colors: <Color>[Color(0xE216202C), Color(0xE2192635)],
         ),
         chromeFillStrong: LinearGradient(
           begin: Alignment.topLeft,
@@ -764,6 +771,7 @@ class AppRadiusTokens {
   const AppRadiusTokens({
     required this.chip,
     required this.control,
+    required this.segment,
     required this.card,
     required this.dock,
     required this.topBar,
@@ -776,6 +784,9 @@ class AppRadiusTokens {
 
   /// 图标按钮、分段控件、outline 按钮。
   final double control;
+
+  /// 分段控件的选中块（稿 `.segment` 圆角 9，比 chip 更紧）。
+  final double segment;
 
   /// 面板内卡片、说明框、概览卡。
   final double card;
@@ -793,6 +804,7 @@ class AppRadiusTokens {
 
   BorderRadius get chipRadius => BorderRadius.circular(chip);
   BorderRadius get controlRadius => BorderRadius.circular(control);
+  BorderRadius get segmentRadius => BorderRadius.circular(segment);
   BorderRadius get cardRadius => BorderRadius.circular(card);
   BorderRadius get dockRadius => BorderRadius.circular(dock);
   BorderRadius get topBarRadius => BorderRadius.circular(topBar);
@@ -804,6 +816,7 @@ class AppRadiusTokens {
     return AppRadiusTokens(
       chip: mix(a.chip, b.chip),
       control: mix(a.control, b.control),
+      segment: mix(a.segment, b.segment),
       card: mix(a.card, b.card),
       dock: mix(a.dock, b.dock),
       topBar: mix(a.topBar, b.topBar),
@@ -901,6 +914,7 @@ class AppSizeTokens {
     required this.buttonHeight,
     required this.fabPadding,
     required this.fabGap,
+    required this.iconGap,
     required this.brandMarkAngleDegrees,
     required this.statusDividerHeight,
     required this.brandMarkSize,
@@ -1006,6 +1020,9 @@ class AppSizeTokens {
   final double buttonHeight;
   final double fabPadding;
   final double fabGap;
+
+  /// 顶栏图标按钮间隙：稿 pitch 46 = 39 视觉 + 7；44 命中盒下取 2 才等于 46。
+  final double iconGap;
 
   /// 稿 `.mark` 的 -12° 旋转与 `.stat` 分组竖线 `--bar` 高 19。
   final double brandMarkAngleDegrees;
@@ -1129,6 +1146,7 @@ class AppSizeTokens {
       buttonHeight: mix(a.buttonHeight, b.buttonHeight),
       fabPadding: mix(a.fabPadding, b.fabPadding),
       fabGap: mix(a.fabGap, b.fabGap),
+      iconGap: mix(a.iconGap, b.iconGap),
       brandMarkAngleDegrees: mix(
         a.brandMarkAngleDegrees,
         b.brandMarkAngleDegrees,

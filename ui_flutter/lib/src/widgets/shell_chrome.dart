@@ -186,7 +186,7 @@ class ShellTopBar extends StatelessWidget {
             tooltip: dark ? '切换到浅色' : '切换到深色',
             onPressed: onToggleTheme,
           ),
-          SizedBox(width: tokens.spacing.sm),
+          SizedBox(width: tokens.sizes.iconGap),
           GlassIconButton(
             key: const ValueKey('toggle_diagnostics'),
             icon: Icons.bar_chart_rounded,
@@ -194,7 +194,7 @@ class ShellTopBar extends StatelessWidget {
             selected: diagnosticsOpen,
             onPressed: onToggleDiagnostics,
           ),
-          SizedBox(width: tokens.spacing.sm),
+          SizedBox(width: tokens.sizes.iconGap),
           GlassIconButton(
             key: const ValueKey('toggle_inspector'),
             icon: Icons.tune_rounded,
@@ -275,12 +275,17 @@ class GlassIconButton extends StatefulWidget {
     required this.onPressed,
     this.selected = false,
     this.size,
+    this.strong = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
   final bool selected;
+
+  /// 纯图标（无选中态语义）时用主文本色：次级色在玻璃上实测只有 2.0-2.9:1，
+  /// 达不到非文本 3:1 的底线（标准 C 抓到）。
+  final bool strong;
 
   /// 视觉边长（稿 39 / 手机 35）。命中区另按 [AppSizeTokens.tapTarget] 兜底。
   final double? size;
@@ -300,7 +305,7 @@ class _GlassIconButtonState extends State<GlassIconButton> {
     final enabled = widget.onPressed != null;
     final foreground = !enabled
         ? tokens.colors.textMuted
-        : widget.selected
+        : widget.selected || widget.strong
         ? tokens.colors.textPrimary
         : tokens.colors.textSecondary;
 
@@ -681,13 +686,16 @@ class _CardFootnote extends StatelessWidget {
           decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
         ),
         SizedBox(width: tokens.spacing.sm),
+        // 脚注不重列 GPU（状态条已有），允许跳两行，避免被省略号截成「RTX 4…」
         Flexible(
           child: Text(
             ready
-                ? '${service.lodSummary.isEmpty ? '单数据集模式' : service.lodSummary} · ${service.gpuName}'
+                ? (service.lodSummary.isEmpty
+                      ? '单数据集模式 · 实时读取'
+                      : service.lodSummary)
                 : service.status,
             key: const ValueKey('context_card_state'),
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: tokens.typography.meta.copyWith(
               color: tokens.colors.textSecondary,
@@ -752,6 +760,7 @@ class ShellStatusStrip extends StatelessWidget {
                   ? Icons.keyboard_arrow_up_rounded
                   : Icons.keyboard_arrow_down_rounded,
               tooltip: compact ? '展开状态条' : '折叠状态条',
+              strong: true,
               size: compact ? tokens.sizes.iconButtonPhone : null,
               onPressed: onToggle,
             ),

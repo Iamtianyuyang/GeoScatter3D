@@ -32,6 +32,7 @@ class _AppearancePanelState extends State<AppearancePanel> {
   double? _sizeDraft;
   double? _heightDraft;
   bool _busy = false;
+  bool _advanced = false;
   String? _error;
   String? _notice;
   final TextEditingController _clipMin = TextEditingController();
@@ -152,8 +153,8 @@ class _AppearancePanelState extends State<AppearancePanel> {
                     : pointSize == null
                     ? '—'
                     : '${pointSize.toStringAsFixed(1)} px',
-                minText: '${sizes.pointSizeMin.toStringAsFixed(1)} px',
-                maxText: '${sizes.pointSizeMax.toStringAsFixed(1)} px',
+                minText: _px(sizes.pointSizeMin),
+                maxText: _px(sizes.pointSizeMax),
                 enabled: enabled,
                 onChanged: (next) {
                   if (!next.$2) {
@@ -165,7 +166,10 @@ class _AppearancePanelState extends State<AppearancePanel> {
                   }, what: '点大小');
                 },
               ),
-              SizedBox(height: tokens.spacing.sm),
+              const ControlHint(
+                label: '点形状',
+                trailing: StatusTag(label: 'native 4 种', tone: TagTone.muted),
+              ),
               PanelSegments(
                 options: const <String>['方形', '圆形', '菱形', '三角'],
                 selectedIndex: shape,
@@ -223,13 +227,18 @@ class _AppearancePanelState extends State<AppearancePanel> {
                 value: heightMult ?? 1,
                 min: sizes.heightMultMin,
                 max: sizes.heightMultMax,
+                trailing: heightMult == null && _heightDraft == null
+                    ? const StatusTag(label: '未回读', tone: TagTone.muted)
+                    : null,
                 valueText: _heightDraft != null
                     ? '${_heightDraft!.toStringAsFixed(2)} ×（草稿）'
                     : heightMult == null
-                    ? '—'
+                    // 引擎诊断没有 height_mult（见文档 §9）：滑杆停在默认位置，
+                    // 但值文本必须说"未回读"，不能画一个位置假装读到了 1.0×。
+                    ? '未回读'
                     : '${heightMult.toStringAsFixed(2)} ×',
-                minText: '${sizes.heightMultMin.toStringAsFixed(1)} ×',
-                maxText: '${sizes.heightMultMax.toStringAsFixed(1)} ×',
+                minText: '${_px(sizes.heightMultMin)} ×',
+                maxText: '${_px(sizes.heightMultMax)} ×',
                 enabled: enabled,
                 onChanged: (next) {
                   if (!next.$2) {
@@ -243,116 +252,133 @@ class _AppearancePanelState extends State<AppearancePanel> {
               ),
             ],
           ),
-          PanelSection(
-            title: 'VALUE CLIPPING',
-            divideBefore: true,
-            trailing: StatusTag(
-              label: clipEnabled ? '裁切中' : '未裁切',
-              tone: clipEnabled ? TagTone.accent : TagTone.muted,
-            ),
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      '按数值区间丢弃点',
-                      style: tokens.typography.value.copyWith(
-                        color: tokens.colors.textPrimary,
+          AdvancedToggle(
+            open: _advanced,
+            onTap: () => setState(() => _advanced = !_advanced),
+          ),
+          if (_advanced) ...<Widget>[
+            PanelSection(
+              title: 'VALUE CLIPPING',
+              trailing: StatusTag(
+                label: clipEnabled ? '裁切中' : '未裁切',
+                tone: clipEnabled ? TagTone.accent : TagTone.muted,
+              ),
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        '按数值区间丢弃点',
+                        style: tokens.typography.value.copyWith(
+                          color: tokens.colors.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  Switch(
-                    key: const ValueKey('clip_enabled_switch'),
-                    value: clipEnabled,
-                    // 开关本身也是"下发后等回读"，不做乐观翻转。
-                    onChanged: enabled
-                        ? (next) => _submit('render.set_value_clip', {
-                            'enabled': next,
-                            'min': clipMin ?? _parse(_clipMin.text) ?? 0.0,
-                            'max': clipMax ?? _parse(_clipMax.text) ?? 1.0,
-                          }, what: '数值裁切')
-                        : null,
-                  ),
-                ],
-              ),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: _NumberField(
-                      controller: _clipMin,
-                      label: '下界',
-                      initial: clipMin,
-                      enabled: enabled,
+                    Switch(
+                      key: const ValueKey('clip_enabled_switch'),
+                      value: clipEnabled,
+                      // 开关本身也是"下发后等回读"，不做乐观翻转。
+                      onChanged: enabled
+                          ? (next) => _submit('render.set_value_clip', {
+                              'enabled': next,
+                              'min': clipMin ?? _parse(_clipMin.text) ?? 0.0,
+                              'max': clipMax ?? _parse(_clipMax.text) ?? 1.0,
+                            }, what: '数值裁切')
+                          : null,
                     ),
-                  ),
-                  SizedBox(width: tokens.spacing.md),
-                  Expanded(
-                    child: _NumberField(
-                      controller: _clipMax,
-                      label: '上界',
-                      initial: clipMax,
-                      enabled: enabled,
-                    ),
-                  ),
-                  SizedBox(width: tokens.spacing.md),
-                  PanelOutlineButton(
-                    label: '应用',
-                    dense: true,
-                    onPressed: enabled
-                        ? () {
-                            final min = _parse(_clipMin.text);
-                            final max = _parse(_clipMax.text);
-                            if (min == null || max == null) {
-                              setState(() => _error = '数值裁切失败：上下界必须是有限数字');
-                              return;
-                            }
-                            _submit('render.set_value_clip', {
-                              'enabled': true,
-                              'min': min,
-                              'max': max,
-                            }, what: '数值裁切');
-                          }
-                        : null,
-                  ),
-                ],
-              ),
-            ],
-          ),
-          PanelSection(
-            title: 'BACKGROUND',
-            divideBefore: true,
-            trailing: StatusTag(
-              label: _backgroundLabel() ?? '未回读',
-              tone: TagTone.muted,
-            ),
-            children: <Widget>[
-              Wrap(
-                spacing: tokens.spacing.sm,
-                runSpacing: tokens.spacing.sm,
-                children: <Widget>[
-                  for (final preset in backgroundPresets)
-                    _BackgroundChip(
-                      preset: preset,
-                      enabled: enabled,
-                      onTap: () => _submit('render.set_background', {
-                        'r': preset.r,
-                        'g': preset.g,
-                        'b': preset.b,
-                        'a': 1.0,
-                      }, what: '背景色'),
-                    ),
-                ],
-              ),
-              SizedBox(height: tokens.spacing.sm),
-              Text(
-                '当前背景（原生回读）：${_backgroundLabel() ?? '—'}',
-                key: const ValueKey('background_readback'),
-                style: tokens.typography.meta.copyWith(
-                  color: tokens.colors.textMuted,
+                  ],
                 ),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: _NumberField(
+                        controller: _clipMin,
+                        label: '下界',
+                        initial: clipMin,
+                        enabled: enabled,
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacing.md),
+                    Expanded(
+                      child: _NumberField(
+                        controller: _clipMax,
+                        label: '上界',
+                        initial: clipMax,
+                        enabled: enabled,
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacing.md),
+                    PanelOutlineButton(
+                      label: '应用',
+                      dense: true,
+                      onPressed: enabled
+                          ? () {
+                              final min = _parse(_clipMin.text);
+                              final max = _parse(_clipMax.text);
+                              if (min == null || max == null) {
+                                setState(() => _error = '数值裁切失败：上下界必须是有限数字');
+                                return;
+                              }
+                              _submit('render.set_value_clip', {
+                                'enabled': true,
+                                'min': min,
+                                'max': max,
+                              }, what: '数值裁切');
+                            }
+                          : null,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            PanelSection(
+              title: 'BACKGROUND',
+              divideBefore: true,
+              trailing: StatusTag(
+                label: _backgroundLabel() ?? '未回读',
+                tone: TagTone.muted,
               ),
-            ],
-          ),
+              children: <Widget>[
+                Wrap(
+                  spacing: tokens.spacing.sm,
+                  runSpacing: tokens.spacing.sm,
+                  children: <Widget>[
+                    for (final preset in backgroundPresets)
+                      _BackgroundChip(
+                        preset: preset,
+                        enabled: enabled,
+                        onTap: () => _submit('render.set_background', {
+                          'r': preset.r,
+                          'g': preset.g,
+                          'b': preset.b,
+                          'a': 1.0,
+                        }, what: '背景色'),
+                      ),
+                  ],
+                ),
+                SizedBox(height: tokens.spacing.sm),
+                Text(
+                  '当前背景（原生回读）：${_backgroundLabel() ?? '—'}',
+                  key: const ValueKey('background_readback'),
+                  style: tokens.typography.meta.copyWith(
+                    color: tokens.colors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+            // 说明框收进「高级」组：折叠时不占高度，否则首屏会被顶到折叠线以下
+            //（新增的可见性判据拓到的）。
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: NoticeBox(
+                lede: '按属性列着色暂未开放。',
+                text:
+                    ' 高程/着色列只有索引接口，引擎没有暴露属性名，'
+                    '显示「列 0/列 1」会让人误以为看懂了数据',
+                emphasis: '（限制 §8-2）。',
+              ),
+            ),
+          ],
           if (_error != null) ...<Widget>[
             SizedBox(height: tokens.spacing.md),
             InlineError(message: _error!),
@@ -367,13 +393,6 @@ class _AppearancePanelState extends State<AppearancePanel> {
               ),
             ),
           ],
-          SizedBox(height: tokens.spacing.md),
-          const NoticeBox(
-            lede: '按属性列着色暂未开放。',
-            text:
-                ' 高程/着色列只有索引接口，引擎没有暴露属性名，'
-                '显示"列 0/列 1"会让人误以为看懂了数据（限制 §8-2）。',
-          ),
         ],
       ),
     );
@@ -389,6 +408,10 @@ class _AppearancePanelState extends State<AppearancePanel> {
     ];
     return parts.join(' / ');
   }
+
+  /// 整数量去掉无意义的 `.0`（稿写「8 px」，不是「8.0 px」）。
+  static String _px(double v) =>
+      v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
   static double? _parse(String text) {
     final value = double.tryParse(text.trim());

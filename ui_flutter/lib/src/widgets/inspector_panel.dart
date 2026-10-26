@@ -109,7 +109,8 @@ class InspectorPanel extends StatelessWidget {
                   height: tokens.sizes.tapTarget,
                 ),
                 style: IconButton.styleFrom(
-                  foregroundColor: tokens.colors.textSecondary,
+                  // 图标只有 1px 笔画，次级色实测 2.9:1，达不到非文本 3:1
+                  foregroundColor: tokens.colors.textPrimary,
                   shape: RoundedRectangleBorder(
                     borderRadius: tokens.radii.controlRadius,
                   ),

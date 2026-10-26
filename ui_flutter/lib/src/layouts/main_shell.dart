@@ -371,6 +371,7 @@ class _MainShellState extends State<MainShell> {
                           ),
                           WorkDomain.analysis => AnalysisPanel(
                             service: _service,
+                            sheet: geometry.compact,
                           ),
                         },
                       )

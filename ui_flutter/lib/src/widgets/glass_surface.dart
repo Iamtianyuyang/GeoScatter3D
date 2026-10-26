@@ -130,7 +130,7 @@ class GlassSurface extends StatelessWidget {
 /// 它们是「怎么画」而非「画成什么颜色」，因此不随主题变化，不进 [AppTokens]；
 /// 主题可变的量（颜色与不透明度、噪点边长、描边宽度）全部来自
 /// [AppHighlightTokens]。
-const List<double> _sheenStops = <double>[0, 0.32, 0.72];
+const List<double> _sheenStops = <double>[0, 0.18, 0.32];
 
 /// 柔光中段相对首段的不透明度比例。
 const double _sheenTailRatio = 0.35;
