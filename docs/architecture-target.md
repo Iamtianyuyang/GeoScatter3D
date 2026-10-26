@@ -110,8 +110,33 @@ public:
   与 `tools/gs3d_mcp.cpp`（stdio ⇄ TCP 传输）。真实链路验收在
   `ui_flutter/test/engine_test.dart` 的 `gs3d_mcp tools/list and tools/call drive
   the real engine`：真实引擎 + 真实 control plane + 真实子进程。
-- 只暴露包装过的真实能力；未实现的动作不出现在 `tools/list`（当前只有
-  `camera.input`、`camera.reset` 两项，就先只暴露两项）。
+- 只暴露包装过的真实能力；未注册的动作不出现在 `tools/list`。
+
+### 3.2 tools 的输出契约（已实现）
+
+- **协议版本协商**：`Session` 记住 `initialize` 协商结果。支持
+  `2025-06-18 / 2025-03-26 / 2024-11-05`；客户端请求其中任一则原样回显，
+  不认识时回退到服务器默认版本并置 `negotiated_from_client=false`
+  （回显一个没实现的版本，会让客户端按不存在的语义发请求）。
+- **outputSchema**：协商到 ≥ `2025-06-18` 时，`tools/list` 每个工具带
+  `outputSchema`，其值就是注册表的 `result_schema`（不翻译、不裁剪）。
+  E2E 对全部动作逐一比对
+  `tool.inputSchema == actions.describe.params_schema` 且
+  `tool.outputSchema == actions.describe.result_schema`。
+- **structuredContent**：`tools/call` 先按 `result_schema` 校验信封再返回
+  `structuredContent`；校验不过说明 handler 与声明漂移了，此时
+  `isError=true` 并在 content 里给出 `result_schema violation: <字段>`，
+  而不是把一个不符合自己声明的结构喂给客户端。动作没有 `result_schema`
+  时（例如未注册动作）不返回 structuredContent——规范只要求
+  "声明了 outputSchema 的工具必须返回"。
+- **信封 state 是 `object|null`**：`to_json` 失败时也带 `state` 键（值为
+  null）；不声明成联合的话，每次动作失败都会被误报成契约违规，
+  把真正的原因（`code`/`error`）淹掉。
+- **schema 与实现同源**：`envelope_schema()` 由 `to_json()` 的真实形状推导，
+  `make_spec` 的 `state_properties` 是必填实参（编译器保证 23 个动作无遗漏），
+  `command::validate_envelope_state()` 负责校顶层字段缺失/多余/类型不符。
+  已验证该对账非空转：把声明里的 `distance` 改成 `distance_m`，E2E 立即报
+  「camera 子状态的字段与声明漂移」。
 
 ## 4. Dart 侧分层
 
@@ -143,6 +168,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
 | S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
 | S3c | 动作表扩容（现 23 项，含 measure.region_stats）+ `gs3d_mcp` 自检模式 | E2E 断言完整动作集、变更后回读、`--list-tools` 与 `tools/list` 同源 | 已完成 |
+| S3d | tools 输出契约：协议协商 + outputSchema + structuredContent 校验 | 见 §3.2；E2E 逐动作对账 schema 一致性 | 已完成 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7） |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、

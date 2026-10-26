@@ -216,7 +216,8 @@ void _controlPlaneE2E() {
           expect(schema['ok']['type'], 'boolean');
           expect(schema['warnings']['type'], 'array');
           final state = schema['state'] as Map<String, dynamic>;
-          expect(state['type'], 'object');
+          // 失败信封的 state 是 null，所以声明为 object|null 联合。
+          expect(state['type'], ['object', 'null']);
           expect(
             (state['properties'] as Map).keys,
             isNotEmpty,
@@ -518,9 +519,40 @@ void _mcpFacadeE2E() {
           'jsonrpc': '2.0',
           'id': 1,
           'method': 'initialize',
-          'params': {'protocolVersion': '2024-11-05', 'capabilities': {}},
+          'params': {'protocolVersion': '2025-06-18', 'capabilities': {}},
         });
         expect(init['result']['capabilities']['tools'], isNotNull);
+        // 支持的版本必须原样回显：客户端据此决定要不要读 structuredContent。
+        expect(init['result']['protocolVersion'], '2025-06-18');
+
+        // 另开一条裸 TCP 通道，用来把 tools/list 与 actions.describe 对账。
+        final tcp = await Socket.connect(
+          '127.0.0.1',
+          (started['endpoint']['port'] as int),
+        );
+        final tcpLines = StreamIterator<String>(
+          tcp
+              .cast<List<int>>()
+              .transform(const Utf8Decoder())
+              .transform(const LineSplitter()),
+        );
+        var tcpId = 100;
+        Future<Map<String, dynamic>> tcpCall(Map<String, Object?> req) async {
+          tcp.write(jsonEncode(req) + String.fromCharCode(10));
+          await tcp.flush();
+          await tcpLines.moveNext();
+          return jsonDecode(tcpLines.current) as Map<String, dynamic>;
+        }
+
+        Future<Map<String, dynamic>> describe(String action) async {
+          final res = await tcpCall({
+            'jsonrpc': '2.0',
+            'id': tcpId++,
+            'method': 'actions.describe',
+            'params': {'action': action},
+          });
+          return res['result']['action'] as Map<String, dynamic>;
+        }
 
         // tools/list 必须与引擎 actions.list 完全一致（同源，不许二次翻译）。
         final toolsList = await rpc({
@@ -550,6 +582,28 @@ void _mcpFacadeE2E() {
           containsAll(['rotDx', 'rotDy', 'panDx', 'panDy', 'scrollY']),
         );
 
+        // 一致性不是靠约定：每个工具的 inputSchema / outputSchema 必须与
+        // 注册表声明逐字段相等（facade 只做转发，不翻译、不裁剪）。
+        for (final tool in (toolsList['result']['tools'] as List)
+            .cast<Map<String, dynamic>>()) {
+          expect(
+            tool['outputSchema'],
+            isA<Map<String, dynamic>>(),
+            reason: '${tool['name']} 缺 outputSchema',
+          );
+          final declared = await describe(tool['name'] as String);
+          expect(
+            tool['inputSchema'],
+            declared['params_schema'],
+            reason: '${tool['name']} inputSchema 与 params_schema 不一致',
+          );
+          expect(
+            tool['outputSchema'],
+            declared['result_schema'],
+            reason: '${tool['name']} outputSchema 与 result_schema 不一致',
+          );
+        }
+
         final called = await rpc({
           'jsonrpc': '2.0',
           'id': 3,
@@ -560,12 +614,18 @@ void _mcpFacadeE2E() {
           },
         });
         expect(called['result']['isError'], isFalse, reason: '$called');
+        // structuredContent 是按 result_schema 校验过的类型化结果。
+        final structured =
+            called['result']['structuredContent'] as Map<String, dynamic>;
+        expect(structured['ok'], isTrue);
+        expect(structured['state']['applied'], isTrue);
+        expect(structured['warnings'], isA<List>());
         final envelope =
             jsonDecode(
                   (called['result']['content'] as List).first['text'] as String,
                 )
                 as Map<String, dynamic>;
-        expect(envelope['ok'], isTrue);
+        expect(envelope, structured, reason: 'content 与 structuredContent 同源');
 
         final rejected = await rpc({
           'jsonrpc': '2.0',
@@ -584,23 +644,35 @@ void _mcpFacadeE2E() {
                 )
                 as Map<String, dynamic>;
         expect(rejectedEnvelope['code'], 'unknown_action');
-        // 一次性自检模式：不通过 stdio 会话，直接跑 --list-tools 子进程。
-        // 断言它与交互模式、与引擎动作表三者同源。
-        final probe = await Process.run(
-          mcpExe,
-          ['--endpoint', endpointFile.path, '--list-tools'],
-          stdoutEncoding: utf8,
-          stderrEncoding: utf8,
-        );
-        expect(probe.exitCode, 0, reason: '${probe.stderr}');
-        final probedTools = jsonDecode(probe.stdout as String) as List;
-        expect(probedTools.length, 23, reason: '--list-tools 必须等于引擎动作集');
-        expect(
-          probedTools.map((t) => (t as Map)['name']).toSet(),
-          toolNames,
-          reason: '自检模式与 MCP 交互模式必须给出同一份清单',
-        );
+        // 失败信封 state=null 是合法结构，不能被误报成 schema 违规。
+        final rejectText = (rejected['result']['content'] as List)
+            .map((b) => (b as Map)['text'] as String)
+            .join(' ');
+        expect(rejectText, isNot(contains('result_schema violation')));
+        // 未注册动作没有 result_schema 可校验，因此按规范不返回
+        // structuredContent（有 outputSchema 的工具才必须带结构化结果）。
+        expect(rejected['result'].containsKey('structuredContent'), isFalse);
 
+        // 已注册但执行失败的动作：state=null 是合法结构，必须带结构化结果。
+        final failedKnown = await rpc({
+          'jsonrpc': '2.0',
+          'id': 6,
+          'method': 'tools/call',
+          'params': {
+            'name': 'dataset.load',
+            'arguments': {'path': '../tmp/definitely-missing.gs3d'},
+          },
+        });
+        expect(failedKnown['result']['isError'], isTrue);
+        final failedStructured =
+            failedKnown['result']['structuredContent'] as Map<String, dynamic>;
+        expect(failedStructured['ok'], isFalse);
+        expect(failedStructured['code'], isNotNull);
+        // 动作自己失败时仍回读提交后的状态（applied=false + 请求路径），
+        // 这正是 outputSchema 声明过的结构——校验通过才会返回到这里。
+        final failedState = failedStructured['state'] as Map<String, dynamic>;
+        expect(failedState['applied'], isFalse);
+        expect(failedState['path'], '../tmp/definitely-missing.gs3d');
         final status = await Process.run(
           mcpExe,
           ['--endpoint', endpointFile.path, '--status'],
@@ -612,6 +684,28 @@ void _mcpFacadeE2E() {
         expect(report['reachable'], isTrue);
         expect(report['action_count'], 23);
         expect(report['endpoint_source'], endpointFile.path);
+
+        // --list-tools 走服务器默认能力，也要带 outputSchema。
+        final probe = await Process.run(
+          mcpExe,
+          ['--endpoint', endpointFile.path, '--list-tools'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(probe.exitCode, 0, reason: '${probe.stderr}');
+        final probedTools = jsonDecode(probe.stdout as String) as List;
+        expect(probedTools.length, 23, reason: '--list-tools 必须等于引擎动作集');
+        // 自检模式、交互模式、引擎动作表三者同源。
+        expect(
+          probedTools.map((t) => (t as Map)['name']).toList(),
+          toolNames,
+          reason: '自检模式与 MCP 交互模式必须给出同一份清单',
+        );
+        expect(
+          (probedTools.first as Map).containsKey('outputSchema'),
+          isTrue,
+          reason: '自检模式应输出客户端实际会收到的清单',
+        );
 
         // 控制面停掉后自检必须失败退出，而不是回退到内置清单。
         engine.controlStop();
@@ -626,6 +720,7 @@ void _mcpFacadeE2E() {
           (jsonDecode(stopped.stdout as String) as Map)['reachable'],
           isFalse,
         );
+        tcp.destroy();
       } finally {
         mcp?.stdin.close();
         mcp?.kill();

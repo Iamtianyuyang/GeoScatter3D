@@ -1,5 +1,6 @@
 #include "command/ActionRegistry.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace gs3d::command {
@@ -115,6 +116,13 @@ nlohmann::json envelope_schema(
 ) {
     if (!state_schema.is_object()) {
         state_schema = nlohmann::json{{"type", "object"}};
+    } else {
+        /*
+         * state 声明成 object|null：失败信封里 state 就是 null（to_json 总是
+         * 带上这个键）。不写成联合的话，每一次动作失败都会被 structuredContent
+         * 校验误判成"契约违规"，把真正的错误原因淹掉。
+         */
+        state_schema["type"] = nlohmann::json::array({"object", "null"});
     }
     if (!evidence_schema.is_object()) {
         evidence_schema = nlohmann::json{
@@ -168,6 +176,13 @@ std::optional<std::string> validate_envelope_state(
     if (!envelope.contains("state") ||
         !envelope["state"].contains("properties")) {
         return std::nullopt;
+    }
+    // state 为 null 且声明允许 null（失败信封）：没有字段可校。
+    if (state.is_null()) {
+        const auto& type = envelope["state"]["type"];
+        const bool nullable = type.is_array() &&
+            std::find(type.begin(), type.end(), "null") != type.end();
+        if (nullable) return std::nullopt;
     }
     const auto& declared = envelope["state"]["properties"];
 

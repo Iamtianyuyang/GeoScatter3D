@@ -1,3 +1,4 @@
+#include "command/ActionRegistry.hpp"
 #include "mcp/McpFacade.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -51,7 +52,10 @@ public:
                   {"params_schema",
                    {{"type", "object"},
                     {"properties", {{"scrollY", {{"type", "number"}}}}}}},
-                  {"result_schema", {{"type", "object"}}}}},
+                  {"result_schema",
+                   gs3d::command::envelope_schema(
+                       gs3d::command::object_schema(nlohmann::json{
+                           {"applied", {{"type", "boolean"}}}}))}}},
             };
         }
         if (method == "actions.invoke") {
@@ -188,12 +192,19 @@ TEST_CASE("MCP tools/call maps ok and failure without rewriting semantics") {
 }
 
 TEST_CASE("MCP tools/call forwards arguments verbatim as action params") {
+    /*
+     * 注意 RecordingBackend 会被调用两次：actions.invoke（带 arguments）与
+     * actions.describe（取 result_schema 以校验 structuredContent）。facade 在
+     * 支持结构化输出的协议版本上多一次本地往返，这是把契约做实而非省事。
+     */
     struct RecordingBackend final : Backend {
+        std::vector<std::string> methods;
         nlohmann::json last_params = nullptr;
         nlohmann::json call(
-            const std::string&, const nlohmann::json& params
+            const std::string& method, const nlohmann::json& params
         ) override {
-            last_params = params;
+            methods.push_back(method);
+            if (method == "actions.invoke") last_params = params;
             return {{"ok", true}};
         }
     } backend;
@@ -206,6 +217,8 @@ TEST_CASE("MCP tools/call forwards arguments verbatim as action params") {
     REQUIRE(response.has_value());
     CHECK(backend.last_params["action"] == "camera.input");
     CHECK(backend.last_params["params"]["scrollY"] == 2.5);
+    CHECK(backend.methods ==
+          std::vector<std::string>{"actions.invoke", "actions.describe"});
 }
 
 TEST_CASE("MCP rejects malformed input with JSON-RPC error codes") {
@@ -293,4 +306,112 @@ TEST_CASE("parse_endpoint rejects unusable endpoints with a reason") {
     CHECK_FALSE(gs3d::mcp::parse_endpoint(
         nlohmann::json{{"port", 0}}, error
     ).has_value());
+}
+TEST_CASE("tools/list carries outputSchema identical to actions.describe") {
+    FakeControlPlaneBackend backend;
+    Session session;  // 默认协商到最新已实现版本
+    const auto response = session.handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", backend
+    );
+    REQUIRE(response.has_value());
+    const nlohmann::json tools = (*response)["result"]["tools"];
+    REQUIRE(tools.size() == 2);
+
+    for (const auto& tool : tools) {
+        REQUIRE(tool.contains("outputSchema"));
+        CHECK(tool["outputSchema"].contains("properties"));
+        CHECK(tool["outputSchema"]["properties"].contains("state"));
+        CHECK(tool["outputSchema"]["properties"]["ok"]["type"] == "boolean");
+
+        // 一致性不是靠约定：与注册表声明逐字段比对。
+        const nlohmann::json declared = backend.call(
+            "actions.describe", nlohmann::json{{"action", tool["name"]}}
+        );
+        CHECK(tool["outputSchema"] == declared["action"]["result_schema"]);
+        CHECK(tool["inputSchema"] == declared["action"]["params_schema"]);
+    }
+}
+
+TEST_CASE("Legacy protocol version omits outputSchema and structuredContent") {
+    FakeControlPlaneBackend backend;
+    Session legacy;
+    legacy.handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"2024-11-05"}})",
+        backend
+    );
+
+    const auto listed = legacy.handle_line(
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})", backend
+    );
+    REQUIRE(listed.has_value());
+    CHECK_FALSE((*listed)["result"]["tools"][0].contains("outputSchema"));
+
+    const auto called = legacy.handle_line(
+        R"({"jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"camera.reset","arguments":{}}})",
+        backend
+    );
+    REQUIRE(called.has_value());
+    // 旧客户端不该收到它没在规范里见过的字段。
+    CHECK_FALSE((*called)["result"].contains("structuredContent"));
+    CHECK((*called)["result"].contains("content"));
+}
+
+TEST_CASE("tools/call returns structuredContent validated against the schema") {
+    FakeControlPlaneBackend backend;
+    Session session;
+    const auto called = session.handle_line(
+        R"({"jsonrpc":"2.0","id":4,"method":"tools/call",
+            "params":{"name":"camera.reset","arguments":{}}})",
+        backend
+    );
+    REQUIRE(called.has_value());
+    REQUIRE((*called)["result"].contains("structuredContent"));
+    const nlohmann::json structured = (*called)["result"]["structuredContent"];
+    CHECK(structured["ok"] == true);
+    CHECK(structured["state"]["applied"] == true);
+    // content 仍然保留，便于只看文本的老客户端。
+    CHECK((*called)["result"]["content"].size() >= 1);
+}
+
+TEST_CASE("Schema drift becomes a structured error instead of bad output") {
+    // describe 声明 state.applied，invoke 却多返回了一个没声明的字段。
+    struct DriftBackend final : Backend {
+        nlohmann::json call(
+            const std::string& method, const nlohmann::json&
+        ) override {
+            if (method == "actions.describe") {
+                return {
+                    {"ok", true},
+                    {"action",
+                     {{"name", "camera.reset"},
+                      {"result_schema",
+                       gs3d::command::envelope_schema(
+                           gs3d::command::object_schema(nlohmann::json{
+                               {"applied", {{"type", "boolean"}}}}))}}},
+                };
+            }
+            return {{"ok", true},
+                    {"state", {{"applied", true}, {"size", 3}}}};
+        }
+    } backend;
+    Session session;
+
+    const auto called = session.handle_line(
+        R"({"jsonrpc":"2.0","id":5,"method":"tools/call",
+            "params":{"name":"camera.reset","arguments":{}}})",
+        backend
+    );
+    REQUIRE(called.has_value());
+    CHECK((*called)["result"]["isError"] == true);
+    CHECK_FALSE((*called)["result"].contains("structuredContent"));
+    bool reported = false;
+    for (const auto& block : (*called)["result"]["content"]) {
+        if (block["text"].get<std::string>().find("result_schema violation") !=
+            std::string::npos) {
+            reported = true;
+        }
+    }
+    CHECK(reported);
 }

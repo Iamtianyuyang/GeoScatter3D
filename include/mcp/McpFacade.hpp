@@ -70,9 +70,14 @@ struct ControlEndpoint {
 /// `inputSchema` 直接取注册表的 `params_schema`，不做二次翻译：动作 schema
 /// 只有一份真相，MCP 侧改动不会与引擎漂移。没有 params_schema 的动作按空
 /// object schema 处理（仍可出现，但缺少约束信息会被标记见 warnings）。
-[[nodiscard]] nlohmann::json build_tools(Backend& backend);
+/// include_output_schema 由会话协商结果决定：只有支持结构化输出的协议版本
+/// 才带 outputSchema（与 tools/call 的 structuredContent 成对出现）。
+[[nodiscard]] nlohmann::json build_tools(
+    Backend& backend, bool include_output_schema = false
+);
 
-/// 处理一行 MCP 请求。返回值非空表示需要写回一行响应（通知返回 nullopt）。
+/// 无状态便捷入口：每次调用新建会话，因此不保留协商结果。需要跨行保持
+/// 协议版本时用 Session。
 [[nodiscard]] std::optional<nlohmann::json> handle_line(
     const std::string& line,
     Backend& backend,

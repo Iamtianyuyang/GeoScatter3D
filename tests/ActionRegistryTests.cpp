@@ -163,6 +163,10 @@ TEST_CASE("envelope_schema describes the real to_json shape") {
     CHECK(properties["warnings"]["type"] == "array");
     CHECK(properties["warnings"]["items"]["type"] == "string");
     CHECK(properties["state"]["properties"]["point_size"]["type"] == "number");
+    // 失败信封的 state 是 null，所以声明必须是 object|null 联合。
+    CHECK(properties["state"]["type"].is_array());
+    CHECK(properties["state"]["type"] ==
+          nlohmann::json::array({"object", "null"}));
     // evidence 默认可为 null：大多数动作不产出证据。
     CHECK(properties["evidence"]["type"].is_array());
     CHECK(schema["required"] == nlohmann::json::array({"ok"}));
@@ -226,6 +230,23 @@ TEST_CASE("validate_envelope_state catches drift between handler and schema") {
     ).has_value());
     CHECK(gs3d::command::validate_envelope_state(
         union_schema, nlohmann::json{{"point", "nope"}}
+    ).has_value());
+}
+
+TEST_CASE("Failure envelope with null state is not a schema violation", "[schema]") {
+    const nlohmann::json schema = gs3d::command::envelope_schema(
+        gs3d::command::object_schema(
+            nlohmann::json{{"applied", {{"type", "boolean"}}}})
+    );
+    ActionResult failure;
+    failure.ok = false;
+    failure.code = "unknown_action";
+    failure.error = "unknown action: camera.ghost";
+    const nlohmann::json envelope = to_json(failure);
+    REQUIRE(envelope["state"].is_null());
+    // 若把 state 只声明成 object，每次动作失败都会被误报成契约违规。
+    CHECK_FALSE(gs3d::command::validate_envelope_state(
+        schema, envelope["state"]
     ).has_value());
 }
 

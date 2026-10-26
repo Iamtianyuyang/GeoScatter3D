@@ -1,5 +1,7 @@
 #include "mcp/McpFacade.hpp"
 
+#include "command/ActionRegistry.hpp"
+
 #include <algorithm>
 #include <string>
 #include <utility>
@@ -44,7 +46,27 @@ nlohmann::json error_response(
     };
 }
 
-nlohmann::json call_tool(Backend& backend, const nlohmann::json& params) {
+/// 取动作的 result_schema（信封 schema）；取不到时返回 null。
+nlohmann::json describe_result_schema(Backend& backend, const std::string& name) {
+    try {
+        const nlohmann::json described = backend.call(
+            "actions.describe", nlohmann::json{{"action", name}}
+        );
+        if (described.is_object() && described.contains("action") &&
+            described["action"].is_object() &&
+            described["action"].contains("result_schema") &&
+            described["action"]["result_schema"].is_object()) {
+            return described["action"]["result_schema"];
+        }
+    } catch (const BackendError&) {
+        // 没有 schema 时只是不输出 structuredContent，不该让调用本身失败。
+    }
+    return nullptr;
+}
+
+nlohmann::json call_tool(
+    Backend& backend, const nlohmann::json& params, bool include_structured
+) {
     if (!params.is_object() || !params.contains("name") ||
         !params["name"].is_string()) {
         throw BackendError{kInvalidParams, "tools/call requires a string \"name\""};
@@ -69,10 +91,45 @@ nlohmann::json call_tool(Backend& backend, const nlohmann::json& params) {
     const bool ok = envelope.is_object() && envelope.value("ok", false);
     nlohmann::json content = nlohmann::json::array();
     content.push_back({{"type", "text"}, {"text", envelope.dump()}});
-    return {
+
+    /*
+     * structuredContent 按声明的 result_schema 校验后才返回。
+     * 不匹配说明引擎侧 handler 与 schema 漂移了——这是契约违规，必须显式
+     * 报错（isError + 结构化原因），而不是把一个不符合自己声明的结构喂给
+     * 客户端：客户端正是要靠 outputSchema 生成类型化的。
+     */
+    nlohmann::json structured = nullptr;
+    bool schema_violation = false;
+    if (include_structured) {
+        const nlohmann::json result_schema =
+            describe_result_schema(backend, name);
+        if (result_schema.is_object() && envelope.is_object()) {
+            const auto drift = command::validate_envelope_state(
+                result_schema,
+                envelope.contains("state") ? envelope["state"]
+                                           : nlohmann::json(nullptr)
+            );
+            if (drift.has_value()) {
+                schema_violation = true;
+                content.push_back({
+                    {"type", "text"},
+                    {"text",
+                     "result_schema violation for " + name + ": " + *drift},
+                });
+            } else {
+                structured = envelope;
+            }
+        }
+    }
+
+    nlohmann::json result{
         {"content", std::move(content)},
-        {"isError", !ok},
+        {"isError", !ok || schema_violation},
     };
+    if (!structured.is_null()) {
+        result["structuredContent"] = std::move(structured);
+    }
+    return result;
 }
 
 } // namespace
@@ -103,7 +160,7 @@ std::optional<ControlEndpoint> parse_endpoint(
     return endpoint;
 }
 
-nlohmann::json build_tools(Backend& backend) {
+nlohmann::json build_tools(Backend& backend, bool include_output_schema) {
     nlohmann::json tools = nlohmann::json::array();
     const nlohmann::json listed = backend.call("actions.list", nullptr);
     if (!listed.is_object() || !listed.contains("actions") ||
@@ -141,6 +198,14 @@ nlohmann::json build_tools(Backend& backend) {
             }
         }
         tool["inputSchema"] = std::move(schema);
+        // outputSchema 直接复用注册表的 result_schema：同一份声明，
+        // 不做任何翻译或裁剪，否则两边一定会漂。
+        if (include_output_schema && described.is_object() &&
+            described.contains("action") &&
+            described["action"].is_object() &&
+            described["action"].contains("result_schema")) {
+            tool["outputSchema"] = described["action"]["result_schema"];
+        }
         tools.push_back(std::move(tool));
     }
     return tools;
@@ -206,11 +271,15 @@ std::optional<nlohmann::json> Session::handle_line(
         return ok_response(id, nlohmann::json::object());
     }
     if (method == "tools/list") {
-        return ok_response(id, {{"tools", build_tools(backend)}});
+        return ok_response(
+            id, {{"tools", build_tools(backend, structured_tool_output())}}
+        );
     }
     if (method == "tools/call") {
         try {
-            return ok_response(id, call_tool(backend, params));
+            return ok_response(
+                id, call_tool(backend, params, structured_tool_output())
+            );
         } catch (const BackendError& error) {
             return error_response(id, error.code, error.message);
         }

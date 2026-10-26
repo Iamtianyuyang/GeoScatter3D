@@ -289,8 +289,14 @@ int main(int argc, char** argv) {
             return 1;
         }
         report["reachable"] = true;
-        const nlohmann::json tools = gs3d::mcp::build_tools(backend);
+        // 自检模式按服务器默认协议能力输出， operator 看到的就是 MCP 客户端
+        // 实际会收到的那份清单（含 outputSchema）。
+        const gs3d::mcp::Session defaults{};
+        const nlohmann::json tools = gs3d::mcp::build_tools(
+            backend, defaults.structured_tool_output()
+        );
         report["action_count"] = tools.is_array() ? tools.size() : 0;
+        report["protocol_version"] = defaults.protocol_version();
 
         if (mode == Mode::list_tools) {
             // 只输出工具数组本身，方便管道消费（| jq length）。
