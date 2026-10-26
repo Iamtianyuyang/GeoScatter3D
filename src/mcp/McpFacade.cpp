@@ -63,6 +63,32 @@ nlohmann::json call_tool(Backend& backend, const nlohmann::json& params) {
 
 } // namespace
 
+std::optional<ControlEndpoint> parse_endpoint(
+    const nlohmann::json& value, std::string& error
+) {
+    if (!value.is_object()) {
+        error = "端点内容不是 JSON 对象";
+        return std::nullopt;
+    }
+    if (!value.contains("port") || !value["port"].is_number_integer()) {
+        error = "端点缺少整数 port 字段";
+        return std::nullopt;
+    }
+    ControlEndpoint endpoint;
+    endpoint.port = value["port"].get<int>();
+    if (value.contains("transport") && value["transport"].is_string()) {
+        endpoint.transport = value["transport"].get<std::string>();
+    }
+    if (value.contains("pid") && value["pid"].is_number_integer()) {
+        endpoint.pid = value["pid"].get<long long>();
+    }
+    if (endpoint.port <= 0 || endpoint.port > 65535) {
+        error = "端点 port 超出范围: " + std::to_string(endpoint.port);
+        return std::nullopt;
+    }
+    return endpoint;
+}
+
 nlohmann::json build_tools(Backend& backend) {
     nlohmann::json tools = nlohmann::json::array();
     const nlohmann::json listed = backend.call("actions.list", nullptr);

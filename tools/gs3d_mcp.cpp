@@ -9,6 +9,12 @@
  *
  * 端点发现：默认读 tmp/gs3d-control.json（引擎 control_start 写出），
  * 也可用 --endpoint <file> 或 --port <n> 指定。
+ *
+ * 自检模式（不依赖 MCP 客户端）：
+ *   --status      验证「端点发现 → TCP 连接 → actions.list」是否走通
+ *   --list-tools  把 tools/list 原样打到 stdout（JSON 数组）
+ * 两者都是一次性命令：引擎没起就如实报错退出，不会回退到本地内置清单
+ * （那样会变成第二份动作真相）。
  */
 
 #include "mcp/McpFacade.hpp"
@@ -49,22 +55,36 @@ struct Endpoint {
     int port = 0;
 };
 
-bool read_endpoint_file(const std::string& path, Endpoint& endpoint) {
+bool read_endpoint_file(
+    const std::string& path, Endpoint& endpoint, std::string& error
+) {
+    error.clear();
     std::ifstream in(path);
-    if (!in) return false;
+    if (!in) {
+        error = "端点文件不存在或不可读: " + path;
+        return false;
+    }
     std::string raw((std::istreambuf_iterator<char>(in)),
                     std::istreambuf_iterator<char>());
-    if (raw.empty()) return false;
+    if (raw.empty()) {
+        error = "端点文件为空: " + path;
+        return false;
+    }
     nlohmann::json parsed;
     try {
         parsed = nlohmann::json::parse(raw);
     } catch (const std::exception&) {
-        log_stderr("端点文件不是合法 JSON: " + path);
+        error = "端点文件不是合法 JSON: " + path;
         return false;
     }
-    if (!parsed.is_object() || !parsed.contains("port")) return false;
-    endpoint.port = parsed.value("port", 0);
-    return endpoint.port > 0;
+    std::string parse_error;
+    const auto parsed_endpoint = gs3d::mcp::parse_endpoint(parsed, parse_error);
+    if (!parsed_endpoint.has_value()) {
+        error = parse_error + "（" + path + "）";
+        return false;
+    }
+    endpoint.port = parsed_endpoint->port;
+    return true;
 }
 
 /// 走 TCP JSON-RPC 的后端：每个请求一行、每个响应一行（与 ControlPlane 一致）。
@@ -180,30 +200,113 @@ private:
 
 } // namespace
 
+namespace {
+
+int usage() {
+    std::cerr
+        << "用法: gs3d_mcp [--endpoint tmp/gs3d-control.json] [--port N] <模式>\n"
+        << "\n"
+        << "默认模式：stdio MCP server（tools/* 转发到引擎控制面 actions/*）\n"
+        << "\n"
+        << "一次性自检模式（不是 MCP 服务，无需客户端）：\n"
+        << "  --status      验证端点发现 → TCP 连接 → actions.list 整条链\n"
+        << "  --list-tools  把 tools/list 的 JSON 数组打到 stdout\n"
+        << "\n"
+        << "自检模式不会回退到内置动作清单：动作表只存在于引擎，\n"
+        << "引擎没起时直接报错退出（避免第二份真相）。\n";
+    return 2;
+}
+
+/// 把控制面调用包成「成功/失败 + 可读原因」，供自检模式用。
+nlohmann::json probe_actions(gs3d::mcp::Backend& backend, std::string& error) {
+    error.clear();
+    try {
+        return backend.call("actions.list", nullptr);
+    } catch (const gs3d::mcp::BackendError& failure) {
+        error = failure.message;
+        return nullptr;
+    } catch (const std::exception& failure) {
+        error = failure.what();
+        return nullptr;
+    }
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     std::string endpoint_path = "tmp/gs3d-control.json";
     int explicit_port = 0;
+    enum class Mode { serve, status, list_tools } mode = Mode::serve;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--endpoint" && i + 1 < argc) {
             endpoint_path = argv[++i];
         } else if (arg == "--port" && i + 1 < argc) {
             explicit_port = std::atoi(argv[++i]);
+        } else if (arg == "--status") {
+            mode = Mode::status;
+        } else if (arg == "--list-tools") {
+            mode = Mode::list_tools;
         } else if (arg == "--help" || arg == "-h") {
-            std::cerr
-                << "用法: gs3d_mcp [--endpoint tmp/gs3d-control.json] [--port N]\n"
-                   "stdio MCP server：tools/* 转发到引擎控制面 actions/*。\n";
-            return 0;
+            return usage();
         }
     }
 
     Endpoint endpoint;
-    if (explicit_port > 0) {
-        endpoint.port = explicit_port;
-    } else if (!read_endpoint_file(endpoint_path, endpoint)) {
+    std::string endpoint_error;
+    const bool endpoint_ok = [&] {
+        if (explicit_port > 0) {
+            endpoint.port = explicit_port;
+            return true;
+        }
+        return read_endpoint_file(endpoint_path, endpoint, endpoint_error);
+    }();
+
+    if (mode != Mode::serve) {
+        nlohmann::json report{{"endpoint_source", explicit_port > 0
+                                                  ? "--port"
+                                                  : endpoint_path}};
+        if (!endpoint_ok) {
+            report["reachable"] = false;
+            report["error"] = endpoint_error;
+            std::cout << report.dump(2) << '\n' << std::flush;
+            log_stderr(
+                "未找到可用的控制面端点。请让引擎以 GS3D_CONTROL_PORT=auto 启动，"
+                "或传入 --port。"
+            );
+            return 1;
+        }
+        report["port"] = endpoint.port;
+
+        TcpBackend backend(endpoint);
+        std::string error;
+        const nlohmann::json listed = probe_actions(backend, error);
+        if (listed.is_null()) {
+            report["reachable"] = false;
+            report["error"] = error;
+            std::cout << report.dump(2) << '\n' << std::flush;
+            log_stderr("控制面不可达：" + error);
+            return 1;
+        }
+        report["reachable"] = true;
+        const nlohmann::json tools = gs3d::mcp::build_tools(backend);
+        report["action_count"] = tools.is_array() ? tools.size() : 0;
+
+        if (mode == Mode::list_tools) {
+            // 只输出工具数组本身，方便管道消费（| jq length）。
+            std::cout << tools.dump(2) << '\n' << std::flush;
+        } else {
+            report["actions"] = listed.value("actions", nlohmann::json::array());
+            std::cout << report.dump(2) << '\n' << std::flush;
+        }
+        return 0;
+    }
+
+    if (!endpoint_ok) {
         log_stderr(
             "未找到可用的控制面端点（" + endpoint_path +
-            "）。请让引擎以 GS3D_CONTROL_PORT=auto 启动，或传入 --port。"
+            "）。请让引擎以 GS3D_CONTROL_PORT=auto 启动，或传入 --port；"
+            "用 --status 可逐顶排查。"
         );
     } else {
         log_stderr("控制面端点: 127.0.0.1:" + std::to_string(endpoint.port));

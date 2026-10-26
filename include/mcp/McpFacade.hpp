@@ -42,6 +42,23 @@ struct ServerInfo {
     std::string protocol_version = "2024-11-05";
 };
 
+/// 从端点发现文件的内容解析连接参数（不读文件，便于单测）。
+struct ControlEndpoint {
+    int port = 0;
+    std::string transport;
+    long long pid = 0;
+};
+
+/*
+ * 解析端点 JSON（引擎 control_start 写出的内容）。
+ *
+ * 失败时返回 nullopt 并在 error 里写可读原因。port 必须在合法区间：
+ * 否则会把一个垃圾数字当端口去连，报错时完全看不出原因。
+ */
+[[nodiscard]] std::optional<ControlEndpoint> parse_endpoint(
+    const nlohmann::json& value, std::string& error
+);
+
 /// actions.list + actions.describe → MCP tools 数组。
 ///
 /// `inputSchema` 直接取注册表的 `params_schema`，不做二次翻译：动作 schema

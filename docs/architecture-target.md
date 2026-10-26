@@ -101,6 +101,11 @@ public:
   线程——因此不会在渲染线程上自旋等待自己。
 - `tools/list` 与 `actions.list` 必须**完全一致**（同一份 schema 生成，不做二次翻译）；
   一致性由集成测试断言，而不是靠约定。
+- 自检模式（不依赖 MCP 客户端）：`gs3d_mcp --status` 验证「端点发现 → TCP →
+  actions.list」整条链并输出结构化报告；`gs3d_mcp --list-tools` 把 tools/list 的
+  JSON 数组打到 stdout（可 `| jq length`）。两者都是**一次性命令**，引擎没起就
+  如实 `reachable:false` + 退出码 1，**绝不回退到内置清单**——facade 里存一份
+  动作表就等于制造第二份真相。
 - 已实现（S3b）：`include/mcp/McpFacade.hpp` + `src/mcp/`（纯逻辑，可用假后端单测）
   与 `tools/gs3d_mcp.cpp`（stdio ⇄ TCP 传输）。真实链路验收在
   `ui_flutter/test/engine_test.dart` 的 `gs3d_mcp tools/list and tools/call drive
@@ -137,7 +142,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S2 | `ActionRegistry` + `actions.list/describe`，先接 2 项相机动作 | 新增 C++ 单测；TCP 与 FFI 调用同一实现 | 待做 |
 | S3a | 引擎内控制面 + 端点发现 + `actions.*` | 真机 E2E：Dart 直连 127.0.0.1 调 `actions.list/describe/invoke` 全绿 | 本次完成 |
 | S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
-| S3c | 动作表扩容到 16 项（camera/dataset/render/viewport/diagnostics/frame） | E2E 断言完整动作集 + 变更后回读 | 本次完成 |
+| S3c | 动作表扩容（现 23 项，含 measure.region_stats）+ `gs3d_mcp` 自检模式 | E2E 断言完整动作集、变更后回读、`--list-tools` 与 `tools/list` 同源 | 已完成 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7） |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、

@@ -200,3 +200,46 @@ TEST_CASE("MCP tools/list tolerates an action without a description endpoint") {
     // describe 失败不应让动作从 tools/list 消失，只是缺少 schema 细节。
     CHECK(tools[0]["inputSchema"]["type"] == "object");
 }
+
+TEST_CASE("parse_endpoint accepts what the engine writes") {
+    const nlohmann::json value = {
+        {"pid", 4242}, {"port", 51234}, {"transport", "tcp-jsonrpc"}};
+    std::string error;
+    const auto endpoint = gs3d::mcp::parse_endpoint(value, error);
+    REQUIRE(endpoint.has_value());
+    CHECK(endpoint->port == 51234);
+    CHECK(endpoint->pid == 4242);
+    CHECK(endpoint->transport == "tcp-jsonrpc");
+    CHECK(error.empty());
+}
+
+TEST_CASE("parse_endpoint rejects unusable endpoints with a reason") {
+    std::string error;
+
+    CHECK_FALSE(gs3d::mcp::parse_endpoint(nlohmann::json(7), error).has_value());
+    CHECK_FALSE(error.empty());
+
+    error.clear();
+    CHECK_FALSE(gs3d::mcp::parse_endpoint(
+        nlohmann::json{{"transport", "tcp-jsonrpc"}}, error
+    ).has_value());
+    CHECK(error.find("port") != std::string::npos);
+
+    // 字符串 port 不能让 std::atoi 悄悄变成 0 再拿去连接。
+    error.clear();
+    CHECK_FALSE(gs3d::mcp::parse_endpoint(
+        nlohmann::json{{"port", "51234"}}, error
+    ).has_value());
+
+    // 越界端口必须拒绝，否则报错时看不出是端点坏了。
+    error.clear();
+    CHECK_FALSE(gs3d::mcp::parse_endpoint(
+        nlohmann::json{{"port", 99999}}, error
+    ).has_value());
+    CHECK(error.find("99999") != std::string::npos);
+
+    error.clear();
+    CHECK_FALSE(gs3d::mcp::parse_endpoint(
+        nlohmann::json{{"port", 0}}, error
+    ).has_value());
+}

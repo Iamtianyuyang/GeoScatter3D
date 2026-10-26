@@ -533,6 +533,48 @@ void _mcpFacadeE2E() {
                 )
                 as Map<String, dynamic>;
         expect(rejectedEnvelope['code'], 'unknown_action');
+        // 一次性自检模式：不通过 stdio 会话，直接跑 --list-tools 子进程。
+        // 断言它与交互模式、与引擎动作表三者同源。
+        final probe = await Process.run(
+          mcpExe,
+          ['--endpoint', endpointFile.path, '--list-tools'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(probe.exitCode, 0, reason: '${probe.stderr}');
+        final probedTools = jsonDecode(probe.stdout as String) as List;
+        expect(probedTools.length, 23, reason: '--list-tools 必须等于引擎动作集');
+        expect(
+          probedTools.map((t) => (t as Map)['name']).toSet(),
+          toolNames,
+          reason: '自检模式与 MCP 交互模式必须给出同一份清单',
+        );
+
+        final status = await Process.run(
+          mcpExe,
+          ['--endpoint', endpointFile.path, '--status'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(status.exitCode, 0, reason: '${status.stderr}');
+        final report = jsonDecode(status.stdout as String) as Map<String, dynamic>;
+        expect(report['reachable'], isTrue);
+        expect(report['action_count'], 23);
+        expect(report['endpoint_source'], endpointFile.path);
+
+        // 控制面停掉后自检必须失败退出，而不是回退到内置清单。
+        engine.controlStop();
+        final stopped = await Process.run(
+          mcpExe,
+          ['--endpoint', endpointFile.path, '--status'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(stopped.exitCode, 1);
+        expect(
+          (jsonDecode(stopped.stdout as String) as Map)['reachable'],
+          isFalse,
+        );
       } finally {
         mcp?.stdin.close();
         mcp?.kill();

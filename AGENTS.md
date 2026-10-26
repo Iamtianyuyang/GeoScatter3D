@@ -55,6 +55,9 @@
     注意：E2E 用例加载的是已部署的 `gs3d_ffi.dll`（路径优先级高于
     `tmp/build-win`），C-ABI 新增符号后必须先重新部署，否则旧 DLL 会因
     `lookupFunction` 找不到符号而让 E2E 假红；
+    同理，用 Dart/Python 起原生子进程（如 `gs3d_mcp`）读它的 stdout 时必须
+    显式按 UTF-8 解码（`Process.run(stdoutEncoding: utf8)`）——默认会用系统
+    代码页（GBK）把中文 schema 解成乱码，看起来像产品 bug 其实是读法错了；
    - **C++ 依赖与架构护栏检查**：
      ```powershell
      python scripts/check_include_deps.py
@@ -65,7 +68,7 @@
      ```powershell
      ctest --test-dir tmp/build-win -C Release --output-on-failure
      ```
-     必须 100% 通过（当前基准：33/33，实测 2026-10-25；旧文档写的 43/43 与默认
+     必须 100% 通过（当前基准：34/34，实测 2026-10-26；旧文档写的 43/43 与默认
      构建选项不符，`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 下不含已移除 GLFW
      Viewer 的历史用例）；
    - **一键打包部署**：
