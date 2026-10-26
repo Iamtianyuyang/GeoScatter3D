@@ -291,4 +291,12 @@ void main() {
     expect(sliders, hasLength(2));
     expect(sliders.every((slider) => slider.onChanged == null), isTrue);
   });
+
+  testWidgets('同一句状态提示不许在一个滑标行里说两遍（D-047）', (tester) async {
+    await pumpPanel(tester);
+    // 高程夸张一行：角标说"未回读"，值位只能给占位符——同一句不能说两遍
+    expect(find.text('未回读'), findsOneWidget);
+    expect(find.text('—'), findsWidgets);
+    expect(find.text('1.00 ×'), findsNothing);
+  });
 }

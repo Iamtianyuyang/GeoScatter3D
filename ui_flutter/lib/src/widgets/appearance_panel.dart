@@ -235,7 +235,8 @@ class _AppearancePanelState extends State<AppearancePanel> {
                     : heightMult == null
                     // 引擎诊断没有 height_mult（见文档 §9）：滑杆停在默认位置，
                     // 但值文本必须说"未回读"，不能画一个位置假装读到了 1.0×。
-                    ? '未回读'
+                    // 角标已经写了「未回读」，值位只给占位符，别把同一句说两遍
+                    ? '—'
                     : '${heightMult.toStringAsFixed(2)} ×',
                 minText: '${_px(sizes.heightMultMin)} ×',
                 maxText: '${_px(sizes.heightMultMax)} ×',
