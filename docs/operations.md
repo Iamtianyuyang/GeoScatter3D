@@ -144,7 +144,14 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 **约束**：UI 只产出命令（`UiActions`），状态单一来源是 `AppState`，主循环消费
 ——控制面与 UI 因此天然共享同一份真相。
 
-## 3. 构建与运行手册（以下命令全部实测通过）
+## 3. 构建与运行手册
+
+> **先读这段**：3.1 的“构建成功”与 3.2 的**命令行参数表**描述的是旧原生
+> `GeoScatter3D.exe`（入口 `src/main.cpp`）。该可执行与入口已于 2026-10-26 删除
+> （见 architecture-target.md §2.2），**表里的参数当前无人解析**。
+> `config/viewer.toml` 本身仍活（AppConfig 解析主题/布局/渲染默认值供 Flutter 用）。
+> 当前入口只有一条：`ui_flutter/build/windows/x64/runner/Release/ui_flutter.exe`，
+> 一键构建见 §4.5 与 AGENTS.md §二。
 
 ### 3.1 完整命令
 
@@ -155,10 +162,12 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Windows 实测结果（2026-08-16，VS2026 + vcpkg）：构建成功，
-`ctest` **42/42 通过**（约 2.1s，含 FreshClonePreprocess / FreshCloneBundle
-无窗口 smoke test）。可执行文件在 `build/Release/GeoScatter3D.exe`（测试程序
-同名前缀 `GeoScatter3D*Tests.exe`）。
+Windows 实测结果（2026-08-16，VS2026 + vcpkg，当时仍有原生 exe）：构建成功，
+`ctest` 当时 42/42。**现状（2026-10-26 实测）：ctest 34/34**——差出来的都是
+GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目标已移除
+所以本就无法编译），这批测试源已连同 viewer 死代码一起删除。产物不再包含
+`build/Release/GeoScatter3D.exe`；引擎侧只有 `gs3d_ffi.dll` / `gs3d_mcp.exe` /
+`GeoScatter3DPreprocess.exe` 与测试程序（同名前缀 `GeoScatter3D*Tests.exe`）。
 
 注意：`data/` 整体被 `.gitignore` 忽略，干净克隆下默认 `config/viewer.toml`
 的 `bundle_dir` 不存在；先跑 `config/sample-viewer.toml` 或预处理生成数据
@@ -195,7 +204,7 @@ Windows 实测结果（2026-08-16，VS2026 + vcpkg）：构建成功，
   （约 403 MiB，3302 万点，本机实测 `--bundle` 启动 + 控制面截图正常；
   `viewport.main` 报可见点数约 387 万、GPU 显存约 77 MiB）。
 - **相对路径陷阱（实测教训）**：`--bundle` 等路径按 `ResourcePath` 搜索根解析
-  （`src/app/ResourcePath.cpp`），相对路径可能落到可执行目录
+  （`src/app/config/ResourcePath.cpp`），相对路径可能落到可执行目录
   （如 `build/Release/data/...`）→ 报 `bundle directory not found`。
   自动化脚本一律传**绝对路径**。
 
@@ -454,48 +463,73 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
 ## 5. 进程善后规范（硬性约定）
 
 > 背景：TIA-150 评估期间，多个自动化会话反复启动程序且未退出，堆积了 7 个
-> 卡在「欢迎」窗口的进程。以下约定为**硬性要求**，任何自动化流程必须遵守。
+> 卡在「欢迎」窗口的进程。**那个场景本身已消失**——原生
+> `GeoScatter3D.exe`、欢迎窗口与控制面 `quit` 方法都随前端全量迁移到 Flutter
+> 而删除（`--no-welcome` / `--headless` 现在没有任何东西解析）。但"不留孤儿
+> 进程、不留假端点"的要求不变，下面按当前宿主重写。
 
-1. **必须用 `--no-welcome` 启动**——欢迎窗口阶段不监听控制面、无法被
-   `quit` 驱动，是残留进程的第一来源。
-2. **必须用控制面 `quit` 退出**（`{"method":"quit"}` → `{"ok":true}`），
-   不要直接杀进程；退出后应用日志会打印 `[PASS] ViewerApp finished.`。
+当前宿主只有一种：Flutter Runner `ui_flutter.exe`，引擎在**同进程**内
+（`gs3d_ffi.dll`），没有子进程需要回收。
+
+1. **自动化默认不要启动 GUI Runner**。要真引擎证据就走
+   `GS3D_ENGINE_E2E=1 flutter test`：引擎在测试进程内创建/销毁，`shutdown()`
+   负责收尾，实测跑完无残留进程、`ui_flutter/tmp/` 为空。
+2. 确需人工核验画面时才启动 Runner，且用后台方式拉起并记下 PID，不要让窗口
+   抢前台焦点（§4.4 的取证约束依旧成立）：
+
+   ```powershell
+   $env:GS3D_CONTROL_PORT = 'auto'
+   $p = Start-Process -FilePath '.\ui_flutter.exe' `
+        -WorkingDirectory 'C:\Windows' -PassThru
+   ```
+
 3. **善后检查（收尾必跑，期望输出为空）**：
 
    ```powershell
-   Get-Process -Name GeoScatter3D -ErrorAction SilentlyContinue | Select-Object Id
+   Get-Process -Name ui_flutter -ErrorAction SilentlyContinue | Select-Object Id
    ```
 
-4. 发现残留时的清理（先试控制面 quit，失败再强杀）：
+4. 退出方式：优先正常关窗（`CloseMainWindow`）；只有卡死才
+   `Stop-Process -Force`。
 
    ```powershell
-   # 端口上还有监听时先 quit
-   # 强杀（仅用于卡死/无法驱动的进程）：
-   Get-Process -Name GeoScatter3D -ErrorAction SilentlyContinue | Stop-Process -Force
+   if (-not $p.HasExited) { [void]$p.CloseMainWindow() }
    ```
 
-5. 同一端口只能有一个控制面监听；多个实例抢端口时后启动者继续 GUI 运行，
-   容易制造「看起来活着但驱动不了」的进程——**一次只跑一个实例**，跑完确认
-   清空再跑下一个。
+   **两条路径都不会删端点文件**——只有 `controlStop()` / 引擎销毁会删（§4.5）。
+   所以收尾必须一并清掉，否则下一轮 `--status` 会命中残留文件：
 
-TIA-151 全程验证：每次运行均以 `quit` 退出，结束时
-`Get-Process -Name GeoScatter3D` 为空（截图见交付附件）。
+   ```powershell
+   Remove-Item "$RunnerDir\tmp\gs3d-control.json" -ErrorAction SilentlyContinue
+   ```
+
+   忘了清也不会误事：`gs3d_mcp` 现在对残留文件报 `code: "stale_endpoint"` +
+   `endpoint_pid`，不会假装引擎还活着（§4.8）。
+5. **一次只跑一个实例**：端点文件只有一个（锚定模块目录），多实例会互相覆盖
+   pid/port，形成"看着活着其实连错人"的假象。跑完确认清空再跑下一个。
+6. 临时产物一律落仓库 `tmp/`，测试与脚本自清理（AGENTS.md R4）。本轮实测：
+   两次真机启动（pid 63736 / 5048）收尾后 `Get-Process` 计数为 0，Runner 目录
+   `tmp/` 为空，`git status` 只剩会话开始前就存在的未跟踪项。
+
+> 历史留档：TIA-151 曾以控制面 `quit` 退出并核对
+> `Get-Process -Name GeoScatter3D` 为空。该流程与 `quit` 方法一并作废，
+> 第 3 条的 `ui_flutter` 检查是它现在的等价物。
 
 ## 6. 既有红线集中登记（散在代码注释里的约束，收拢于此）
 
 | # | 红线 | 出处 |
 |---|---|---|
-| 1 | `ui_scale` 只能用于 ImGui 外观（字体/样式度量），**禁止流入 Vulkan 渲染尺寸链**：swapchain extent、offscreen framebuffer、viewport/scissor、鼠标拾取映射、`io.DisplayFramebufferScale` | `include/ui/UiFonts.hpp:17-21` |
-| 2 | GPU pick 写出的 `point_id` 只保证**单次运行内稳定**，不是跨运行/跨文件的持久 ID，不得存盘或长期引用 | `ViewerPickSystem`（见 architecture.md「GPU Pick Contract」） |
+| 1 | `ui_scale` 只能用于 ImGui 外观（字体/样式度量），**禁止流入 Vulkan 渲染尺寸链**：swapchain extent、offscreen framebuffer、viewport/scissor、鼠标拾取映射、`io.DisplayFramebufferScale` | `include/ui/color/Theme.hpp`（旧 `include/ui/UiFonts.hpp` 已删）。Flutter 侧等价约束：逻辑像素 × `devicePixelRatio` 只用于算物理尺寸，见 `ui_flutter/lib/src/widgets/viewport_canvas.dart` 与 `render.set_view_scale` |
+| 2 | GPU pick 写出的 `point_id` 只保证**单次运行内稳定**，不是跨运行/跨文件的持久 ID，不得存盘或长期引用 | `src/ffi/EngineActions.cpp` 的 `pick.point`（旧 `ViewerPickSystem` 已删；语义见 architecture.md「GPU Pick Contract」） |
 | 3 | LOD v1 sidecar 已被读取端**显式拒绝**（提示重新生成 v2）；tile 读取端按 stride 强校验，损坏/手工拼装文件显式拒绝，不得静默置零解码 | `docs/spec/gs3d-format.md`、architecture.md 风险 2 |
 | 4 | `tile.max_visible_tiles` 已废弃：任何值都不截断可见 tile（硬截断致块状伪影），极端视图预算由连续自适应 LOD 解决 | `docs/config-reference.md` [tile] |
-| 5 | `--headless` 需要可用 GPU 与桌面会话；纯离屏无显示器 CI 不在当前范围 | `src/main.cpp`、`src/control/` |
+| 5 | 离屏/无头渲染需要可用 GPU：**历史**——`--headless` 与 `src/main.cpp` 已删除，现在纯离屏由 `HeadlessRenderKernel` + `GS3D_ENGINE_E2E=1 flutter test` 覆盖；无显示器 CI 仍不在当前范围 | architecture.md「离屏/零拷贝路径」、AGENTS.md R3 |
 | 6 | 控制面只绑 `127.0.0.1`、无认证（设计决策）；并发连接上限 60；单条消息 64 MiB；单飞截图（同一时刻一张，2 s 超时） | `src/control/ControlPlane.*` |
 | 7 | `ThreadPool::shutdown()` 取消未开始工作并令对应 future 抛 `TaskCancelled`；pool 必须比它返回的每个 future 活得更久 | `src/util/`（见 architecture.md 风险 6） |
 | 8 | 控制面 `menu.view.theme` 的 `set_value` 只接受主题 0-3（`% 4`），高对比主题 (4) 不可达；UI 菜单则五套齐全 | `src/control/MenuComponents.cpp` |
-| 9 | 控制面 `screenshot` 截的是**整窗完整客户区**（swapchain 全幅回读，非画布裁剪；UI 保存面板路径才裁剪画布） | `ViewerAppScreenshot.cpp:request_control_capture` |
-| 10 | 控制面在**欢迎窗口阶段不监听**；自动化必须 `--no-welcome` | `src/control/`、本手册第 5 节 |
-| 11 | **禁止 OS 级桌面/窗口截屏取证**（BitBlt/PrintWindow/第三方工具）；窗口不得获得前台焦点；取图一律控制面 `screenshot`（swapchain 回读），自动化全程 `--headless` 隐藏窗口 | 本手册 §4.4、`src/main.cpp`（headless 忽略布局 ini） |
+| 9 | **历史**：旧控制面 `screenshot` 截的是整窗完整客户区（swapchain 全幅回读）。当前宓主注入空 `CaptureCallbacks`，该方法返回 `-32000`；取证一律走 `frame.capture_png` | §4.9 第 2 条、`src/ffi/EngineActions.cpp:frame.capture_png` |
+| 10 | **已作废**：“欢迎窗口阶段不监听、自动化必须 `--no-welcome`”——原生 exe 与欢迎窗口均已删除；现行自动化/收尾规范见重写后的第 5 节 | 本手册 §5（2026-10-26 重写） |
+| 11 | **禁止 OS 级桌面/窗口截屏取证**（BitBlt/PrintWindow/第三方工具）；窗口不得获得前台焦点；取图一律走原生回读通道（`frame.capture_png`）或 `RepaintBoundary` 内存回读 | AGENTS.md R5、本手册 §4.4（旧 `--headless` 隐藏窗口的方式已不存在） |
 
 ## 7. 给文档读者的核对指引
 

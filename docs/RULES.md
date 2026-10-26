@@ -103,9 +103,12 @@ flowchart TD
   2. `ViewerApp::run()` 只保留主循环控制流与错误守卫，单函数控制在 80 行以内。
 
 ### 4. 数据层反向包含清理
-- **现状**：`src/data/CsvChunkReader.cpp` 包含 `preprocess/StatisticsPass.hpp`。
-- **解耦动作**：
-  - 将字段统计指标（min/max/valid_count 等）定义下沉到 `include/core/DataSchema.hpp`，解除 `data` 对 `preprocess` 的依赖，使 `scripts/check_include_deps.py` 严格成立且无需增加例外。
+- **已完成（路径与本文原写法不同）**：字段统计指标现在住在
+  `include/data/DataSchema.hpp` + `src/data/DataSchema.cpp`（**不是**本文早期
+  设想的 `include/core/DataSchema.hpp`，该文件从未创建）。
+- **实测现状（2026-10-26）**：`src/data/*.cpp` 已无任何 `#include "preprocess/..."`；
+  `scripts/check_include_deps.py` 的 `EXEMPT_EDGES` 只剩 `render->camera` 一条，
+  输出 result = OK。
 
 ---
 

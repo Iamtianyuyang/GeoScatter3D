@@ -133,7 +133,8 @@ registry.bind(spec.name, handler);       // 本宿主的执行体（引擎=Engin
 不代表该路径仍在编译。
 
 同理，部署目录里的 `GeoScatter3D.exe`（旧 viewer 时代的启动壳）也是遗留产物：
-当前没有任何 CMake 目标编译 `src/main.cpp`，打包脚本第 4 道校验只校
+当前没有任何 CMake 目标编译旧启动壳 `src/main.cpp`（该文件与 viewer 实现已于
+本轮一并删除），打包脚本第 4 道校验只校
 `ui_flutter.exe`。日常/自动化入口是 **`ui_flutter.exe`**。
 
 因此本轮交付的是**机制 + 进程内两宿主对账测试**（`ControlPlaneTests` 断言
@@ -366,7 +367,9 @@ lib/src/ffi/                                  ViewportController 的生产实现
 |---|---|---|
 | `include/app/AppState.hpp` | 640 | 660 |
 | `include/app/ViewerAppGpuPick.hpp` | 515 | 530 |
-| `src/app/ViewerAppTileStreaming.cpp` | 1011 | 1030 |
+
+（原本还有第三行 `src/app/ViewerAppTileStreaming.cpp` 1011/1030：该文件已随
+viewer 死代码一起删除，预算项同步移除。）
 
 上调预算必须在提交信息里说明理由。真正的 S4 拆分（`ViewerApp*` 子系统化）
 等出现可观测故障再按 `investigative` 流程做，不提前动刀。

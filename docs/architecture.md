@@ -85,7 +85,7 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 | `preprocess` | 引擎工具层 | `Gs3dWriter`, `Gs3dLodWriter`, `Gs3dTileWriter`, `PointStats`：离线高并发 CSV 切片、统计直方图与瓦片树生成 |
 | `ui` | 前端逻辑层 | `PanelRegistry`, `LayoutRegistry`, `WorkspaceManager`, `UiFonts`, `ThemeRegistry`, `ViewportCanvas`：无 GUI 依赖的 UI 元数据/布局/主题组件（前端界面由 Flutter 承担） |
 | `ffi` | 跨语言边界 | `HeadlessRenderKernel`, `EngineHost`, `FrameChannel`, `Gs3dEngineApi`：单进程离屏引擎 C-ABI（`gs3d_engine_*` + A 组本地元数据 API）。`EngineHost` 持有唯一渲染线程，`FrameChannel` 负责已发布帧的非阻塞读取 |
-| `app` | 应用外壳层 | `ViewerApp`, `AppState`, `UiActions`, `AppConfig`：生命周期调度与领域子系统（`systems/`, `session/`, `config/`, `state/`）；GUI/控制面路径仍用 |
+| `app` | 应用外壳层 | `AppState`, `UiActions`, `AppConfig`：配置加载、领域状态投影与留存子系统（`systems/`, `session/`, `config/`, `state/`）。旧 GLFW viewer 外壳（`ViewerApp*` 与 `src/main.cpp`）已随前端全量迁移到 Flutter 而删除 |
 | `control` | 应用控制面 | `ControlPlane`, `ComponentRegistry`：TCP + JSON-RPC 2.0 控制面、自动化驱动与组件树反射（双进程/legacy 路径） |
 
 ## 代码物理分层与目录拓扑
@@ -118,7 +118,7 @@ include/ & src/
     │   ├── session/  # 点云会话与缓存 (DatasetSession, TilePointCache, PreprocessedBundle...)
     │   ├── config/   # 配置与偏好管理 (AppConfigValidation, UserPreferences, RecentProjects...)
     │   ├── state/    # 交互与布局状态适配 (ViewportInteractionState, ViewerWorkbenchLayout...)
-    │   └── (根目录)  # 主入口与分部类 (ViewerApp.cpp, AppConfig.cpp, WelcomeWindow.cpp)
+    │   └── (根目录)  # AppConfig.cpp（旧 ViewerApp.cpp / WelcomeWindow.cpp 已删除）
     ├── ffi/          # Flutter 可调用 C-ABI：HeadlessRenderKernel + Gs3dEngineApi
     └── control/      # JSON-RPC 2.0 自动化控制面 (ControlPlane, ComponentRegistry, Handlers)
 ```
@@ -137,9 +137,11 @@ include/ & src/
    `gs3d_engine_render_rgba` 保留为同步兼容路径（测试/单发调用）。
 4. engine 失败或符号缺失时**明确报错**；**无**纯 Dart 软件点云预览（核心仅为 `gs3d_engine_*`）。
 
-### 历史：GUI / 控制面路径（已废弃双进程）
+### 历史：GUI / 控制面路径（双进程 viewer，已删除）
 
-> 以下描述保留给 `GeoScatter3D.exe` 独立自动化/控制面；Flutter 主路径不再 spawn 该进程。
+> 以下仅作历史留存。它描述的 `GeoScatter3D.exe` / `src/main.cpp` / `ViewerApp*`
+> 已于 2026-10-26 从仓库删除（入口只剩 `ui_flutter.exe` + 进程内 `gs3d_ffi.dll`）；
+> Flutter 主路径也不 spawn 任何独立进程。
 
 1. `main()` 读取 TOML 和命令行覆盖项。
 2. CSV/DAT 模式先生成 GS3D；启用 tile 时同时生成 tile index/data；bundle
@@ -219,6 +221,13 @@ include/ & src/
 以下清单对应 TIA-81 审查时的"尚未完成"节, 已按当前代码逐项核验
 (2026-08-14):
 
+> 以下为当时的事实记录，**条目文字与原文件名保留原样**。其中
+> `src/app/ViewerApp*.cpp`、`include/app/ScreenshotService.hpp`、
+> `include/app/ViewerAttributeMapping.hpp` 与 `src/ui/*` 的 ImGui 面板文件已被
+> 删除；它们的**能力仍在，只是换了载体**：截图 `frame.capture_png`、
+> 属性/色带/高度映射 `render.set_*`、区域统计 `measure.region_stats`、
+> 打开数据 `dataset.load` —— 语义仍只有一份，在 `src/ffi/EngineActions.cpp`。
+
 **已实现并接线:**
 
 - 截图: `include/app/ScreenshotService.hpp` + `src/app/ViewerAppScreenshot.cpp`,
@@ -245,10 +254,13 @@ include/ & src/
   契约见 `include/ffi/geoscatter3d_ffi.h` 与
   `docs/compose/spec/ffi-single-process.md`。
 - **主题现状**：Flutter 前端由单一令牌源
-  `ui_flutter/lib/src/theme/gs3d_tokens.dart` 调度（`Gs3dPalette` 原始色板 →
-  `Gs3dTokens` 语义令牌 → `Gs3dType` 光学排版 → `Gs3dMaterial` 玻璃/阴影 →
-  `Gs3dMotion` 弹簧物理 → `Gs3dA11y` 无障碍上下文；暗色分析舱色阶见
-  `Gs3dDark`），`ThemeData` 由 `gs3d_theme.dart` 装配。C++ 侧遗留的
+  `ui_flutter/lib/src/theme/app_tokens.dart` 调度：`AppTokens extends
+  ThemeExtension<AppTokens>`（`AppTokens.dark` 为仓库默认），内部分组
+  `AppColorTokens` / `AppSpacingTokens` 等，读取走 `context.tokens`
+  （`AppTokensContext` 扩展，未安装时回退 `AppTokens.dark`）；`ThemeData` 在
+  `ui_flutter/lib/main.dart` 里以 `extensions: const [_tokens]` 装配。
+  不存在 `gs3d_tokens.dart` / `gs3d_theme.dart`（旧文档写过，已按实际文件订正）。
+  C++ 侧遗留的
   5 套 `include/ui/Theme.hpp` 主题随 ImGui 移除已不再驱动界面。
   详见 `docs/flutter-integration-audit.md`「前端设计体系」。
 
@@ -265,14 +277,14 @@ include/ & src/
 
 ## 重大风险
 
-1. `ViewerApp.cpp` 当前有 910 行，其中 `ViewerApp::run()` 独占 688 行。运行时资源、
-   tile 流、相机、pick和帧绘制已有独立所有者，但主循环仍负责编排这些子系统、路由
-   `UiActions`，并保有跨帧局部状态；它仍是改动最容易产生耦合回归的区域。下一步是把
-   帧输入、状态同步和呈现顺序收敛为一个窄的逐帧编排器，并把 `run()` 降至只处理退出、
-   调度与错误边界。工程护栏以 912 / 716 / 763 行分别约束 `ViewerApp.cpp`、
-   `run()` 和 `AppConfig.cpp`；PR CI 与 `merge-base(base, HEAD)` 的预算
-   比较只允许下降，本地快速检查仍与 `HEAD^` 比较。当前 PR 早于 main 上的护栏，故仅在
-   此过渡期以本 PR 首个完整预算提交为基线；合入后不再适用该例外。
+1. ~~`ViewerApp.cpp` 当前有 910 行，`ViewerApp::run()` 独占 688 行~~ —— **已随代码删除而消失**
+   （2026-10-26，前端全量迁移到 Flutter 后 viewer 外壳不再存在）。护栏里
+   `ViewerApp.cpp` / `ViewerApp::run()` / `ViewerAppTileStreaming.cpp` 三个行数预算
+   同步移除，随之失去调用方的 `function_line_count()` 也删掉（不留新的死代码）。
+   现存可观测护栏：`LINE_BUDGETS` 只管 `src/app/AppConfig.cpp`（上限 763），
+   `AGGREGATE_LINE_BUDGETS` 管 `include/app/AppState.hpp`（660）与
+   `include/app/ViewerAppGpuPick.hpp`（530）；PR CI 与 `merge-base(base, HEAD)`
+   的预算比较只允许下降，本地快速检查仍与 `HEAD^` 比较。
 2. 新写入的 GS3D v2 使用固定小端、显式 IEEE-754 字段编码，且允许 `header_size`
    大于已知最小头部以保持前向读取兼容。读取端仍保留 GS3D v1 的原生布局兼容路径；
    已有 v1 数据应重建为 v2。LOD（`.gs3dlod`）与 tile（`.gs3dtiles` 索引/数据）
@@ -304,11 +316,11 @@ include/ & src/
 
 ## 后续拆分方向
 
-1. **Flutter 前端收敛**：单进程 `gs3d_engine_*` 已为默认渲染路径；控制面 JSON-RPC
-   与 `AppState`/`UiActions` 契约保留给双进程/自动化路径。逐帧编排器继续收敛
-   `ViewerApp::run()`，避免主循环逐项复制 UI 字段。
-2. **逐帧编排器**：集中生成 `AppState`、应用 `UiActions` 和路由输入，避免主循环
-   逐项复制 UI 字段，并将 `ViewerApp::run()` 收敛为薄协调层。
+1. **Flutter 前端收敛**：单进程 `gs3d_engine_*` 已是唯一默认渲染路径；旧
+   `ViewerApp::run()` 逐帧编排器已随 viewer 外壳一起删除。`AppState`/`UiActions`
+   契约保留给控制面反射与历史自动化路径（拆不拆的复核结论见 §7）。
+2. ~~逐帧编排器：把 `ViewerApp::run()` 收敛为薄协调层~~ —— **前提已不存在**（该
+   函数已删除）；帧编排现在只存在于 `src/ffi/EngineHost.cpp` 的渲染线程循环。
 3. ~~稳定的文件格式层~~ **已完成** (TIA-93)：GS3D v2 / LOD / tile 已统一为
    显式小端字段编码，LOD v1 已废弃，tile 读取端按 stride 强校验；
    格式规范见 [docs/spec/gs3d-format.md](spec/gs3d-format.md)。

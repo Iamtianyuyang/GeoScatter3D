@@ -105,7 +105,12 @@ cd ui_flutter
 flutter run -d windows
 ```
 
-#### 运行 C++ 底层单元测试与工程质量门禁（当前 43 项通过）
+#### 运行 C++ 底层单元测试与工程质量门禁（当前 34 项通过）
+
+> 旧文档写的是 43 项：差出来的那部分是 GLFW viewer 用例，它们早就被
+> `GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 排除在默认构建之外（且因 `gs3d_app`
+> 目标已移除而根本无法编译）。本轮连同 viewer 死代码一起删掉了这批测试源。
+> 实测基准：ctest 34/34。
 ```powershell
 # 1. 静态头文件依赖拓扑与单向依赖合规检查
 python scripts/check_include_deps.py
