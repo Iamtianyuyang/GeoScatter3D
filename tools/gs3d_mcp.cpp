@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -78,10 +79,14 @@ void log_stderr(const std::string& message) {
 struct Endpoint {
     std::string host = "127.0.0.1";
     int port = 0;
+    long long pid = 0;
 };
 
 bool read_endpoint_file(
-    const std::string& path, Endpoint& endpoint, std::string& error
+    const std::string& path,
+    Endpoint& endpoint,
+    gs3d::mcp::ControlEndpoint& parsed_endpoint,
+    std::string& error
 ) {
     error.clear();
     std::ifstream in(path);
@@ -95,20 +100,22 @@ bool read_endpoint_file(
         error = "端点文件为空: " + path;
         return false;
     }
-    nlohmann::json parsed;
+    nlohmann::json content;
     try {
-        parsed = nlohmann::json::parse(raw);
+        content = nlohmann::json::parse(raw);
     } catch (const std::exception&) {
         error = "端点文件不是合法 JSON: " + path;
         return false;
     }
     std::string parse_error;
-    const auto parsed_endpoint = gs3d::mcp::parse_endpoint(parsed, parse_error);
-    if (!parsed_endpoint.has_value()) {
+    const auto parsed = gs3d::mcp::parse_endpoint(content, parse_error);
+    if (!parsed.has_value()) {
         error = parse_error + "（" + path + "）";
         return false;
     }
-    endpoint.port = parsed_endpoint->port;
+    endpoint.port = parsed->port;
+    endpoint.pid = parsed->pid;
+    parsed_endpoint = *parsed;
     return true;
 }
 
@@ -317,17 +324,32 @@ int main(int argc, char** argv) {
     }
 
     Endpoint endpoint;
+    gs3d::mcp::ControlEndpoint control_endpoint;
     std::string endpoint_error;
     bool endpoint_ok = false;
+    /*
+     * 残留端点：引擎只在 controlStop()/销毁路径上删端点文件，被强杀、或 Flutter
+     * 关窗直接退进程时文件会留在原地。下次 --status 只会说「端口无人监听」，
+     * 排查的人无从下手——这里拿文件里的 pid 多判一次，把原因直说。
+     *
+     * 但**不**因为判为残留就拒绝连接：pid 存活检查有已知假阳性窗口（进程以
+     * 259=STILL_ACTIVE 退出、pid 被复用），一个本来就合法的端点不该因此被
+     * 拦下。只有一起连不上的时候才把责任归给残留文件。
+     */
+    std::optional<std::string> stale_reason;
     if (explicit_port > 0) {
         endpoint.port = explicit_port;
         endpoint_ok = true;
     } else {
         for (const auto& candidate : candidates) {
-            if (read_endpoint_file(candidate, endpoint, endpoint_error)) {
+            if (read_endpoint_file(
+                    candidate, endpoint, control_endpoint, endpoint_error
+            )) {
                 endpoint_path = candidate;
                 endpoint_ok = true;
-                break;
+                stale_reason =
+                    gs3d::mcp::endpoint_stale_reason(control_endpoint);
+                break;  // 可读的端点文件仍然照旧去试，理由见上
             }
         }
     }
@@ -382,11 +404,22 @@ int main(int argc, char** argv) {
             // ok 决定退出码：未知动作/非法参数/被拒绝都是 1，并在 stdout 带 code。
             return payload.value("ok", false) ? 0 : 1;
         } catch (const gs3d::mcp::BackendError& failure) {
-            std::cout << nlohmann::json{{"ok", false},
-                                        {"code", "transport"},
-                                        {"error", failure.message}}
-                             .dump(2)
-                      << std::endl << std::flush;
+            /*
+             * 连不上时分两种：残留端点（文件里的 pid 已不存在）与真的没开控制面。
+             * 前者给独立 code，脚本能直接判断“该删文件重启 App”而不是“引擎挂了”；
+             * 后者保持 code=transport，不改变已有用例的期望。
+             */
+            nlohmann::json envelope{{"ok", false},
+                                    {"code",
+                                     stale_reason.has_value() ? "stale_endpoint"
+                                                              : "transport"},
+                                    {"error", failure.message}};
+            if (stale_reason.has_value()) {
+                envelope["reason"] = *stale_reason;
+                envelope["endpoint_pid"] = endpoint.pid;
+                envelope["endpoint_source"] = endpoint_path;
+            }
+            std::cout << envelope.dump(2) << std::endl << std::flush;
             return 2;
         }
     }
@@ -398,7 +431,6 @@ int main(int argc, char** argv) {
         if (!endpoint_ok) {
             report["reachable"] = false;
             report["error"] = endpoint_error;
-            // 把找过的路径全列出来：只说「找不到」会逼人去猜 CWD。
             report["searched"] = candidates;
             std::cout << report.dump(2) << '\n' << std::flush;
             log_stderr(
@@ -408,6 +440,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         report["port"] = endpoint.port;
+        if (endpoint.pid > 0) report["endpoint_pid"] = endpoint.pid;
 
         TcpBackend backend(endpoint);
         std::string error;
@@ -415,11 +448,28 @@ int main(int argc, char** argv) {
         if (listed.is_null()) {
             report["reachable"] = false;
             report["error"] = error;
+            /*
+             * 连不上时分两种原因：残留端点（文件里的 pid 已不存在 → 该删文件
+             * 重启 App）与控制面真的没开（→ 该设 GS3D_CONTROL_PORT）。两者处置
+             * 完全不同，合并成一条“不可达”会白排查半天。
+             */
+            if (stale_reason.has_value()) {
+                report["code"] = "stale_endpoint";
+                report["reason"] = *stale_reason;
+                std::cout << report.dump(2) << '\n' << std::flush;
+                log_stderr("端点文件残留：" + *stale_reason + "（原始错误：" + error +
+                           "）");
+                return 1;
+            }
             std::cout << report.dump(2) << '\n' << std::flush;
             log_stderr("控制面不可达：" + error);
             return 1;
         }
         report["reachable"] = true;
+        if (stale_reason.has_value()) {
+            // pid 说宿主没了但端口能连：通常是 pid 被复用。如实报出，不拦请求。
+            report["warning"] = *stale_reason;
+        }
         // 自检模式按服务器默认协议能力输出， operator 看到的就是 MCP 客户端
         // 实际会收到的那份清单（含 outputSchema）。
         const gs3d::mcp::Session defaults{};
@@ -447,6 +497,11 @@ int main(int argc, char** argv) {
         );
     } else {
         log_stderr("控制面端点: 127.0.0.1:" + std::to_string(endpoint.port));
+        if (stale_reason.has_value()) {
+            // stdio 模式不因为残留端点而拒绝启动（可能是 pid 复用），但必须
+            // 说一声：否则 agent host 只会看到后续每个请求都转发失败。
+            log_stderr("提醒：" + *stale_reason);
+        }
     }
 
     TcpBackend backend(endpoint);

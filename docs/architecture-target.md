@@ -173,8 +173,9 @@ Start-Process .\ui_flutter.exe -WorkingDirectory $env:USERPROFILE
 提取的 25 个名字 `diff` 为空（同一份注册表，不是两份）。退出后
 `Get-Process -Name ui_flutter,gs3d_mcp` 计数为 0，无孤儿进程。
 强杀会让端点文件残留（只有 `controlStop()`/引擎销毁会删），此时
-`--status` 仍诚实报 `reachable:false`，不会假称可用（处置见
-`docs/operations.md` §4.9）。
+`--status` 仍诚实报 `reachable:false`，不会假称可用；现在还会拿端点里的 pid
+给出 `code: "stale_endpoint"` 与 `reason`，把“残留文件”与“没开控制面”分开
+（处置见 `docs/operations.md` §4.8）。
 
 ## 3. 传输矩阵
 

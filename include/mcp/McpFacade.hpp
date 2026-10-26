@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -63,6 +64,30 @@ struct ControlEndpoint {
  */
 [[nodiscard]] std::optional<ControlEndpoint> parse_endpoint(
     const nlohmann::json& value, std::string& error
+);
+
+/*
+ * 进程是否还存在。pid <= 0 视为「没有信息」，一律返回 true：
+ * 宁可说不出原因，也不能把好端端的端点文件误判成残留。
+ */
+[[nodiscard]] bool process_alive(long long pid);
+
+/*
+ * 端点内容是否指向已退出的宿主进程。
+ *
+ * 引擎只在 controlStop()/销毁路径上删端点文件；被强杀、或 Flutter 关窗直接
+ * 退进程时，文件会留在原地。此时只报「端口无人监听」，人要翻很久才能定位到
+ * 是残留文件，所以拿文件里的 pid 再确定一次。
+ *
+ * 返回 nullopt 表示可用；否则返回可读原因。`alive` 由调用方注入以便单测
+ * （不依赖真实进程表）；默认重载走真实现。
+ */
+[[nodiscard]] std::optional<std::string> endpoint_stale_reason(
+    const ControlEndpoint& endpoint,
+    const std::function<bool(long long)>& alive
+);
+[[nodiscard]] std::optional<std::string> endpoint_stale_reason(
+    const ControlEndpoint& endpoint
 );
 
 /// actions.list + actions.describe → MCP tools 数组。

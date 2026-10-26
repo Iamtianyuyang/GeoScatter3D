@@ -781,6 +781,65 @@ void _mcpFacadeE2E() {
         expect(report['reachable'], isTrue);
         expect(report['action_count'], 25);
         expect(report['endpoint_source'], endpointFile.path);
+        // 端点里的 pid 就是当前测试进程：残留判定走真进程表，不是猜的。
+        expect(report['endpoint_pid'], pid);
+        expect(report.containsKey('code'), isFalse,
+            reason: '宓主存活时不得误报 stale_endpoint');
+
+        /*
+         * 残留端点：上一轮被强杀/关窗留下的文件（引擎只在 controlStop 时删）。
+         * 以前只会报“端口无人监听”，现在必须给出可处置的 code，并且不能
+         * 与“文件根本不存在”混成同一个 code。
+         */
+        final staleFile = File('tmp/stale-endpoint.json');
+        staleFile.parent.createSync(recursive: true);
+        // port 用 1：回环上不可能有监听者，也不会撞上系统动态分配的真实端口。
+        staleFile.writeAsStringSync(
+          '{"pid":2147483647,"port":1,"transport":"tcp-jsonrpc"}',
+        );
+        addTearDown(() {
+          if (staleFile.existsSync()) staleFile.deleteSync();
+        });
+
+        final stale = await Process.run(
+          mcpExe,
+          ['--endpoint', staleFile.path, '--status'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(stale.exitCode, 1, reason: '${stale.stderr}');
+        final staleReport =
+            jsonDecode(stale.stdout as String) as Map<String, dynamic>;
+        expect(staleReport['reachable'], isFalse);
+        expect(staleReport['code'], 'stale_endpoint');
+        expect(staleReport['reason'], contains('2147483647'));
+        expect(staleReport['endpoint_pid'], 2147483647);
+
+        // CLI 通道同样区分残留与“没开控制面”，退出码仍为传输类错误 2。
+        final staleCli = await Process.run(
+          mcpExe,
+          ['--endpoint', staleFile.path, '--actions'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(staleCli.exitCode, 2);
+        expect(
+          (jsonDecode(staleCli.stdout as String) as Map)['code'],
+          'stale_endpoint',
+        );
+
+        // 文件不存在依旧 code=transport：不能把两种失败归成一个。
+        final absent = await Process.run(
+          mcpExe,
+          ['--endpoint', 'tmp/definitely-absent.json', '--status'],
+          stdoutEncoding: utf8,
+          stderrEncoding: utf8,
+        );
+        expect(absent.exitCode, 1);
+        expect(
+          (jsonDecode(absent.stdout as String) as Map)['code'],
+          isNot('stale_endpoint'),
+        );
 
         // CLI 传输（同一份注册表，不经 MCP 客户端）：三条退出路径。
         Future<ProcessResult> cli(List<String> args) => Process.run(

@@ -81,7 +81,10 @@
      它不会给生产构建增加对外监听面。排障时可直接自检：
      `./gs3d_mcp.exe --status`（端点发现 → TCP → actions.list 逐级验证）、
      `./gs3d_mcp.exe --list-tools`（把 tools/list 原样输出）。两者在引擎未启动
-     时返回 `reachable:false` 且退出码 1，**不会**回退到内置动作清单。
+     时返回 `reachable:false` 且退出码 1，**不会**回退到内置动作清单；上一轮
+     强杀/关窗留下的残留端点文件会另给 `code: "stale_endpoint"` + `reason`
+     与 `endpoint_pid`，把“该删文件重启 App”和“没开控制面”分开（见
+     `docs/operations.md` §4.8）。
 
 ---
 

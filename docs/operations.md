@@ -344,8 +344,13 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
   构成“半可用”）。`GS3D_CONTROL_ENDPOINT` 可显式覆盖。
 - 监听与写文件都会打一行日志；写失败时是 `warning`，会明说端口在监听但
   端点不可发现。
-- 正常 `controlStop()`/引擎销毁会删除端点文件；被强杀则残留，此时
-  `--status` 会报 `reachable:false`（不会误连到死端口）。
+- 正常 `controlStop()`/引擎销毁会删除端点文件；被强杀、或 Flutter 关窗直接
+  退进程时会残留。此时 `--status` 不再只说“端口无人监听”，而是拿文件里的
+  pid 给出 `code: "stale_endpoint"` 以及 `reason` / `endpoint_pid`，直接告诉你
+  该删文件重启 App（处置见 §4.8）。
+- 残留判定**不会**拦下请求：pid 存活检查有已知假阳性窗口（进程以
+  259=STILL_ACTIVE 退出、pid 被复用），所以只有在连接也失败时才把责任
+  归给残留文件；能连上却 pid 已不在时只报 `warning`，不报失败。
 
 ### 4.6 MCP 客户端接入（stdio）
 
@@ -388,7 +393,7 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
 |---|---|---|
 | 0 | 动作 `ok` | `--invoke camera.reset` |
 | 1 | 动作被执行但被拒绝，原因在 stdout 的 `code` | `camera.ghost`→`unknown_action`；`shape:9`→`invalid_params` |
-| 2 | 传输或使用错误 | 端点文件不存在、端口无人监听、命令行 JSON 非法、`--invoke` 缺动作名 |
+| 2 | 传输或使用错误 | 端点文件不存在、残留端点文件（`stale_endpoint`）、端口无人监听、命令行 JSON 非法、`--invoke` 缺动作名 |
 
 把“动作失败”与“通道不通”分成 1/2 两个码，脚本才不会把网络问题当成产品缺陷去重试。
 
@@ -403,17 +408,28 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
 
 ```json
 { "reachable": true, "port": 6610, "action_count": 25,
-  "protocol_version": "2025-06-18",
+  "protocol_version": "2025-06-18", "endpoint_pid": 5048,
   "endpoint_source": "C:\\...\\Release\\tmp\\gs3d-control.json" }
 ```
 
-失败时额外带 `searched`（已尝试的端点路径）与具体原因，不要猜 CWD：
+失败时额外带 `searched`（已尝试的端点路径）与具体原因，不要猜 CWD。
+按 `code` 分派，不要按 `error` 文本做字符串匹配：
 
-| `code` | 原因 | 下一步 |
-|---|---|---|
-| `端点文件不存在或不可读` | App 没开控制面或未从同目录启动工具 | 确认 `GS3D_CONTROL_PORT`；看 App 日志里的监听行 |
-| `控制面未连接` （端口无人监听） | 残留的旧端点文件 | 删掉端点文件后重启 App |
-| `port` 超出范围 | 端点文件被写环 | 检查 `GS3D_CONTROL_ENDPOINT` |
+| `code` | 退出码 | 原因 | 下一步 |
+|---|---|---|---|
+| （无 code，`error` 为“端点文件不存在或不可读”） | 1 / 2（CLI） | App 没开控制面，或工具与 App 不同目录 | 确认 `GS3D_CONTROL_PORT`；看 App 日志里的监听行 |
+| `stale_endpoint` | 1 / 2（CLI） | 上一轮残留的端点文件（里面的 pid 已不存在） | 删掉端点文件后重启 App；急用时 `--port` 直接指端口 |
+| （无 code，`error` 为“控制面未连接”） | 1 / 2（CLI） | pid 还在但端口拒连（控制面已停或端口写错） | 看 App 日志；必要时 `--port` 验证 |
+| （`error` 带“port 超出范围”） | 1 / 2（CLI） | 端点文件被写环 | 检查 `GS3D_CONTROL_ENDPOINT` |
+
+残留端点的实测输出：
+
+```json
+{ "reachable": false, "code": "stale_endpoint", "port": 1,
+  "endpoint_pid": 2147483647,
+  "error": "控制面未连接（引擎是否已开启 control_start？）",
+  "reason": "端点文件由已退出的进程写入（pid 2147483647 已不存在），属残留：…" }
+```
 
 ### 4.9 安全边界与取证/风险约束
 

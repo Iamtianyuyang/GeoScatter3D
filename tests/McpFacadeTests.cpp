@@ -3,6 +3,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -307,8 +315,51 @@ TEST_CASE("parse_endpoint rejects unusable endpoints with a reason") {
         nlohmann::json{{"port", 0}}, error
     ).has_value());
 }
-TEST_CASE("tools/list carries outputSchema identical to actions.describe") {
-    FakeControlPlaneBackend backend;
+/*
+ * 端点残留判定：引擎只在 controlStop()/销毁路径上删端点文件，被强杀或 Flutter
+ * 关窗直接退进程时文件会留在原地。以前只会报“端口无人监听”，现在要把
+ * “该删文件重启 App”和“负本没开控制面”区分开。
+ */
+TEST_CASE("endpoint_stale_reason flags endpoints written by an exited host") {
+    // 注入谓词：不依赖真实进程表，也不依赖 pid 是否被复用。
+    const auto dead = [](long long) { return false; };
+    const auto living = [](long long) { return true; };
+
+    const gs3d::mcp::ControlEndpoint host_gone{.port = 51234, .pid = 4242};
+    const auto stale = gs3d::mcp::endpoint_stale_reason(host_gone, dead);
+    REQUIRE(stale.has_value());
+    // 原因里必须带 pid：运维要拿它对号，不然只是换个说法的“不可达”。
+    CHECK(stale->find("4242") != std::string::npos);
+
+    CHECK_FALSE(gs3d::mcp::endpoint_stale_reason(host_gone, living).has_value());
+
+    // 旧版本端点文件没有 pid 字段：信息不足就不下结论，不能误判为残留。
+    const gs3d::mcp::ControlEndpoint no_pid{.port = 51234, .pid = 0};
+    CHECK_FALSE(gs3d::mcp::endpoint_stale_reason(no_pid, dead).has_value());
+}
+
+TEST_CASE("process_alive reports the current process and an impossible pid") {
+#ifdef _WIN32
+    const auto self = static_cast<long long>(::GetCurrentProcessId());
+    // 超出 DWORD 有效 pid 空问的大数，必定不存在。
+    const long long impossible = 4000000000LL;
+#else
+    const auto self = static_cast<long long>(::getpid());
+    const long long impossible = 4000000000LL;
+#endif
+    CHECK(gs3d::mcp::process_alive(self));
+    CHECK_FALSE(gs3d::mcp::process_alive(impossible));
+
+    // pid<=0 是“没有信息”，一律当活：误删可用端点比漏报贵。
+    CHECK(gs3d::mcp::process_alive(0));
+    CHECK(gs3d::mcp::process_alive(-1));
+
+    // 真实现同样要把自己这份端点判为可用。
+    const gs3d::mcp::ControlEndpoint mine{.port = 51234, .pid = self};
+    CHECK_FALSE(gs3d::mcp::endpoint_stale_reason(mine).has_value());
+}
+
+TEST_CASE("tools/list carries outputSchema identical to actions.describe") {    FakeControlPlaneBackend backend;
     Session session;  // 默认协商到最新已实现版本
     const auto response = session.handle_line(
         R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", backend

@@ -2,6 +2,15 @@
 
 #include "command/ActionRegistry.hpp"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <sys/types.h>
+#endif
+
 #include <algorithm>
 #include <string>
 #include <utility>
@@ -158,6 +167,51 @@ std::optional<ControlEndpoint> parse_endpoint(
         return std::nullopt;
     }
     return endpoint;
+}
+
+bool process_alive(const long long pid) {
+    // 没有 pid 信息时不算死：误判可用端点为残留的代价比漏报大得多。
+    if (pid <= 0) return true;
+#ifdef _WIN32
+    HANDLE handle = OpenProcess(
+        PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid)
+    );
+    if (handle == nullptr) {
+        // 拒绝访问恰恰说明进程存在（只是没权限查，比如对方以管理员运行）。
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    bool alive = true;
+    DWORD exit_code = 0;
+    // 已知局限：活进程若恰好以 259（STILL_ACTIVE）为退出码会误判。这里
+    // 只用于给排障提供线索，不拿它做安全判定。
+    if (GetExitCodeProcess(handle, &exit_code) != 0 &&
+        exit_code != STILL_ACTIVE) {
+        alive = false;
+    }
+    CloseHandle(handle);
+    return alive;
+#else
+    // 信号 0 只做存在性与权限检查，不会真发送信号。
+    if (::kill(static_cast<pid_t>(pid), 0) == 0) return true;
+    return errno == EPERM;  // 进程存在但不属于当前用户
+#endif
+}
+
+std::optional<std::string> endpoint_stale_reason(
+    const ControlEndpoint& endpoint,
+    const std::function<bool(long long)>& alive
+) {
+    if (endpoint.pid <= 0) return std::nullopt;  // 无 pid 字段：不下结论
+    if (alive(endpoint.pid)) return std::nullopt;
+    return "端点文件由已退出的进程写入（pid " +
+           std::to_string(endpoint.pid) + " 已不存在），属残留：" +
+           "删掉端点文件后重启 App，或用 --port 直接指定端口";
+}
+
+std::optional<std::string> endpoint_stale_reason(
+    const ControlEndpoint& endpoint
+) {
+    return endpoint_stale_reason(endpoint, &process_alive);
 }
 
 nlohmann::json build_tools(Backend& backend, bool include_output_schema) {
