@@ -25,7 +25,7 @@ flowchart LR
         PointCloudLodGpu /
         PointCloudTileGpu"]
         APP --> STATE["AppState"]
-        UI["ui: UiRoot /
+        UI["ui: 注册表/元数据 (UiRoot 已删) /
         WelcomeWindow /
         WorkbenchUi/FloatingDockUi/AnalysisRailUi"] --> ACTIONS["UiActions 命令队列"]
         ACTIONS --> APP
@@ -83,7 +83,7 @@ PointPipeline --> OffscreenFramebuffer[N] --> Flutter Image.memory
 | `camera` | 引擎相机层 | `Camera`, `CameraController`, `CameraHub`, `BoxSelect`：3D 视口相机变换矩阵、局部事件映射、框选与多视口同步组 |
 | `data` | 引擎数据层 | `Gs3dDataset`, `Gs3dLodDataset`, `Gs3dTileDataset`, `CsvReader`：GS3D v2 格式强校验、点数据流式解算与内存映射 |
 | `preprocess` | 引擎工具层 | `Gs3dWriter`, `Gs3dLodWriter`, `Gs3dTileWriter`, `PointStats`：离线高并发 CSV 切片、统计直方图与瓦片树生成 |
-| `ui` | 前端逻辑层 | `PanelRegistry`, `LayoutRegistry`, `WorkspaceManager`, `UiFonts`, `ThemeRegistry`, `ViewportCanvas`：无 GUI 依赖的 UI 元数据/布局/主题组件（前端界面由 Flutter 承担） |
+| `ui` | 前端逻辑层 | `PanelRegistry`, `LayoutRegistry`, `WorkspaceManager`, `ThemeRegistry`, `ViewportCanvas`：**无 GUI 依赖**的 UI 元数据/布局/主题组件（界面绘制由 Flutter 承担；`UiFonts` 等 ImGui 基础设施已删除） |
 | `ffi` | 跨语言边界 | `HeadlessRenderKernel`, `EngineHost`, `FrameChannel`, `Gs3dEngineApi`：单进程离屏引擎 C-ABI（`gs3d_engine_*` + A 组本地元数据 API）。`EngineHost` 持有唯一渲染线程，`FrameChannel` 负责已发布帧的非阻塞读取 |
 | `app` | 应用外壳层 | `AppState`, `UiActions`, `AppConfig`：配置加载、领域状态投影与留存子系统（`systems/`, `session/`, `config/`, `state/`）。旧 GLFW viewer 外壳（`ViewerApp*` 与 `src/main.cpp`）已随前端全量迁移到 Flutter 而删除 |
 | `control` | 应用控制面 | `ControlPlane`, `ComponentRegistry`：TCP + JSON-RPC 2.0 控制面、自动化驱动与组件树反射（双进程/legacy 路径） |
@@ -110,7 +110,7 @@ include/ & src/
 │       ├── panels/   # 业务面板元数据 (PanelRegistry)
 │       ├── styling/  # 主题色彩与布局体系 (ThemeRegistry, LayoutRegistry, LayoutMetrics)
 │       ├── canvas/   # 视口几何与坐标轴工具 (ViewportCanvas)
-│       └── (根目录)  # UI 纯逻辑组件 (WorkspaceManager, UiFonts)
+│       └── (根目录)  # UI 纯逻辑组件 (WorkspaceManager；UiFonts 已删)
 │
 └── [应用编排与控制面 App Shell]
     ├── app/          # 顶层主循环与领域编排系统（GUI/控制面路径）
@@ -230,7 +230,9 @@ include/ & src/
 > 属性/色带/高度映射 `render.set_*`、区域统计 `measure.region_stats`、
 > 打开数据 `dataset.load` —— 语义仍只有一份，在 `src/ffi/EngineActions.cpp`。
 
-**已实现并接线:**
+**已实现并接线（2026-08-14 当时；下列 `src/ui/*` 面板与 `src/app/ViewerApp*.cpp`、
+`ScreenshotService.hpp`、`ViewerAttributeMapping.hpp` 等文件现已全部删除，功能由
+Flutter 前台 + `src/ffi/EngineActions.cpp` 的已注册动作承担）:**
 
 - 截图: `include/app/ScreenshotService.hpp` + `src/app/ViewerAppScreenshot.cpp`,
   菜单/按钮触发, 原生另存为对话框, 后台编码 PNG。
@@ -238,13 +240,15 @@ include/ & src/
   双通道独立选择 (高度/着色来源), 切换零成本 (只改 push constant)。
 - 框选: `include/camera/BoxSelect.hpp` + `src/camera/BoxSelect.cpp`,
   anchor 走 GPU pick, 松开后 `fit_screen_rect` 反投影聚焦。
-- 测量: `include/app/MeasurementManager.hpp` + `src/ui/MeasurementPanel.cpp`,
+- 测量: `include/app/MeasurementManager.hpp`（仍在）+ `src/ui/MeasurementPanel.cpp`（历史，已删）,
   距离/区域统计 (Shift+拖拽), 结果持久化到 `bundle_dir/analysis.toml`。
 - 色带: `src/ui/AnalysisRailUi.cpp` 色带选择 UI (9 个色带, 索引 0-8, 含
   Rainbow256 离散 Jet LUT), `include/render/PointPipeline.hpp` 的 colormap_index。
-- 值域裁切: `src/ui/RenderSettingsPanel.cpp` (value_clip 开关与范围)。
+- 值域裁切: `src/ui/RenderSettingsPanel.cpp`（历史，已删）(value_clip 开关与范围，现走
+  已注册动作 `render.set_value_clip`)。
 - 打开数据: 文件菜单/快捷键触发原生文件对话框, 以重启方式打开新
-  数据文件或 GS3D Bundle 项目 (`src/app/ViewerAppGuiCommands.cpp`)。
+  数据文件或 GS3D Bundle 项目 (`src/app/ViewerAppGuiCommands.cpp`，历史：已删；现走动作
+  `dataset.load`)。
 - hover 信息与最近点查询: GPU pick 生产路径 + 悬停十字线/数值读出
   (见上"GPU Pick Contract")。
 - 导航图、导航球、自适应坐标轴刻度、高度缩放、点形状、多视图与

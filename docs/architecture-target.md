@@ -319,7 +319,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S3d | tools 输出契约：协议协商 + outputSchema + structuredContent 校验 | 见 §3.2；E2E 逐动作对账 schema 一致性 | 已完成 |
 | S3e | 动作表扩到 25 项（camera.gizmo_axis、dataset.set_point_budget）+ 副作用标注 | 见 §3.3；E2E 断言副作用真的发生（相机位姿改变） | 已完成 |
 | S3f | 宿主一致性真机验证（已部署 Flutter Runner） | 见 §2.2「真机验证」 | 已完成 |
-| S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7） |
+| S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7）；且 `ViewerApp*` 已随死代码清理删除，本片前提消失 |
 
 > 本文早期版本把两个宿主写成 `EngineHost` 与 `HeadlessEngineHost`，后者并
 > 不存在（只有一个宿主类）；已在 §2.2 勘误。
@@ -372,5 +372,6 @@ lib/src/ffi/                                  ViewportController 的生产实现
 （原本还有第三行 `src/app/ViewerAppTileStreaming.cpp` 1011/1030：该文件已随
 viewer 死代码一起删除，预算项同步移除。）
 
-上调预算必须在提交信息里说明理由。真正的 S4 拆分（`ViewerApp*` 子系统化）
+上调预算必须在提交信息里说明理由。真正的 S4 拆分（`ViewerApp*` 子系统化——该组文件
+已于 2026-10-26 删除，前提消失）
 等出现可观测故障再按 `investigative` 流程做，不提前动刀。

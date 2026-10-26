@@ -73,11 +73,11 @@ flowchart TD
     end
 
     subgraph TargetDecoupled["解耦目标架构"]
-        HANDLE["TextureHandle (uint64_t / ImTextureID)"] -.-> UISTATE["UI 展现状态 (UiContext)"]
+        HANDLE["TextureHandle (uint64_t；ImTextureID 属已删 ImGui)"] -.-> UISTATE["UI 展现状态 (UiContext)"]
         DSMODEL["只读数据集模型 (DatasetModel)"] --> APPSTATE2["收敛后的 AppState"]
         RENDERSTATE["视口渲染参数 (RenderViewState)"] --> APPSTATE2
         PIPELINE["Frame Pipeline 流水线 (Input->Streaming->Render->UI)"] --> RUN["精简后的 run() (<80 lines)"]
-        CORE_DATA["core/DataSchema.hpp (下沉公共结构)"] --> DATA2["纯净 data 层"]
+        CORE_DATA["data/DataSchema.hpp (实际落点；core/ 方案未创建)"] --> DATA2["纯净 data 层"]
         CORE_DATA --> PRE2["preprocess 转换层"]
     end
 ```
@@ -106,6 +106,7 @@ flowchart TD
      - `Stage 5: RenderImGuiAndCollectActions()`
      - `Stage 6: PresentFrame()`
   2. `ViewerApp::run()` 只保留主循环控制流与错误守卫，单函数控制在 80 行以内。
+     （历史：该函数已随 viewer 删除，此目标不再可执行。）
 
 ### 4. 数据层反向包含清理
 - **已完成（路径与本文原写法不同）**：字段统计指标现在住在
@@ -122,7 +123,10 @@ flowchart TD
 在开发特定模块时，激活对应的技术叠加层规程：
 
 ### 1. Vulkan Compute & Render Sync Overlay
-- 保持严格的生命周期顺序：`VulkanContext` 晚于所有缓冲区与描述符释放；`ImGuiLayer` 在 `ViewportManager` 销毁后再关闭。
+- 保持严格的生命周期顺序：`VulkanContext` 晚于所有缓冲区与描述符释放。
+  **历史**：后半句「`ImGuiLayer` 在 `ViewportManager` 销毁后再关闭」针对的 ImGui 层
+  已随前端迁移删除（无 `ImGuiLayer.*` 文件）；现行销毁次序见
+  `src/ffi/EngineHost.cpp` 渲染线程收尾与 `HeadlessRenderKernel` 析构。
 - 严禁隐式同步；对设备级等待（`vkDeviceWaitIdle`）保持零容忍，多视口 resize 必须采用防抖合并；
 - 修改着色器或 push constant 布局时，必须同步核验 `PointPipeline` 的字节对齐（16 字节对齐）。
 

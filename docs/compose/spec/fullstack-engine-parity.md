@@ -8,6 +8,13 @@ commits: a8232f1..working-tree
 
 # 单进程全栈功能收口（前后端完全实现）
 
+> **阅读姿势（2026-10-26 补）**：**本文整体属于历史规格**——它是 2026-09-11 已交付
+> （front-matter `status: delivered`）的收口记录，文中"当前/现在"指当时状态。其中
+> 提到的 `ViewerAppScreenshot`、`gs3d_app` 目标等对象现已不存在（删除见 5986ec2 /
+> d2feb02）。现状请读 [`docs/architecture.md`](../../architecture.md) 与
+> [`docs/operations.md`](../../operations.md)，有效性分级见
+> [`docs/index.md`](../../index.md)。
+
 ## Report
 
 **What was built** — 在 R3「gs3d_engine_* 唯一路径」下收口前后端：内核补齐屏幕坐标拾取（VP 矩阵 + 容差圆判定）、Gizmo 预设（顶/底视 up 向量防奇异）、清缓存软复位、PNG 编码；快照扩展 camera/render/viewport。删除全部双进程 Viewer 符号（C 头/cpp + Dart bindings）。Service 将 hover 拾取节流接 engine、测量/主题/面板/布局纯 Dart、对话框走 A 组 pick_file/folder、截图走 RepaintBoundary/engine PNG、Gizmo/清缓存走 engine API。
@@ -21,7 +28,9 @@ commits: a8232f1..working-tree
 
 **Journey log** —
 1. Review 发现 pick 首个候选无条件接受、无容差判定 → 改为 `dsq <= tol_sq` 圆内最近；e2e 补角点未命中与 gizmo 前后 snapshot 不等。
-2. STB 写实现仅在 HeadlessRenderKernel.cpp（gs3d_ffi），ViewerAppScreenshot 在 gs3d_app，无 ODR 冲突。
+2. **（历史：2026-09-11 当时）**STB 写实现仅在 HeadlessRenderKernel.cpp（gs3d_ffi），
+   ViewerAppScreenshot 在 gs3d_app，无 ODR 冲突。两者现均已删除（`gs3d_app` 目标在
+   前端迁移时即移除，`ViewerAppScreenshot.cpp` 于 5986ec2 删除）。
 3. 顶/底视 gizmo 用 up=Y + Y-epsilon 避免与视线共线。
 4. hover 高频路径接 `queueNativePickThrottled`（33ms 合并），点击/测距仍同步 `pickPointAt`。
 

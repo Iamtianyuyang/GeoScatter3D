@@ -29,12 +29,13 @@
 | `kFloatingDock` (1) | `floating-dock` | 方案 B：视口全沉浸 + 底部悬浮胶囊 Dock | **历史入口**：`src/ui/layouts/floating_dock/FloatingDockLayout.cpp`（已删除）；注册表分发仍在 `src/ui/layouts/LayoutRegistry.cpp` | 仅注册表条目，无绘制代码 |
 | `kAnalysisRail` (2) | `analysis-rail` / `rail` | 方案 C：暗色图标轨 + 互斥抽屉 | **历史入口**：`src/ui/layouts/analysis_rail/AnalysisRailLayout.cpp`（已删除）；同上仍由 `LayoutRegistry.cpp` 分发 | 仅注册表条目，无绘制代码 |
 
-**完成度结论（TIA-151 实测）**：TIA-111（commit 4a6fa80）已移除
-`UiRoot::draw()` 的三布局分发，当前代码里 `ui_layout_mode` 只有两处读取：
-`ViewerAppStateInitialization.cpp:32`（从配置写入状态）与
-`AppChrome.cpp:357`（持久化到用户偏好）。`floating-dock` / `analysis-rail`
-的绘制函数与切换按钮仍保留在源码中，但没有任何调用点。**实测（TIA-151
-第二轮，隐藏窗口 + 控制面 swapchain 回读，2054x1242）**：分别以
+**完成度结论**：现行代码里 `UiLayoutMode` / `ui_layout_from_string` 仍存在于
+`include/app/AppState.hpp:26/33`，但**三种布局的绘制实现已全部不存在**——
+`UiRoot.cpp`、`AppChrome.cpp`、`ImGuiLayer.cpp`、`layouts/floating_dock/`、
+`layouts/analysis_rail/` 分别随 ImGui 前端下线与 2026-10-26 的死代码清理
+（5986ec2 / d2feb02）删除，界面由 Flutter 呈现且布局只有一套。
+**历史实测（TIA-151，当时宿主为已删除的原生 exe，隐藏窗口 + swapchain 回读
+2054x1242）**：当时分别以
 `layout = "workbench" / "floating-dock" / "analysis-rail"` 启动，排除实时
 文本带（工具栏 LOD/点数、状态栏 FPS/相机坐标——同一次运行相隔 6 s 的两张
 截图也只在这些位置变化）后**零差异**，证明配置键在 HEAD 上无视觉效果。
@@ -42,14 +43,14 @@
 本段隐藏窗口实测为准。）
 
 - 「运行时可通过菜单 / Dock 设置卡片双向切换」是 `AppState.hpp` 里的**过期注释**；
-  切换按钮（方案 A/B/C）只存在于休眠布局内部的设置卡片/抽屉中，当前 UI 无入口。
-- 布局持久化本身存在且有效：`[window] ui_layout_ini_path`
-  （`config/viewer.toml:28`）负责 ImGui docking 布局跨重启保留（TIA-90，
-  逻辑在 `src/ui/UiRoot.cpp` 的 keep-current-dock 路径）。
-- 若未来要恢复三布局：把 `UiRoot::draw` 中按 `ui_layout_mode` 分发
-  `draw_floating_dock_layout` / `draw_analysis_rail_layout` 的调用补回
-  （TIA-111 删除的代码在 `git show 4a6fa80^:src/ui/UiRoot.cpp`），并同步
-  修正 `AppState.hpp` 注释。
+  那些菜单/卡片随 ImGui 前端一起删除，当前 UI 从来没有布局切换入口（只有 workbench）。
+- **历史（TIA-90）**：`[window] ui_layout_ini_path`（`config/viewer.toml:28`）
+  原本负责 ImGui docking 布局跨重启保留，逻辑在已删除的 `src/ui/UiRoot.cpp`
+  keep-current-dock 路径；键仍被解析，但没有任何消费者。
+- 若将来要恢复多布局：**不是**把调用补回 `UiRoot::draw`（该文件已不存在，
+  历史实现见 `git show 4a6fa80^:src/ui/UiRoot.cpp`），而要在 Flutter 呈现层
+  （`ui_flutter/lib/src/layouts/main_shell.dart`）重新实现，并同步
+  `AppState.hpp` 注释与 `config-reference.md` 的键说明。
 
 ### 1.2 主题：5 套（代码默认深色，配置默认浅色覆盖）
 
@@ -68,7 +69,11 @@
 实际生效值）→ 用户偏好 `preferences.toml [ui] theme`（运行期改动，最高优先）。
 因此**「默认主题」要分两层说**：代码默认深色，默认配置生效浅色。
 
-- 切换入口：菜单 视图→主题（`AppChrome.cpp` `draw_theme_menu`，5 套全列）；
+- **切换入口（历史）**：原为 ImGui 菜单 视图→主题（`AppChrome.cpp`
+  `draw_theme_menu`，5 套全列），该文件已删除。当前 Dart 侧固定使用
+  `AppTokens.dark`（`ui_flutter/lib/main.dart`），**没有运行期主题切换 UI**；
+  仍可用的是 A 组控制面组件 `menu.view.theme`（`src/control/MenuComponents.cpp:131`）
+  与配置文件取值；
   运行期切换写入 `%APPDATA%\geoscatter3d\preferences.toml` / Linux
   `user_config_directory()/preferences.toml`（`src/app/config/UserPreferences.cpp:19`：Windows 为 `%APPDATA%\geoscatter3d\`，POSIX 为 `~/.config/geoscatter3d/`，可用 `GS3D_USER_CONFIG_DIR` 覆盖） 的 `[ui]` 段，不回写 `viewer.toml`。
 - 控制面 `menu.view.theme` 的 `set_value` 按 `value % 4` 归一
@@ -118,7 +123,7 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 |---|---|---|
 | `src/app/` | 配置解析、AppState 投影、数据集会话、tile 提交、测量与偏好持久化 | `AppConfig.cpp` + `config/*`（TOML 校验/投影）、`session/TileLoadCommit.cpp`、`systems/MeasurementManager.cpp`（旧 `ViewerApp.cpp` 主循环与 `ViewerAppControlPlane.cpp` 已删除） |
 | `src/render/` | Vulkan 资源所有权与绘制 | `VulkanContext` / `VulkanLogicalDevice` / `VulkanRenderPass` / `VulkanFramebuffer`、`PointCloud{Gpu,LodGpu,TileGpu}`、`PointPipeline`、`OffscreenFramebuffer[N]`、`ViewportManager`、`PresentSurface`（旧 `VulkanSwapchain` / `VulkanRenderer` 已删除） |
-| `src/ui/` | 全部界面绘制与 ImGui 基础设施（读 AppState，产出 UiActions） | `UiRoot.cpp`（docking 编排/`draw`）、`ImGuiLayer.cpp`（ImGui 初始化与生命周期）、`AppChrome.cpp`（顶栏/状态栏/主题菜单/命令面板）、`styling/`（主题与布局注册表）、`panels/`（各业务面板）、`canvas/`（3D 视口画布） |
+| `src/ui/` | **无 GUI 依赖的 UI 元数据 / 注册表**（界面绘制已随 ImGui 前端删除，前台由 Flutter 承担） | 实测现存：`WorkspaceManager.cpp`、`color/{Theme,ThemeRegistry}.cpp`、`layouts/{LayoutMetrics,LayoutRegistry}.cpp` 与同名头文件（`include/ui/` 另有 `PanelRegistry.hpp`、`ViewportCanvas.hpp`）。**已删除**：`UiRoot.cpp`、`ImGuiLayer.cpp`、`AppChrome.cpp`、`panels/`、`canvas/`、`styling/`、`UiFonts.hpp` |
 | `src/control/` | 控制面：TCP + JSON-RPC 2.0 服务器线程、组件注册表 | `ControlPlane.cpp`（`poll()` 帧边界分发）、`ComponentRegistry.cpp`、`Panel/Menu/Toolbar/Status/Overlay/Gizmo/CanvasComponents.cpp` |
 | `src/camera/` | 相机数学与多视口同步 | `ViewerCameraFrameSystem.cpp` 等（app 侧封装） |
 
@@ -182,7 +187,7 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 > 当前没有任何代码解析（实测 `grep -- "--no-welcome"` 在 src/ 为 0 命中）。
 > TOML 侧键仍由 `src/app/AppConfig.cpp` + `src/app/config/*` 解析。
 
-| 参数 | 含义（实现位置：`src/app/AppConfig.cpp` / `src/main.cpp`） |
+| 参数 | 含义（**历史 CLI**：解析者 `src/main.cpp` 已删除，现在没有任何代码解析这些开关；TOML 侧同名配置键仍由 `src/app/AppConfig.cpp` + `src/app/config/*` 解析） |
 |---|---|
 | `--config <path>` / `-c` | 指定 TOML 配置（默认 `config/viewer.toml`） |
 | `--bundle <dir>` | 打开目录式 `.gs3d.bundle` 项目（覆盖 input mode） |
@@ -191,8 +196,8 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 | `--dat <file>` | 同 csv，分隔符自动检测（逗号/制表/空白） |
 | `--validation` | 启用 Vulkan validation layers（调试用） |
 | `--control-plane` | 启用控制面，默认端口 **12735**（只绑 127.0.0.1）。**已无实现**：现行开法是环境变量 `GS3D_CONTROL_PORT` 或 `gs3d_engine_control_start()`，见 §4.5 |
-| `--control-plane=PORT` / `--control-plane PORT` | 指定端口（下个参数为纯数字时视为端口） |
-| `--headless` | 隐藏窗口运行（渲染/截图路径与 GUI 一致；需要可用 GPU 与桌面会话）。**同时忽略持久化布局** `ui_layout_ini_path`（TIA-151：该 ini 可能记录其他视口上的窗口，ImGui 多视口会为它们创建可见原生窗口——既闯入桌面又让主窗口截图缺内容） |
+| `--control-plane=PORT` / `--control-plane PORT` | 指定端口。**已无实现**：现行端口来自 `GS3D_CONTROL_PORT` 或 `gs3d_engine_control_start()`（§4.5） |
+| `--headless` | **已无实现**（原为原生 exe 的隐藏窗口运行，渲染/截图路径与 GUI 一致）。**同时忽略持久化布局** `ui_layout_ini_path`（TIA-151：该 ini 可能记录其他视口上的窗口，ImGui 多视口会为它们创建可见原生窗口——既闯入桌面又让主窗口截图缺内容） |
 | `--no-welcome` | 跳过欢迎窗口直接进入查看器。**已无实现**：欢迎窗口随原生 exe 删除，现行自动化规范见 §5（默认不启动 GUI Runner） |
 
 端口被占用时控制面启动失败但应用继续以 GUI 方式运行，不崩溃（实测日志行为）。
@@ -293,7 +298,8 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
 ← {"id":2,"jsonrpc":"2.0","result":{"active_viewport_index":0,"camera_position":"0.0, 0.0, 143.4","fps":872.5,"gpu_memory_bytes":1000,"height":929,"loaded_tiles":1,"pending_tiles":0,"viewport_count":4,"visible_points":25,"width":1328}}
 → {"jsonrpc":"2.0","id":9,"method":"quit"}
 ← {"id":9,"jsonrpc":"2.0","result":{"ok":true}}
-   （应用日志收尾: [PASS] ViewerApp finished.）
+   （历史：当时应用日志收尾会打印 [PASS] ViewerApp finished.；
+      ViewerApp 与 quit 方法均已删除，现行收尾规范见 §5）
 ```
 
 错误路径（实测）：
@@ -305,8 +311,10 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
 
 ### 4.3 驱动要点
 
-- `screenshot` 返回**整个窗口完整客户区**（swapchain 全幅回读，`offset={0,0}`、
-  extent=swapchain extent，见 `ViewerAppScreenshot.cpp:request_control_capture`），
+- **历史**：`screenshot` 曾返回整个窗口完整客户区（swapchain 全幅回读，
+  `offset={0,0}`、extent=swapchain extent，实现为已删除的
+  `ViewerAppScreenshot.cpp:request_control_capture`）。当前宿主注入空
+  `CaptureCallbacks`，该方法返回 `-32000`；现行取证走 `frame.capture_png`。
   PNG Base64；宽高=实际渲染分辨率（如 1280x720 逻辑窗口 @1.25 DPI → 2054x1242，
   含全部面板/Dock）。同一时刻只允许一张在途，超过 2 s 回 `-32000` 超时。
   先 `toggle` 再 `screenshot`，截图里就能看到效果（帧同步，不会截到上一帧）。
