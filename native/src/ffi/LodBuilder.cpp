@@ -1,4 +1,7 @@
+#include <cstdlib>
 #include "ffi/LodBuilder.hpp"
+
+#include "util/Log.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -305,11 +308,31 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::decimate_voxel(
      * 单元划分只用调用方给的 origin（不重算 bbox）：同一条 LOD 链的所有层共用
      * 同一锚点，层内单元边界落在 origin + k × voxel 上，层间才能对齐。
      *
-     * 用 index_of + 并行累加数组保持输出顺序与输入顺序一致（可复现），
+     * 用与输入顺序一致的下标分配保持输出顺序可复现（扁平表同样满足：
+     * 首次出现的键按输入顺序领号，表内部布局不参与输出顺序），
      * 避免直接遍历 unordered_map 带来的不确定顺序。
      */
-    std::unordered_map<std::uint64_t, std::size_t> index_of;
-    index_of.reserve(points.size() / 2 + 16);
+    /*
+     * 扁平开放寻址表替代节点式 unordered_map。
+     *
+     * 动机（不是风格偏好）：本层入口在 10M 点时要产生上百万个唯一体素，
+     * 节点式表意味着上百万次分配 + 指针追逐；同一个事实已在下面
+     * dedupe_min_distance 的注释里量过一次（“真机 10M 数据上这一步要 5.0s”），
+     * 但当时只改了 dedupe，没改同样热的 decimate。
+     *
+     * 为什么输出逐位不变：语义与 try_emplace(key, output.size()) 完全一致——
+     * 键首次出现时按输入顺序领取 output 下标，累加顺序仍是输入顺序，
+     * 最后质心归约只遍历 output，与表的内部布局无关。
+     * 判据：LodBuilderTests「lod chain output fingerprint is fixed」钉住绝对指纹。
+     */
+    constexpr std::uint32_t kNoIndex = 0xFFFFFFFFu;
+    int slot_bits = 4;  // 至少 16 槽
+    while ((std::uint64_t{1} << slot_bits) < points.size() / 2 + 16) {
+        ++slot_bits;
+    }
+    std::size_t table_size = std::size_t{1} << slot_bits;
+    std::vector<std::uint64_t> slot_key(table_size, 0);
+    std::vector<std::uint32_t> slot_index(table_size, kNoIndex);
 
     struct Accumulator {
         double sx = 0.0;
@@ -323,6 +346,33 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::decimate_voxel(
     output.reserve(points.size() / 2 + 16);
     accumulators.reserve(points.size() / 2 + 16);
 
+    /*
+     * 表满到 70% 就加倍重建。实际数据里很少触发（体素收敛使唯一体素
+     * 远少于点数，10M 合成栅格只占 24%），但不触发不能靠运气：
+     * 线性探测在负载 1.0 时会死循环。
+     */
+    const auto rehash = [&]() {
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> live;
+        live.reserve(output.size());
+        for (std::size_t i = 0; i < table_size; ++i) {
+            if (slot_index[i] != kNoIndex) {
+                live.emplace_back(slot_key[i], slot_index[i]);
+            }
+        }
+        ++slot_bits;
+        table_size = std::size_t{1} << slot_bits;
+        slot_key.assign(table_size, 0);
+        slot_index.assign(table_size, kNoIndex);
+        for (const auto& [key, index] : live) {
+            std::size_t pos = slot_of(key, slot_bits);
+            while (slot_index[pos] != kNoIndex) {
+                pos = (pos + 1) & (table_size - 1);
+            }
+            slot_key[pos] = key;
+            slot_index[pos] = index;
+        }
+    };
+
     for (const auto& point : points) {
         if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
             !std::isfinite(point.z)) {
@@ -330,17 +380,41 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::decimate_voxel(
         }
         const std::uint64_t key =
             voxel_key(point.x, point.y, point.z, voxel_size, origin);
-        const auto [it, inserted] =
-            index_of.try_emplace(key, output.size());
-        if (inserted) {
-            output.push_back(point);
-            accumulators.push_back(Accumulator{});
+
+        std::size_t pos = slot_of(key, slot_bits);
+        while (true) {
+            const std::uint32_t found = slot_index[pos];
+            if (found == kNoIndex) {
+                if (output.size() >= std::size_t{kNoIndex}) {
+                    // > 42 亿个唯一体素 = 单份数据 68GB 以上，不可能到这里；
+                    // 真到的时候宁可不开启降采样，也不能静默截断下标。
+                    return points;
+                }
+                const auto index = static_cast<std::uint32_t>(output.size());
+                slot_key[pos] = key;
+                slot_index[pos] = index;
+                output.push_back(point);
+                accumulators.push_back(Accumulator{});
+                Accumulator& fresh = accumulators[index];
+                fresh.sx = static_cast<double>(point.x);
+                fresh.sy = static_cast<double>(point.y);
+                fresh.sz = static_cast<double>(point.z);
+                fresh.count = 1;
+                if ((output.size() * 10ull) >= (table_size * 7ull)) {
+                    rehash();
+                }
+                break;
+            }
+            if (slot_key[pos] == key) {
+                Accumulator& accumulator = accumulators[found];
+                accumulator.sx += static_cast<double>(point.x);
+                accumulator.sy += static_cast<double>(point.y);
+                accumulator.sz += static_cast<double>(point.z);
+                ++accumulator.count;
+                break;
+            }
+            pos = (pos + 1) & (table_size - 1);
         }
-        Accumulator& accumulator = accumulators[it->second];
-        accumulator.sx += static_cast<double>(point.x);
-        accumulator.sy += static_cast<double>(point.y);
-        accumulator.sz += static_cast<double>(point.z);
-        ++accumulator.count;
     }
 
     for (std::size_t index = 0; index < output.size(); ++index) {
@@ -391,6 +465,15 @@ LodChain LodBuilder::build(
     };
 
     const std::vector<gs3d::data::Gs3dPoint>* source = &points;
+    /*
+     * 临时取证用（GS3D_LOD_TRACE=1 才打印）：建链 1.1s 到底花在 decimate 还是
+     * dedupe、每层重试了几次。不开关时只多几个累加器，不改变任何输出。
+     */
+    int trace_levels = 0;
+    int trace_attempts = 0;
+    double trace_decimate_ms = 0.0;
+    double trace_dedupe_ms = 0.0;
+    const bool trace = std::getenv("GS3D_LOD_TRACE") != nullptr;
     for (std::size_t level = 0; level < config.max_levels; ++level) {
         if (source->size() <= config.min_points) {
             break;
@@ -400,9 +483,17 @@ LodChain LodBuilder::build(
         float voxel = effective_spacing * static_cast<float>(1u << (level + 1));
         std::vector<gs3d::data::Gs3dPoint> decimated;
         for (int attempt = 0; attempt < 4; ++attempt) {
+            const auto t_dec0 = std::chrono::steady_clock::now();
             decimated = decimate_voxel(
                 *source, voxel, nullptr, chain.grid_origin
             );
+            if (trace) {
+                trace_attempts += 1;
+                trace_decimate_ms += std::chrono::duration<double, std::milli>(
+                                         std::chrono::steady_clock::now() -
+                                         t_dec0)
+                                         .count();
+            }
             /*
              * 体素质心之后再抽稀一次（见 min_distance_factor）：
              * 2.5D 曲面被 z 边界切碎的同一列会吐出多个靠得很近的代表点，
@@ -415,9 +506,16 @@ LodChain LodBuilder::build(
                 (config.min_distance_max_points == 0 ||
                  static_cast<std::uint64_t>(decimated.size()) <=
                      config.min_distance_max_points)) {
+                const auto t_dd0 = std::chrono::steady_clock::now();
                 decimated = dedupe_min_distance(
                     decimated, voxel * config.min_distance_factor
                 );
+                if (trace) {
+                    trace_dedupe_ms +=
+                        std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - t_dd0)
+                            .count();
+                }
             }
             /*
              * 自纠正：若一次降到远低于预算的量级（典型原因：间距估计偏大，
@@ -447,6 +545,9 @@ LodChain LodBuilder::build(
 
         LodLevel lod_level;
         lod_level.voxel_size = voxel;
+        if (trace) {
+            trace_levels += 1;
+        }
         lod_level.source_point_count =
             static_cast<std::uint64_t>(source->size());
         lod_level.points = std::move(decimated);
@@ -454,6 +555,14 @@ LodChain LodBuilder::build(
         // 必须在 push_back 之后取元素地址：先前写法指向被 move 的局部对象，
         // 下一级会把空集当成输入，链在第一级就断掉（真机表现为只有 2 层）。
         source = &chain.levels.back().points;
+    }
+
+    if (trace) {
+        gs3d::util::log::info()
+            << "[LOD-TRACE] levels=" << trace_levels
+            << " attempts=" << trace_attempts
+            << " decimate_ms=" << trace_decimate_ms
+            << " dedupe_ms=" << trace_dedupe_ms << "\n";
     }
 
     chain.build_ms = std::chrono::duration<double, std::milli>(

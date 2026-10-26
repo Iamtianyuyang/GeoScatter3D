@@ -4,6 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <istream>
+#include <iterator>
+#include <string>
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
@@ -94,6 +99,35 @@ std::uint64_t grid_index(
     return (axis(x, origin.x) << 42) | (axis(y, origin.y) << 21) |
            axis(z, origin.z);
 }
+
+/// 剥掉注释后再做静态匹配：守卫判的是代码，不是散文。
+/// （第一版因为函数注释里解释了"为什么不用 unordered_map"而自己变红。）
+std::string strip_comments(const std::string& src) {
+    const char kNl = 10;  // 换行符；用数值常量避开脚本层的二次转义
+    std::string out;
+    out.reserve(src.size());
+    for (std::size_t i = 0; i < src.size();) {
+        if (src.compare(i, 2, "//") == 0) {
+            const std::size_t nl = src.find(kNl, i);
+            if (nl == std::string::npos) {
+                break;
+            }
+            i = nl + 1;
+            out += kNl;
+        } else if (src.compare(i, 2, "/*") == 0) {
+            const std::size_t end = src.find("*/", i + 2);
+            if (end == std::string::npos) {
+                break;
+            }
+            i = end + 2;
+            out += ' ';
+        } else {
+            out += src[i++];
+        }
+    }
+    return out;
+}
+
 
 }  // namespace
 
@@ -517,4 +551,145 @@ TEST_CASE("small datasets produce no levels") {
 
     // 100 点已低于最粗层阈值：不建链，kernel 直接用 level 0 绘制。
     CHECK(chain.empty());
+}
+/*
+ * 输出身份指纹（不是"两次相等"那种自反断言）：钉住**绝对**指纹，
+ * 让"换实现但结果变了"必须变红。
+ *
+ * 存在理由：后续优化（例如把 decimate_voxel 的节点式 unordered_map 换成
+ * 扁平开放寻址表）声称"只是更快、输出逐位相同"。口头声称不可审计，
+ * 这条断言可以：它按 (x,y,z,value) 的位模式做 FNV-1a，逐层累计，
+ * 任何一个代表点的坐标、顺序或层数变化都会改变指纹。
+ *
+ * 指纹取自优化前的现网实现（同一 PRNG 种子，可复现）。
+ */
+TEST_CASE("lod chain output fingerprint is fixed") {
+    struct Expect {
+        std::size_t count;
+        float voxel;  // 精确相等：整条链是确定性算术，这里就是要钉住每一位
+        std::uint64_t fp;
+    };
+    const Expect expected[] = {
+        {20597, 1.80267262f, 9792256046550510046ull},
+        {5238, 3.60534525f, 1007984142897203656ull},
+        {1346, 7.2106905f, 9261938062399692699ull},
+    };
+
+    const auto points = make_jittered_surface(256, 20261027u);  // 65536 点
+    gs3d::ffi::LodBuildConfig config;
+    config.min_points = 1024;
+    config.max_levels = 4;
+    const auto chain = gs3d::ffi::LodBuilder::build(points, config);
+
+    REQUIRE(chain.levels.size() == 3);
+    for (std::size_t l = 0; l < chain.levels.size(); ++l) {
+        const auto& lv = chain.levels[l];
+        std::uint64_t h = 1469598103934665603ull;
+        for (const auto& pt : lv.points) {
+            const float f[4] = {pt.x, pt.y, pt.z, pt.value};
+            const auto* bytes = reinterpret_cast<const unsigned char*>(f);
+            for (std::size_t b = 0; b < sizeof(f); ++b) {
+                h ^= bytes[b];
+                h *= 0x100000001B3ull;
+            }
+        }
+        INFO("level " << l);
+        CHECK(lv.points.size() == expected[l].count);
+        CHECK(lv.voxel_size == expected[l].voxel);
+        CHECK(h == expected[l].fp);
+    }
+}
+/*
+ * 源码形状守卫：LOD 抽稀的热函数不许退回节点式哈希表（B1 的永久判据）。
+ *
+ * 为什么不用绝对耗时当判据：时间阈值天生依赖机器，本文件所在的性能卡点
+ * 也只敢用「抓数量级回归」的松上限。而这次优化的本质是**数据结构选择**——
+ * decimate_voxel 曾经是 std::unordered_map<uint64_t,size_t>，10M 点要分配
+ * 上百万节点（实测建链 1273ms / 峰值 621MB；扁平表后 750ms / 449MB，
+ * 绝对指纹不变）。谁把它"顺手改回 map"都不会改变正确性测试的结果，
+ * 只有这条静态判据会立刻变红，且与 CPU 快慢无关。
+ *
+ * 允许 unordered_map 出现在别的函数（estimate_spacing 等），只禁 decimate_voxel 体内。
+ */
+TEST_CASE("decimate_voxel keeps a flat hash table (source shape guard)") {
+    namespace std_fs = std::filesystem;
+    /*
+     * 定位被测源文件：__FILE__ 在不同生成器下可能是绝对或相对路径，
+     * 所以从「测试文件自身」与「当前工作目录」两条链逐级向上找，
+     * 第一个能让 native/src/ffi/LodBuilder.cpp 存在的祖先目录就是仓库根。
+     */
+    const std::string rel = "native/src/ffi/LodBuilder.cpp";
+    std_fs::path impl;
+    for (std_fs::path base : {std_fs::path(__FILE__).parent_path(),
+                              std_fs::current_path()}) {
+        for (int up = 0; up < 8 && base.has_relative_path(); ++up) {
+            const std_fs::path candidate = base / rel;
+            if (std_fs::exists(candidate)) {
+                impl = candidate;
+                break;
+            }
+            if (base == base.parent_path()) {
+                break;
+            }
+            base = base.parent_path();
+        }
+        if (!impl.empty()) {
+            break;
+        }
+    }
+    if (impl.empty()) {
+        // 源码树不可见（例如只拷了二进制的运行环境）：明确跳过，不伪装成通过。
+        WARN("skip [static guard]: LodBuilder.cpp not found from "
+             << std_fs::current_path());
+        return;
+    }
+
+    const std::string text = [&impl] {
+        std::ifstream in(impl);
+        return std::string{(std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>()};
+    }();
+
+    /*
+     * decimate_voxel 有两个重载（薄包装 + 真正实现），所以逐个同名函数体都检查：
+     * 任何一个退回节点式容器都要变红；而扁平表的关键件必须至少出现在一处实现里。
+     */
+    const std::string marker = "LodBuilder::decimate_voxel(";
+    int bodies = 0;
+    bool has_flat_table = false;
+    bool has_slot_hash = false;
+    bool found_node_container = false;
+    for (std::size_t at = text.find(marker); at != std::string::npos;
+         at = text.find(marker, at + 1)) {
+        const std::size_t body_open = text.find('{', at);
+        if (body_open == std::string::npos) {
+            break;
+        }
+        int depth = 0;
+        std::size_t body_end = body_open;
+        for (; body_end < text.size(); ++body_end) {
+            if (text[body_end] == '{') {
+                ++depth;
+            } else if (text[body_end] == '}') {
+                --depth;
+                if (depth == 0) {
+                    break;
+                }
+            }
+        }
+        const std::string raw_body = text.substr(body_open, body_end - body_open);
+        const std::string body = strip_comments(raw_body);
+        ++bodies;
+        if (body.find("unordered_map") != std::string::npos ||
+            body.find("unordered_set") != std::string::npos) {
+            found_node_container = true;
+        }
+        has_flat_table |= body.find("slot_index") != std::string::npos;
+        has_slot_hash |= body.find("slot_of(") != std::string::npos;
+    }
+    INFO("找到的 decimate_voxel 函数体数量=" << bodies);
+    CHECK(bodies >= 2);
+    CHECK_FALSE(found_node_container);
+    CHECK(has_flat_table);
+    CHECK(has_slot_hash);
 }
