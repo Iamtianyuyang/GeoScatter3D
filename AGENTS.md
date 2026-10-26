@@ -165,3 +165,40 @@ cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test
 127.0.0.1 TCP` 会断言**完整动作集**——新增动作时必须同步更新该断言，
 否则测试会红。这是有意设计：动作表一旦悄悄缩水（例如某个 `register_*`
 提前 `return false`），必须有测试报警。
+
+---
+
+# 四、防跑偏与交付物边界（含 skills 与文档单一真相）
+
+1. **范围只在明确说过的地方打止**：修复过程中发现的"可以顺便改"的东西——重命名、
+   抽公共模块、补第三方依赖、扩大受影响文件集——一律先记录、由用户决定，不自行开工。
+2. **不伪造通过**：编译、测试、格式校验必须实际运行并原样报告结果；跳过的用例
+   （`skip` / `@Ignore` / "这台机器没装 X"）要写明跳过的**真实原因**。删除文件后必须
+   重新跑全部门禁，不得引用删除前的绿色结果。
+3. **判定"死代码 / 过时文档"必须四路证据齐全才下结论**：CMake 源列表（含
+   `list(APPEND ...)` 间接项与 `${PROJECT_SOURCE_DIR}` 展开）、构建树 `.obj` 与
+   `.vcxproj` 地面真值（并区分**被移除目标的遗留产物**——`.obj` 可能是几周前的遗物）、
+   `#include` 传递闭包、跟踪文件的 grep 引用数。此类判定极易出错，实测踩过两次：
+   扫描器不展开 `${PROJECT_SOURCE_DIR}` 会把在编译的
+   `src/app/systems/ViewportCameraSystem.cpp` 判成死文件；只按 `<名>.cpp.obj` 匹配
+   会把 `tools/gs3d_bench_bundle.cpp`（产物实为 `gs3d_bench_bundle.obj`）判成死文件，
+   而它是 E2E 百万点用例的依赖。
+4. **交付物只落 `tmp/`**：分析脚本、日志、清单、截图一律写在仓库 `tmp/` 下
+   （已被 `.gitignore` 覆盖），**收口时删除**，不留在仓库或工作树里；
+   工作树只保留代码与文档。
+5. **skills 与文档的单一真相**：
+   - 规则只有一份：红线、四道质量门禁与控制面动作契约以本 `AGENTS.md` 为准；
+     CppStudio 治理状态机与技术叠加层细则以 [`docs/RULES.md`](docs/RULES.md) 为准；
+     `CLAUDE.md` **只作指针**，不得再承载第二套规则文本。
+   - 文档有效性分级以 [`docs/index.md`](docs/index.md) 为准。已删除对象（原生
+     `GeoScatter3D.exe`、`src/main.cpp`、`ViewerApp*`、`--no-welcome` / `--headless`、
+     控制面 `quit` / `screenshot`、ImGui 面板 `.cpp`）只允许出现在标注 **历史** 的段落
+     里，且标注必须紧邻正文——隔着十行以上的横幅视为无效（历史上正是因为 §3 的横幅
+     离参数表太远，读者把 `--no-welcome` 当成现行要求）。
+   - 增删 `.agents/skills/*` 或 `.claude/skills/*` 必须同步 `skills-lock.json`：lock
+     只描述**实际存在**的条目——留着"条目在、目录不在"的幽灵项，下一次 `/skills`
+     同步会把已删内容拉回来，精简等于没做。这些 skill 目录未被 git 跟踪，删除前必须
+     在提交信息里留下名称、文件数与 `SKILL.md` sha1 凭据。
+   - 说明性文件不得写进被 `.gitignore` 覆盖的路径（实测：`/.claude/` 下新增文件无法被
+     跟踪，横幅写在那里等于写在仓库之外）；也不得为了让 `git status` 变干净而新增过宽
+     忽略规则——护栏脚本有 `overly broad ignore rule` 检查，必须保持 `result = OK`。

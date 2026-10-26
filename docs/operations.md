@@ -230,9 +230,16 @@ GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目�
 
 协议细节（传输、线程模型、错误码、`execute`/`toggle`/`set_value`/`click`
 语义、通知）以 `src/control/` 源码为准，本节给出可复制的
-完整会话。控制面在查看器阶段生效；**欢迎窗口阶段不监听**。
+完整会话。**历史**：末句"控制面在查看器阶段生效、欢迎窗口阶段不监听"描述的是
+已删除的原生 viewer；当前宿主没有欢迎窗口，控制面只在设置了
+`GS3D_CONTROL_PORT`（或显式 `control_start`）时才监听。
 
 ### 4.1 启动
+
+> ⚠ **下面这段命令当前不可执行**（历史示意）：`GeoScatter3D.exe`、`src/main.cpp`、
+> `--no-welcome`、`--control-plane` 与 `[CONTROL] listening` 日志都随原生 viewer 删除，
+> 现在没有任何东西解析它们。现行启动方式见 §4.5（`ui_flutter.exe` +
+> `GS3D_CONTROL_PORT`）。
 
 ```bash
 ./build/Release/GeoScatter3D.exe \

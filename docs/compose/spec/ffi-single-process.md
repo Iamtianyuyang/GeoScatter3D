@@ -8,6 +8,16 @@ commits:
 
 # 单进程渲染内核 FFI（多端可移植）
 
+> **本文整体属于历史规格（2026-10-26 补标注）**：它是 **2026-09-10 已交付**（front-matter
+> `status: delivered`）的阶段规格，文中的"当前"指**当时**，以下对象均为历史。
+> 其中"Flutter → spawn
+> `GeoScatter3D.exe` → TCP JSON-RPC"双进程链路、`[可选] GeoScatter3D.exe` 部署项、
+> `ViewerBridge`、`--no-welcome` 等均已随后端收口与前端迁移删除或停用（原生 exe 与
+> `ViewerApp*` 死代码删除见 5986ec2 / d2feb02）。现状请读
+> [`docs/architecture-target.md`](../architecture-target.md) 与
+> [`docs/operations.md`](../operations.md) §4.5-4.9；有效性分级见
+> [`docs/index.md`](../index.md)。
+
 ## Report
 
 **What was built** — 把 Viewer 渲染循环与数据流式内核嵌入 `gs3d_ffi` 共享库：`HeadlessRenderKernel`（无 GLFW/swapchain）+ `gs3d_engine_*` C-ABI。Flutter 默认走单进程 RGBA 回读；双进程 Viewer 保留为兼容回退。Service 在 `hasEngineApi` 时不再 spawn `GeoScatter3D.exe`。
@@ -26,7 +36,7 @@ commits:
 
 ## [S1] Problem
 
-当前「Flutter → gs3d_ffi.dll → spawn GeoScatter3D.exe → TCP JSON-RPC」的双进程架构在 Windows 桌面已可跑通，但无法支撑后续多端（Android / iOS）：
+**（历史：以下为 2026-09 当时的状态，`GeoScatter3D.exe` 双进程链路现已删除）** 当前「Flutter → gs3d_ffi.dll → spawn GeoScatter3D.exe → TCP JSON-RPC」的双进程架构在 Windows 桌面已可跑通，但无法支撑后续多端（Android / iOS）：
 
 1. **移动端禁止**任意 spawn 独立可执行进程做渲染内核；应用包内只能加载一个动态库。
 2. Flutter 已持 `dart:ffi`，但渲染状态机仍在外部进程，生命周期、端口、桌面会话依赖过重。
