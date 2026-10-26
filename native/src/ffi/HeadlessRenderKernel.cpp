@@ -277,6 +277,8 @@ void HeadlessRenderKernel::ensure_frame_resources(std::size_t bytes) {
         vkMapMemory(device, staging_memory_, 0, bytes, 0, &staging_mapped_),
         "map staging memory"
     );
+    // staging 刚重建：内容未定义，旧帧不再可用（取证必须读到 -2 而不是脏像素）。
+    has_frame_ = false;
     staging_capacity_ = bytes;
 }
 
@@ -314,7 +316,7 @@ void HeadlessRenderKernel::destroy() noexcept {
     dataset_ = {};
     has_dataset_ = false;
     point_count_ = 0;
-    last_rgba_.clear();
+    has_frame_ = false;
     last_w_ = last_h_ = 0;
 }
 
@@ -1730,7 +1732,11 @@ int HeadlessRenderKernel::render_rgba(
         std::memcpy(out_rgba, staging_mapped_, bytes);
         const auto read_done = std::chrono::steady_clock::now();
 
-        last_rgba_.assign(out_rgba, out_rgba + bytes);
+        /*
+         * 不再每帧拷一份自留副本（见 has_frame_ 注释）。计时区间保留：
+         * 基准靠 copy_keep_ms 接近 0 来发现「有人又把每帧自留副本加回来」。
+         */
+        has_frame_ = true;
         const auto copy_done = std::chrono::steady_clock::now();
         gpu_wait_ms_ =
             std::chrono::duration<float, std::milli>(copied_at - wait_started).count();
@@ -1764,7 +1770,10 @@ int HeadlessRenderKernel::encode_last_frame_png(
 ) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (out == nullptr || out_len == nullptr) return -1;
-    if (last_rgba_.empty() || last_w_ == 0 || last_h_ == 0) {
+    if (!has_frame_ || staging_mapped_ == nullptr || last_w_ == 0 ||
+        last_h_ == 0 || readback_bytes_ == 0 ||
+        staging_capacity_ < readback_bytes_) {
+        // 老实报错：不拿旧尺寸或未初始化的映射去编图。
         set_error("png encode: no frame rendered");
         return -2;
     }
@@ -1787,7 +1796,8 @@ int HeadlessRenderKernel::encode_last_frame_png(
     };
     const int ok = stbi_write_png_to_func(
         writer, &buf, static_cast<int>(last_w_), static_cast<int>(last_h_),
-        4, last_rgba_.data(), static_cast<int>(last_w_) * 4
+        4, static_cast<const std::uint8_t*>(staging_mapped_),
+        static_cast<int>(last_w_) * 4
     );
     if (!ok || buf.overflow) {
         set_error("png encode failed or buffer too small");
@@ -1899,7 +1909,7 @@ int HeadlessRenderKernel::gizmo_axis(int axis) {
 
 int HeadlessRenderKernel::clear_tile_cache() {
     std::lock_guard<std::mutex> lock(mutex_);
-    last_rgba_.clear();
+    has_frame_ = false;
     last_w_ = last_h_ = 0;
     last_frame_tick_ = 0;
     estimated_fps_ = 0.0f;
@@ -1971,7 +1981,7 @@ HeadlessRenderKernel::ViewportState HeadlessRenderKernel::viewport_state() const
     ViewportState st;
     st.width = config_.width;
     st.height = config_.height;
-    st.frame_ready = !last_rgba_.empty();
+    st.frame_ready = has_frame_;
     st.fps = estimated_fps_;
     st.gpu_wait_ms = gpu_wait_ms_;
     st.copy_out_ms = copy_out_ms_;

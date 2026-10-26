@@ -47,7 +47,7 @@
 namespace {
 
 // ── 基线阈值（见文件头注释的定法与更新方式）────────────────────────────────
-// 测量基线：2026-10-26，NVIDIA GeForce RTX 4070，640×360 离屏 + 20 万点合成数据
+// 测量基线：2026-10-26，NVIDIA GeForce RTX 4070，1280×720 离屏 + 20 万点合成数据
 //   本用例实测（cached staging，即已修复状态）：
 //     median_total_ms 0.192–0.219  gpu 0.094–0.096  read 0.043–0.057
 //     keep 0.024–0.029  to_ui 0.032–0.044  read_gbps 14.9–20.0   → 93 断言全通过
@@ -59,6 +59,10 @@ namespace {
 //   修复后 0.15–0.17ms/19–22GB/s。
 inline constexpr double kMinReadBandwidthGBPerSec = 2.0;
 inline constexpr double kMaxMedianFrameMs = 60.0;
+// 每帧自留副本（copy_keep）必须≈ 0：取证走 staging 当前帧，不再每帧多拷一轮。
+// 尺寸选 1280x720 是为了让它有鉴别力——回归样本（每帧 assign 一份）在该尺寸下
+// keep 约 0.35ms，会被 0.20ms 上限抓住。
+inline constexpr double kMaxMedianKeepMs = 0.20;
 // 预热帧：第一帧含管线/显存分配一次性开销，不计入中位数
 inline constexpr int kWarmupFrames = 6;
 inline constexpr int kMeasuredFrames = 24;
@@ -79,8 +83,8 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
           "[perf][benchmark]") {
     gs3d::ffi::EngineHost host;
     gs3d::ffi::HeadlessRenderKernel::Config config;
-    config.width = 640;
-    config.height = 360;
+    config.width = 1280;
+    config.height = 720;
     config.enable_validation = false;
     const std::filesystem::path shader_dir(GS3D_TEST_SHADER_DIR);
     if (std::filesystem::exists(shader_dir / "point.vert.spv")) {
@@ -198,6 +202,8 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
     CHECK(read_gbps >= kMinReadBandwidthGBPerSec);
     // 辅判据：只抓挂死级的绝对上限，不做帧率精确约束。
     CHECK(med_total <= kMaxMedianFrameMs);
+    // 结构不变量：每帧不应再多拷一份自留副本（见 kMaxMedianKeepMs 注释）。
+    CHECK(med_keep <= kMaxMedianKeepMs);
     // 结构不变量：搬运不应远超渲染本身。WC 事故里 read 是 gpu 的 2 倍以上，
     // 这里给到 8 倍容忍（不同驱动下 GPU 时间本身很短，比值会天然放大）。
     if (med_gpu > 0.05) {

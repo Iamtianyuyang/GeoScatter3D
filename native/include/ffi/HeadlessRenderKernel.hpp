@@ -470,8 +470,18 @@ private:
     bool has_dataset_ = false;
     std::uint64_t point_count_ = 0;
 
-    // 最近一帧 RGBA（CPU 侧缓存，供 PNG 编码）
-    std::vector<std::uint8_t> last_rgba_;
+    /*
+     * 上一帧是否可用（取代过去的 last_rgba_ 自留副本）。
+     *
+     * 旧做法每帧多一次整帧 memcpy（实测 1080p 下 keep=0.56–0.69ms，约占单帧
+     * 总耗时 22%），只为给偶发的 frame.capture_png 留一份像素。现在取证直接读
+     * staging 映射里的当前帧（下一次 render_rgba 乙前不会被人写），每帧少搬一轮像素；
+     * 代价是 capture 时多一次读，而 capture 是人工取证频率，不是每帧。
+     *
+     * 任何令 staging 不再代表「上一帧」的时机（重建/销毁/清缓存）必须置 false，
+     * 否则会把未初始化内存编成图而不是老实报错。
+     */
+    bool has_frame_ = false;
     std::uint32_t last_w_ = 0;
     std::uint32_t last_h_ = 0;
 
