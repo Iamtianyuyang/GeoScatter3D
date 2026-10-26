@@ -135,9 +135,12 @@ void main() {
       size: const Size(420, 200),
     );
 
-    expect(find.textContaining('125.6 FPS'), findsOneWidget);
-    expect(find.textContaining('7.96 ms'), findsOneWidget);
-    expect(find.textContaining('引擎 2.34 ms'), findsOneWidget);
+    // 折叠/手机档只保留两个主指标：4 组数字在 360 宽下放不下，
+    // 而整行等比缩放会糊成一团（D-045），所以宁可少显示，展开态再给全。
+    expect(find.text('125.6'), findsOneWidget);
+    expect(find.text('FPS'), findsOneWidget);
+    expect(find.text('2.34 ms'), findsOneWidget);
+    expect(find.text('引擎'), findsOneWidget);
     expect(find.textContaining('RGBA 回读'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

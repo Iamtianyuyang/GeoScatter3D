@@ -332,15 +332,18 @@ class TelemetryStatusBar extends StatelessWidget {
         // 只在宽度够时出现（阈值来自实测：1100 溢出 35px、1600 才放得下）。
         final digits = dense
             ? <Widget>[
-                Text(
-                  '${fps.toStringAsFixed(1)} FPS'
-                  ' · ${formatMs(frameTimeMs)} ms'
-                  ' · ${formatPointCount(visiblePoints)} 点'
-                  ' · 引擎 ${formatMs(renderTimeMs)} ms',
-                  maxLines: 1,
-                  style: tokens.typography.status.copyWith(
-                    color: colors.textPrimary,
-                  ),
+                // dense（折叠/手机）下必须**按优先级丢字段**，不能整行等比缩放：
+                // 实测 360 宽把 13px 数字压成一团糊，比少显示两个字段更糟（D-045）。
+                _Stat(
+                  label: 'FPS',
+                  value: fps.toStringAsFixed(1),
+                  accent: colors.accent,
+                ),
+                _Bar(),
+                _Stat(
+                  label: '引擎',
+                  value: '${formatMs(renderTimeMs)} ms',
+                  accent: colors.accentWarm,
                 ),
               ]
             : <Widget>[

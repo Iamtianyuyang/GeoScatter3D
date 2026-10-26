@@ -151,9 +151,12 @@ class ShellTopBar extends StatelessWidget {
                             final subHeight = scaler.scale(
                               tokens.typography.brand.fontSize ?? 10,
                             );
+                            // 手机档弃装饰性副行：'SCIENTIFIC VIEWER' 比品牌名宽，
+                            // 360 下会把左簇撑成「GeoSca…」（标准 A 逐张复核抓到）。
                             final showSub =
+                                !compactBrand &&
                                 constraints.maxHeight >=
-                                nameHeight + subHeight + tokens.spacing.xs;
+                                    nameHeight + subHeight + tokens.spacing.xs;
 
                             return Column(
                               mainAxisAlignment: MainAxisAlignment.center,
