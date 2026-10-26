@@ -235,17 +235,37 @@ void HeadlessRenderKernel::ensure_frame_resources(std::size_t bytes) {
     vkGetBufferMemoryRequirements(device, staging_buffer_, &req);
     VkPhysicalDeviceMemoryProperties mem_props{};
     vkGetPhysicalDeviceMemoryProperties(context_->physical_device(), &mem_props);
-    std::uint32_t mem_type = UINT32_MAX;
-    for (std::uint32_t i = 0; i < mem_props.memoryTypeCount; ++i) {
-        if ((req.memoryTypeBits & (1u << i)) &&
-            (mem_props.memoryTypes[i].propertyFlags &
-             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
-            (mem_props.memoryTypes[i].propertyFlags &
-             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
-            mem_type = i;
-            break;
+    /*
+     * 回读专用 staging：这块缓冲只被 vkCmdCopyImageToBuffer 写入、随后由 CPU
+     * 整帧读走（本文件内仅这两处使用者），因此性能够看的唯一条件是
+     * **CPU 读到的是什么类型的内存**。
+     *
+     * 旧规则是「第一个 HOST_VISIBLE|HOST_COHERENT 就 break」。实测本机
+     * （RTX 4070，一次性枚堆探针）：它命中 type2 = VISIBLE|COHERENT 但**不带
+     * CACHED**，即 write-combined 系统内存；WC 内存不可缓存不可预取，CPU 读
+     * 只有 0.20–0.40 GB/s，直接造成 copy_read 14.6ms > gpu_wait 12.1ms
+     * （同体积的普通内存拷贝实测 7–19 GB/s，差 ~40 倍）。
+     *
+     * 现在两遇：先找带 HOST_CACHED 的（本机是 type3，同一块系统内存在
+     * 那里面是 cached 的），找不到再退回旧规则。**必须保留退回**：
+     * 探针显示另一块集显上「非 device-local 的 cached 主机内存」根本不存在
+     * （返回 -1），不能假设 CACHED 一定可用。
+     *
+     * 不需要 vkInvalidateMappedMemoryRanges：两个候选都要求 COHERENT，
+     * 一致性由驱动保证；将来若要改用 cached-非-coherent 堆，必须同步补 invalidate。
+     */
+    const VkMemoryPropertyFlags required =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    auto pick = [&](const VkMemoryPropertyFlags extra) -> std::uint32_t {
+        for (std::uint32_t i = 0; i < mem_props.memoryTypeCount; ++i) {
+            if (!(req.memoryTypeBits & (1u << i))) continue;
+            const VkMemoryPropertyFlags f = mem_props.memoryTypes[i].propertyFlags;
+            if ((f & required) == required && (f & extra) == extra) return i;
         }
-    }
+        return UINT32_MAX;
+    };
+    std::uint32_t mem_type = pick(VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    if (mem_type == UINT32_MAX) mem_type = pick(0);
     if (mem_type == UINT32_MAX) {
         throw std::runtime_error("no host-visible coherent memory for staging");
     }
