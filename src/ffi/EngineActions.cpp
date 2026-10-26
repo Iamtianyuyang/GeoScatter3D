@@ -328,12 +328,9 @@ nlohmann::json region_stats_state_props() {
     return props;
 }
 
-/// diagnostics.get 的 state：四个子状态 + has_dataset。字段名必须与
-/// camera_state_json()/render_state_json()/viewport_state_json() 一致，
-/// 真机 E2E 会把实际返回的键与这份声明逐一对账。
-nlohmann::json diagnostics_state_props() {
-    nlohmann::json props = state_props({{"has_dataset", "boolean"}});
-
+/// 相机位姿子状态：必须与 camera_state_json() 的返回形状逐字段一致。
+/// diagnostics.get 与 camera.gizmo_axis 共用一份，避免两处各写一遍然后各自漂。
+nlohmann::json camera_state_props() {
     nlohmann::json camera = state_props({
         {"azimuth_deg", "number"},
         {"elevation_deg", "number"},
@@ -342,7 +339,16 @@ nlohmann::json diagnostics_state_props() {
     });
     camera["position"] = number_array(3);
     camera["target"] = number_array(3);
-    props["camera"] = command::object_schema(std::move(camera));
+    return camera;
+}
+
+/// diagnostics.get 的 state：四个子状态 + has_dataset。字段名必须与
+/// camera_state_json()/render_state_json()/viewport_state_json() 一致，
+/// 真机 E2E 会把实际返回的键与这份声明逐一对账。
+nlohmann::json diagnostics_state_props() {
+    nlohmann::json props = state_props({{"has_dataset", "boolean"}});
+
+    props["camera"] = command::object_schema(camera_state_props());
 
     props["render"] = command::object_schema(state_props({
         {"point_size", "number"},
@@ -437,6 +443,60 @@ bool register_camera_actions(
         return false;
     }
 
+    if (!register_one(
+            actions,
+            make_spec(
+                "camera.gizmo_axis",
+                "相机预置视角（0..5 = -X/+X/-Y/+Y/-Z/+Z，导航球点击同源）。"
+                "副作用：改变相机位姿",
+                {
+                    {"type", "object"},
+                    {"properties", {{"axis", {{"type", "integer"},
+                                             {"minimum", 0},
+                                             {"maximum", 5}}}}},
+                    {"required", nlohmann::json::array({"axis"})},
+                },
+                {{"applied", {{"type", "boolean"}}},
+                 {"axis", {{"type", "integer"}}},
+                 {"camera", command::object_schema(camera_state_props())}}
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long axis = -1;
+                if (!read_int(params, "axis", -1, axis, result)) return result;
+                // 越界一律拒绝，不夹到最近合法值：静默改成别的视角会让
+                // agent 以为自己请求的那一 view 已经生效。
+                if (axis < 0 || axis > 5) {
+                    fail(result, "invalid_params", "axis must be 0..5");
+                    return result;
+                }
+                nlohmann::json camera = nlohmann::json::object();
+                const int rc = host.invoke([&](HeadlessRenderKernel& k) {
+                    const int code = k.gizmo_axis(static_cast<int>(axis));
+                    if (code == 0) camera = camera_state_json(k);
+                    return code;
+                });
+                result.ok = rc == 0;
+                if (!result.ok) {
+                    fail(
+                        result,
+                        rc == -2 ? "internal" : "rejected",
+                        rc == -2 ? "engine is not running"
+                                 : "gizmo_axis rejected (code " +
+                                       std::to_string(rc) + ")"
+                    );
+                    return result;
+                }
+                // 回读提交后的相机位姿，agent 可直接验证"真的换视角了"。
+                result.state = {{"applied", true},
+                                {"axis", axis},
+                                {"camera", std::move(camera)}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
     return register_one(
         actions,
         make_spec(
@@ -482,13 +542,14 @@ bool register_camera_actions(
     );
 }
 
-/// 数据集族：load / load_sample / load_synthetic / unload。
+/// 数据集族：load / load_sample / load_synthetic / unload / set_point_budget。
 bool register_dataset_actions(
     command::ActionRegistry& actions, EngineHost& host) {
     if (!register_one(
             actions,
             make_spec(
-                "dataset.load", "加载 .gs3d(.bundle) 数据集文件",
+                "dataset.load", "加载 .gs3d(.bundle) 数据集文件。副作用：读取调用方" 
+                    "指定的任意磁盘路径，并重建 GPU 资源",
                 {
                     {"type", "object"},
                     {"properties", {{"path", {{"type", "string"}}}}},
@@ -534,7 +595,9 @@ bool register_dataset_actions(
     if (!register_one(
             actions,
             make_spec(
-                "dataset.load_synthetic", "生成合成地形（基准/压力测试）",
+                "dataset.load_synthetic",
+                "生成合成地形（基准/压力测试）。副作用：长耗时（按点数生成 + 上传），"
+                "并替换当前数据集",
                 {
                     {"type", "object"},
                     {"properties", {{"point_count", {{"type", "integer"},
@@ -568,10 +631,64 @@ bool register_dataset_actions(
         return false;
     }
 
+    if (!register_one(
+            actions,
+            make_spec(
+                "dataset.set_point_budget",
+                "设置 GPU 点预算（0=自动）。副作用：直接影响显存占用与"
+                "LOD/瓦片选取粒度，过大会拖慢上传、过小会丢细节",
+                {
+                    {"type", "object"},
+                    {"properties", {{"max_points", {{"type", "integer"},
+                                                    {"minimum", 0}}}}},
+                    {"required", nlohmann::json::array({"max_points"})},
+                },
+                state_props({{"budget", "integer"},
+                             {"automatic_budget", "boolean"}})
+            ),
+            [&host](const nlohmann::json& params) {
+                ActionResult result;
+                long long max_points = -1;
+                if (!read_int(params, "max_points", -1, max_points, result)) {
+                    return result;
+                }
+                if (max_points < 0) {
+                    fail(
+                        result, "invalid_params",
+                        "max_points must be >= 0 (0 = automatic)"
+                    );
+                    return result;
+                }
+                long long effective = 0;
+                bool automatic = false;
+                const int rc = host.invoke([&](HeadlessRenderKernel& k) {
+                    k.set_point_budget(
+                        static_cast<std::uint64_t>(max_points)
+                    );
+                    const auto lod = k.lod_state();
+                    effective = static_cast<long long>(lod.budget);
+                    automatic = lod.automatic_budget;
+                    return 0;
+                });
+                result.ok = rc == 0;
+                if (!result.ok) {
+                    fail(result, "internal", "engine is not running");
+                    return result;
+                }
+                result.state = {{"budget", effective},
+                                {"automatic_budget", automatic}};
+                return result;
+            }
+        )) {
+        return false;
+    }
+
     return register_one(
         actions,
         make_spec(
-            "dataset.unload", "卸载当前数据集（保留引擎）",
+            "dataset.unload",
+            "卸载当前数据集（保留引擎）。副作用：释放 GPU 资源，"
+            "后续渲染无点云",
             {{"type", "object"}, {"properties", nlohmann::json::object()}},
             state_props({{"applied", "boolean"}})
         ),
@@ -1105,7 +1222,8 @@ bool register_query_actions(
     if (!register_one(
             actions,
             make_spec(
-                "dataset.export", "把当前数据集导出到磁盘（默认 csv）",
+                "dataset.export", "导出当前数据集（默认 csv）。副作用：向调用方指定的"
+                "任意路径写文件（覆盖同名文件）",
                 {
                     {"type", "object"},
                     {"properties",
@@ -1140,7 +1258,8 @@ bool register_query_actions(
     return register_one(
         actions,
         make_spec(
-            "cache.clear", "清空帧缓存并重建 GPU 点云上传",
+            "cache.clear", "清空帧缓存并重建 GPU 点云上传。副作用：长耗时，"
+            "期间可能丢一帧",
             {{"type", "object"}, {"properties", nlohmann::json::object()}},
             state_props({{"cleared", "boolean"}})
         ),
@@ -1161,7 +1280,7 @@ bool register_viewport_actions(
     if (!register_one(
             actions,
             make_spec(
-                "viewport.resize", "调整视口像素尺寸",
+                "viewport.resize", "调整视口像素尺寸。副作用：重建交换链/纹理",
                 {
                     {"type", "object"},
                     {"properties",
@@ -1236,7 +1355,9 @@ bool register_viewport_actions(
     return register_one(
         actions,
         make_spec(
-            "frame.capture_png", "把最近一帧编码成 PNG（base64，供视觉证据）",
+            "frame.capture_png",
+            "把最近一帧编码成 PNG（base64，供视觉证据）。副作用：CPU 编码并"
+            "分配与视口尺寸成比例的大缓冲",
             {{"type", "object"}, {"properties", nlohmann::json::object()}},
             state_props({{"captured", "boolean"}}),
             state_props({{"format", "string"}, {"byte_length", "integer"}, {"base64", "string"}})

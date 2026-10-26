@@ -60,7 +60,7 @@ public:
    网络与解析线程只做 framing/校验/超时。
 3. `params_schema` 是 MCP `tools/list`、Dart 动作面、CLI `--help`、控制面
    `actions.describe` 的**同一个**来源。
-4. 现有动作清单（23 项）见 `src/ffi/EngineActions.cpp`：
+4. 现有动作清单（25 项）见 `src/ffi/EngineActions.cpp`：
    · camera.input / camera.reset / camera.look_at
    · dataset.load / dataset.load_sample / dataset.load_synthetic /
      dataset.unload / dataset.export
@@ -68,6 +68,7 @@ public:
      set_value_clip / set_view_scale / set_background /
      set_height_source / set_color_source / set_height_exaggeration
    · pick.point / measure.region_stats / cache.clear / viewport.resize
+   · camera.gizmo_axis / dataset.set_point_budget
    · diagnostics.get / frame.capture_png
    每个动作都回读提交后的状态，`ok` 由状态不变量决定；参数非法返回
    `invalid_params` 而不是静默夹取。`pick.point` 是特例：`ok` 只表示
@@ -201,6 +202,29 @@ CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unkno
   已验证该对账非空转：把声明里的 `distance` 改成 `distance_m`，E2E 立即报
   「camera 子状态的字段与声明漂移」。
 
+### 3.3 动作副作用与风险标注
+
+策略（本轮确认）：**全部暴露**，靠 schema + summary + 本节文档标注风险，
+不在任何传输侧做动作白名单——白名单就是第二份真相。控制面本身默认关闭、
+只绑 127.0.0.1，才是真正的边界。
+
+每个有副作用的动作，`summary` 里带 `副作用：…` 前缀，因此 `tools/list` 的
+`description` 与 `--actions` 输出都会把它带给 agent。
+
+| 风险 | 动作 | 副作用 |
+|---|---|---|
+| 读写任意路径 | `dataset.load`、`dataset.export` | 读调用方指定文件 / 覆盖写文件 |
+| 长耗时 | `dataset.load_synthetic`、`cache.clear`、`frame.capture_png` | 生成并上传 GPU 资源 / 重建上传（可能丢一帧）/ CPU 编码大缓冲 |
+| 改变呈现 | `viewport.resize`、`camera.*`、`render.*`、`dataset.unload`、`dataset.set_point_budget` | 重建交换链/纹理、改相机位姿、改渲染参数、释放点云、改显存预算 |
+| 只读观测 | `diagnostics.get`、`pick.point`、`measure.region_stats` | 无（`measure.region_stats` 会扫完整源文件，大文件上有耗时） |
+
+`dataset.set_point_budget` 特别说明：`0` 表示自动预算（回读
+`automatic_budget=true`）；设得过大会拖慢上传，过小会丢细节，所以动作回读
+**生效值** `budget` 而不是原样回显入参。
+
+越界值一律 `code=invalid_params` 拒绝，不夹到最近的合法值：`axis: 9`、
+`shape: 9` 都必须失败，否则 agent 会以为自己请求的那个视角/形状已生效。
+
 ## 4. Dart 侧分层
 
 ```
@@ -232,6 +256,7 @@ lib/src/ffi/                                  ViewportController 的生产实现
 | S3b | `tools/gs3d_mcp`（stdio facade） | `tools/list` 与 `actions.list` 逐字段一致 | 已完成 |
 | S3c | 动作表扩容（现 23 项，含 measure.region_stats）+ `gs3d_mcp` 自检模式 | E2E 断言完整动作集、变更后回读、`--list-tools` 与 `tools/list` 同源 | 已完成 |
 | S3d | tools 输出契约：协议协商 + outputSchema + structuredContent 校验 | 见 §3.2；E2E 逐动作对账 schema 一致性 | 已完成 |
+| S3e | 动作表扩到 25 项（camera.gizmo_axis、dataset.set_point_budget）+ 副作用标注 | 见 §3.3；E2E 断言副作用真的发生（相机位姿改变） | 已完成 |
 | S4 | `AppState` 收口 / `ViewerApp*` 子系统化 | 仅在 S2/S3 出现真实故障时执行 | 已复核：**不动**（结论见 §7） |
 
 每片都必须独立通过：`flutter test`、`check_include_deps.py`、

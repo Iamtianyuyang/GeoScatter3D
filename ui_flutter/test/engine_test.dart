@@ -189,6 +189,8 @@ void _controlPlaneE2E() {
           'render.set_height_exaggeration',
           'pick.point',
           'measure.region_stats',
+          'camera.gizmo_axis',
+          'dataset.set_point_budget',
           'dataset.export',
           'cache.clear',
           'viewport.resize',
@@ -382,6 +384,74 @@ void _controlPlaneE2E() {
         expect(emptyStats['result']['state']['count'], 0);
         expect(emptyStats['result']['warnings'], isNotEmpty);
 
+        // 新增动作：预置视角（回读提交后的相机位姿）+ 点预算（回读生效值）。
+        final beforeGizmo = diagState['camera'] as Map;
+        final gizmo = await call({
+          'jsonrpc': '2.0',
+          'id': 17,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'camera.gizmo_axis',
+            'params': {'axis': 1},
+          },
+        });
+        expect(gizmo['result']['ok'], isTrue, reason: '$gizmo');
+        final gizmoState = gizmo['result']['state'] as Map<String, dynamic>;
+        expect(gizmoState['axis'], 1);
+        // 副作用必须可验证：相机真的动了，且新的位姿被回读出来。
+        expect(gizmoState['camera']['position'], isA<List>());
+        expect(
+          (gizmoState['camera']['position'] as List).map((v) => (v as num).round()).toList(),
+          isNot((beforeGizmo['position'] as List).map((v) => (v as num).round()).toList()),
+          reason: '预置视角没有改变相机位姿',
+        );
+        // 越界一律拒绝，不夹到最近的合法视角。
+        final gizmoBad = await call({
+          'jsonrpc': '2.0',
+          'id': 18,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'camera.gizmo_axis',
+            'params': {'axis': 9},
+          },
+        });
+        expect(gizmoBad['result']['ok'], isFalse);
+        expect(gizmoBad['result']['code'], 'invalid_params');
+
+        final budget = await call({
+          'jsonrpc': '2.0',
+          'id': 19,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'dataset.set_point_budget',
+            'params': {'max_points': 123456},
+          },
+        });
+        expect(budget['result']['ok'], isTrue, reason: '$budget');
+        final budgetState = budget['result']['state'] as Map<String, dynamic>;
+        expect(budgetState['budget'], 123456);
+        expect(budgetState['automatic_budget'], isFalse);
+
+        final budgetCheck = await call({
+          'jsonrpc': '2.0',
+          'id': 21,
+          'method': 'actions.invoke',
+          'params': {'action': 'diagnostics.get'},
+        });
+        expect(budgetCheck['result']['state']['lod']['budget'], 123456);
+
+        // 回到自动预算，别把状态留在测试设定值上。
+        final autoBudget = await call({
+          'jsonrpc': '2.0',
+          'id': 22,
+          'method': 'actions.invoke',
+          'params': {
+            'action': 'dataset.set_point_budget',
+            'params': {'max_points': 0},
+          },
+        });
+        expect(autoBudget['result']['state']['automatic_budget'], isTrue);
+
         final cleared = await call({
           'jsonrpc': '2.0',
           'id': 12,
@@ -563,7 +633,7 @@ void _mcpFacadeE2E() {
         final toolNames = (toolsList['result']['tools'] as List)
             .map((t) => (t as Map)['name'] as String)
             .toList();
-        expect(toolNames.length, 23, reason: 'tools/list 必须与引擎动作集同源');
+        expect(toolNames.length, 25, reason: 'tools/list 必须与引擎动作集同源');
         expect(
           toolNames,
           containsAll([
@@ -644,6 +714,23 @@ void _mcpFacadeE2E() {
                 )
                 as Map<String, dynamic>;
         expect(rejectedEnvelope['code'], 'unknown_action');
+        // 预置视角的 structuredContent 必须通过 outputSchema 校验：
+        // state.camera 是声明过的子对象，没声明就会被判成漂移。
+        final mcpGizmo = await rpc({
+          'jsonrpc': '2.0',
+          'id': 8,
+          'method': 'tools/call',
+          'params': {
+            'name': 'camera.gizmo_axis',
+            'arguments': {'axis': 0},
+          },
+        });
+        expect(mcpGizmo['result']['isError'], isFalse, reason: '$mcpGizmo');
+        final mcpStructured =
+            mcpGizmo['result']['structuredContent'] as Map<String, dynamic>;
+        expect(mcpStructured['state']['axis'], 0);
+        expect(mcpStructured['state']['camera']['position'], isA<List>());
+
         // 失败信封 state=null 是合法结构，不能被误报成 schema 违规。
         final rejectText = (rejected['result']['content'] as List)
             .map((b) => (b as Map)['text'] as String)
@@ -682,7 +769,7 @@ void _mcpFacadeE2E() {
         expect(status.exitCode, 0, reason: '${status.stderr}');
         final report = jsonDecode(status.stdout as String) as Map<String, dynamic>;
         expect(report['reachable'], isTrue);
-        expect(report['action_count'], 23);
+        expect(report['action_count'], 25);
         expect(report['endpoint_source'], endpointFile.path);
 
         // CLI 传输（同一份注册表，不经 MCP 客户端）：三条退出路径。
@@ -697,7 +784,7 @@ void _mcpFacadeE2E() {
         final cliList = await cli(['--actions']);
         expect(cliList.exitCode, 0, reason: '${cliList.stderr}');
         final cliActions = jsonDecode(cliList.stdout as String)['actions'] as List;
-        expect(cliActions.length, 23, reason: 'CLI 必须看到同一份动作集');
+        expect(cliActions.length, 25, reason: 'CLI 必须看到同一份动作集');
         expect(
           cliActions.every((a) => (a as Map)['bound'] == true),
           isTrue,
@@ -752,7 +839,7 @@ void _mcpFacadeE2E() {
         );
         expect(probe.exitCode, 0, reason: '${probe.stderr}');
         final probedTools = jsonDecode(probe.stdout as String) as List;
-        expect(probedTools.length, 23, reason: '--list-tools 必须等于引擎动作集');
+        expect(probedTools.length, 25, reason: '--list-tools 必须等于引擎动作集');
         // 自检模式、交互模式、引擎动作表三者同源。
         expect(
           probedTools.map((t) => (t as Map)['name']).toList(),
