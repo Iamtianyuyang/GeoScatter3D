@@ -72,6 +72,18 @@ public:
 
     /// 最近一帧的渲染耗时（毫秒；仅统计 Vulkan 提交 + 回读）。
     [[nodiscard]] double last_render_ms() const noexcept;
+    /**
+     * 最近一帧把像素发布到 FrameChannel 的耗时（双缓冲 memcpy）。
+     * 它与 kernel 侧的 copy_out_ms 共构成“搬”的成本；均不含 Dart 侧
+     * ui.Image 上传与 Flutter 合成。
+     */
+    [[nodiscard]] double last_publish_ms() const noexcept;
+    /**
+     * 最近一次把帧拷贝给调用方（UI）的耗时。这跳发生在
+     * read_frame_rgba -> FrameChannel::copy 里，是前台每帧实际付出的搬运成本；
+     * 与 publish（仅换缓冲，O(1)）不是同一件事。
+     */
+    [[nodiscard]] double last_to_ui_ms() const noexcept;
 
     /// 最近一次错误（渲染线程内的失败也会记录到这里）。
     [[nodiscard]] std::string last_error() const;
@@ -99,6 +111,9 @@ private:
     FrameChannel channel_;
     std::atomic<bool> frame_in_flight_{false};
     std::atomic<std::int64_t> last_render_us_{0};
+    std::atomic<std::int64_t> last_publish_us_{0};
+    /// 在 const 的 read_frame_rgba 里更新，所以是 mutable 原子量。
+    mutable std::atomic<std::int64_t> last_to_ui_us_{0};
 };
 
 }  // namespace gs3d::ffi

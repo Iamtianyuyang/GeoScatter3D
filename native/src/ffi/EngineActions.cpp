@@ -227,6 +227,12 @@ nlohmann::json viewport_state_json(const HeadlessRenderKernel& kernel) {
          * fps 只反映显示器节拍（vsync 封顶），不反映渲染成本。
          */
         {"present_surface", kernel.has_surface()},
+        /*
+         * 把「画」与「搬」分开报：gpu_wait 是 GPU 在工作，copy_out 是字节在拷。
+         * 没有这两个数，只能从 fps 反推瓶颈，而 fps 本身被 vsync 封顶。
+         */
+        {"gpu_wait_ms", viewport.gpu_wait_ms},
+        {"copy_out_ms", viewport.copy_out_ms},
     };
 }
 
@@ -374,7 +380,11 @@ nlohmann::json diagnostics_state_props() {
         // 帧耗时与呈现通路：没有这两个字段，控制面就只能看到被 vsync 封顶的
         // fps，无法判断单帧成本与实际呈现通路（见 viewport_state_json）。
         {"present_surface", "boolean"},
-        {"frame_time_ms", "number"}
+        {"frame_time_ms", "number"},
+        {"gpu_wait_ms", "number"},
+        {"copy_out_ms", "number"},
+        {"publish_ms", "number"},
+        {"to_ui_ms", "number"}
     }));
     props["lod"] = command::object_schema(state_props({
         {"level_index", "integer"},
@@ -1365,6 +1375,10 @@ bool register_viewport_actions(
                  * 引擎未运行时会把上一世的残留值当成当前读数。
                  */
                 state["viewport"]["frame_time_ms"] = host.last_render_ms();
+                state["viewport"]["publish_ms"] = host.last_publish_ms();
+                // UI 拉取那一跳由前台驱动，只能在本帧已被读过才有意义；
+                // 首次 invoke 前读到 0 代衿「还没人取过帧」，不是计时失败。
+                state["viewport"]["to_ui_ms"] = host.last_to_ui_ms();
                 result.state = std::move(state);
                 return result;
             }

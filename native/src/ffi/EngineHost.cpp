@@ -227,7 +227,17 @@ void EngineHost::render_pending_frame() {
             set_error(kernel_->last_error());
             return;
         }
+        /*
+         * 发布这一跳也必须计时：它是一次整帧 memcpy，在回读通路上与
+         * copy_out 同量级。不计就看不到“搬”的全貌。
+         */
+        const auto publish_started = std::chrono::steady_clock::now();
         channel_.publish(scratch_, width, height, width * 4u);
+        last_publish_us_.store(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - publish_started
+            ).count()
+        );
     } catch (const std::exception& ex) {
         set_error(ex.what());
     } catch (...) {
@@ -243,11 +253,26 @@ int EngineHost::read_frame_rgba(
     std::uint32_t* out_stride,
     std::uint64_t* out_sequence
 ) const {
-    return channel_.copy(out, max_bytes, out_w, out_h, out_stride, out_sequence);
+    const auto started = std::chrono::steady_clock::now();
+    const int rc = channel_.copy(out, max_bytes, out_w, out_h, out_stride, out_sequence);
+    last_to_ui_us_.store(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - started
+        ).count()
+    );
+    return rc;
 }
 
 double EngineHost::last_render_ms() const noexcept {
     return static_cast<double>(last_render_us_.load()) / 1000.0;
+}
+
+double EngineHost::last_publish_ms() const noexcept {
+    return static_cast<double>(last_publish_us_.load()) / 1000.0;
+}
+
+double EngineHost::last_to_ui_ms() const noexcept {
+    return static_cast<double>(last_to_ui_us_.load()) / 1000.0;
 }
 
 void EngineHost::set_error(const std::string& message) {

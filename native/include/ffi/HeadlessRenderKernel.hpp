@@ -229,6 +229,14 @@ public:
         std::uint32_t height = 0;
         bool frame_ready = false;
         float fps = 0.0f;
+        /*
+         * 回读通路的成本拆分（诊断用；单位 ms）：
+         *   gpu_wait_ms —— 提交后等 fence 的时间，即 GPU 真的在画+传的时间；
+         *   copy_out_ms —— staging 映射内存拷给调用方 + 内核自留副本的 memcpy 总量。
+         * 两者相加约等于 render_rgba 的耗时；不含前台侧的纹理上传与合成。
+         */
+        float gpu_wait_ms = 0.0f;
+        float copy_out_ms = 0.0f;
     };
 
     /// 大规模数据的层级状态（诊断/UI 投影用，不暴露 GPU 句柄）。
@@ -434,6 +442,9 @@ private:
     // 帧计时（简单 fps 估计）
     std::int64_t last_frame_tick_ = 0;
     float estimated_fps_ = 0.0f;
+    /// 最近一帧的「等 GPU」与「搬字节」耗时（见 ViewportState 注释）。
+    float gpu_wait_ms_ = 0.0f;
+    float copy_out_ms_ = 0.0f;
 
     // ── 窗口呈现（present）──────────────────────────────────────────────────
     gs3d::render::VulkanSurfaceProvider surface_provider_{};

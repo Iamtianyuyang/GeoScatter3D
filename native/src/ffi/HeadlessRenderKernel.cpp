@@ -1702,16 +1702,28 @@ int HeadlessRenderKernel::render_rgba(
             "submit"
         );
         submitted = true;
+        /*
+         * 拆分计量「画」与「搬」：GPU 等待与随后的两次整帧 memcpy 分开计时。
+         * 不拆就只看到一个笼统的 render_rgba 耗时，无法判断应该优化渲染还是优化通路
+         * （无现成指标时只能猜，2026-10-26 就是这样卡过一次）。
+         */
+        const auto wait_started = std::chrono::steady_clock::now();
         check_vk(
             vkWaitForFences(device, 1, &frame_fence_, VK_TRUE, UINT64_MAX),
             "wait readback"
         );
         submitted = false;
+        const auto copied_at = std::chrono::steady_clock::now();
 
         // staging 缓冲常驻映射：省掉每帧 map/unmap 的驱动往返。
         std::memcpy(out_rgba, staging_mapped_, bytes);
 
         last_rgba_.assign(out_rgba, out_rgba + bytes);
+        const auto copy_done = std::chrono::steady_clock::now();
+        gpu_wait_ms_ =
+            std::chrono::duration<float, std::milli>(copied_at - wait_started).count();
+        copy_out_ms_ =
+            std::chrono::duration<float, std::milli>(copy_done - copied_at).count();
         last_w_ = w;
         last_h_ = h;
         track_frame_timing_locked();
@@ -1945,6 +1957,8 @@ HeadlessRenderKernel::ViewportState HeadlessRenderKernel::viewport_state() const
     st.height = config_.height;
     st.frame_ready = !last_rgba_.empty();
     st.fps = estimated_fps_;
+    st.gpu_wait_ms = gpu_wait_ms_;
+    st.copy_out_ms = copy_out_ms_;
     return st;
 }
 
