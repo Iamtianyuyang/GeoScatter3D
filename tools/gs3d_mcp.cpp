@@ -23,10 +23,12 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -44,6 +46,29 @@ inline constexpr SocketHandle kInvalidSocket = -1;
 #endif
 
 namespace {
+
+/*
+ * 本可执行文件所在目录；失败返回空串。端点发现要按它拼路径，
+ * 不能依赖 CWD（桌面 App 常由资源管理器或脚本从别处启动）。
+ */
+std::string executable_dir() {
+#ifdef _WIN32
+    char buffer[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
+    if (length > 0 && length < MAX_PATH) {
+        return std::filesystem::path(buffer).parent_path().string();
+    }
+    return {};
+#else
+    char buffer[4096] = {};
+    const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+    if (length > 0) {
+        buffer[length] = '\0';
+        return std::filesystem::path(buffer).parent_path().string();
+    }
+    return {};
+#endif
+}
 
 void log_stderr(const std::string& message) {
     std::cerr << "[gs3d_mcp] " << message << '\n';
@@ -235,6 +260,7 @@ nlohmann::json probe_actions(gs3d::mcp::Backend& backend, std::string& error) {
 
 int main(int argc, char** argv) {
     std::string endpoint_path = "tmp/gs3d-control.json";
+    bool endpoint_path_from_cli = false;
     int explicit_port = 0;
     enum class Mode { serve, status, list_tools, actions, invoke } mode =
         Mode::serve;
@@ -244,6 +270,7 @@ int main(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--endpoint" && i + 1 < argc) {
             endpoint_path = argv[++i];
+            endpoint_path_from_cli = true;
         } else if (arg == "--port" && i + 1 < argc) {
             explicit_port = std::atoi(argv[++i]);
         } else if (arg == "--status") {
@@ -268,15 +295,42 @@ int main(int argc, char** argv) {
         }
     }
 
+    /*
+     * 端点发现顺序：--endpoint → GS3D_CONTROL_ENDPOINT →
+     * <本 exe 目录>/tmp/gs3d-control.json → ./tmp/gs3d-control.json。
+     * 引擎写文件以它的模块目录为锚点，而 gs3d_mcp 与 Runner 同目录部署，
+     * 所以从任意 CWD 都能命中；保留 ./tmp 兼容开发机上直接跑构建产物。
+     */
+    std::vector<std::string> candidates;
+    const char* env_endpoint = std::getenv("GS3D_CONTROL_ENDPOINT");
+    if (endpoint_path_from_cli) {
+        candidates.push_back(endpoint_path);
+    } else if (env_endpoint != nullptr && env_endpoint[0] != '\0') {
+        candidates.push_back(env_endpoint);
+    } else {
+        const std::string dir = executable_dir();
+        if (!dir.empty()) {
+            candidates.push_back((std::filesystem::path(dir) / "tmp" /
+                                   "gs3d-control.json").string());
+        }
+        candidates.push_back(endpoint_path);
+    }
+
     Endpoint endpoint;
     std::string endpoint_error;
-    const bool endpoint_ok = [&] {
-        if (explicit_port > 0) {
-            endpoint.port = explicit_port;
-            return true;
+    bool endpoint_ok = false;
+    if (explicit_port > 0) {
+        endpoint.port = explicit_port;
+        endpoint_ok = true;
+    } else {
+        for (const auto& candidate : candidates) {
+            if (read_endpoint_file(candidate, endpoint, endpoint_error)) {
+                endpoint_path = candidate;
+                endpoint_ok = true;
+                break;
+            }
         }
-        return read_endpoint_file(endpoint_path, endpoint, endpoint_error);
-    }();
+    }
 
     if (mode == Mode::actions || mode == Mode::invoke) {
         /*
@@ -287,7 +341,8 @@ int main(int argc, char** argv) {
         if (!endpoint_ok) {
             std::cout << nlohmann::json{{"ok", false},
                                         {"code", "transport"},
-                                        {"error", endpoint_error}}
+                                        {"error", endpoint_error},
+                                        {"searched", candidates}}
                              .dump(2)
                       << std::endl << std::flush;
             return 2;
@@ -343,6 +398,8 @@ int main(int argc, char** argv) {
         if (!endpoint_ok) {
             report["reachable"] = false;
             report["error"] = endpoint_error;
+            // 把找过的路径全列出来：只说「找不到」会逼人去猜 CWD。
+            report["searched"] = candidates;
             std::cout << report.dump(2) << '\n' << std::flush;
             log_stderr(
                 "未找到可用的控制面端点。请让引擎以 GS3D_CONTROL_PORT=auto 启动，"

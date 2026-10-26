@@ -71,3 +71,7 @@ rebuild.cmd
 /.claude/
 /.pi/skills/
 
+
+# goal-x 持久化目标状态（会话运行产物，不入库）
+.pi/goals/
+.pi/.goals-pool-snapshot.json

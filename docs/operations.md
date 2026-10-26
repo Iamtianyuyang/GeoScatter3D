@@ -201,6 +201,17 @@ Windows 实测结果（2026-08-16，VS2026 + vcpkg）：构建成功，
 
 ## 4. 程序化驱动指南（控制面）
 
+> **先读这段：哪个宿主现在是活的。** 本节 4.1–4.4 描述的是**已移除的双进程
+> Viewer（`GeoScatter3D.exe`）**，仅作历史参考：仓库里没有任何
+> `add_executable(GeoScatter3D` 目标、`gs3d_app` 已无 `add_library` 定义、
+> `ViewerAppControlPlane.cpp` 不被任何 CMake 目标引用，`Viewer*` 测试全部在
+> `GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 分支内。**因此 4.1/4.2 的命令当前无法
+> 执行**（旧文档写着“全部实测通过”，那是 2026-08-16 的状态）。
+>
+> 当前唯一可运行宿主是单进程 `gs3d_engine_*`（AGENTS.md R3），由 Flutter
+> Runner 通过 FFI 在进程内调用。它的控制面 + MCP/CLI 接入见 **4.5–4.9**，
+> 那部分命令已于 2026-10-26 在真机（RTX 4070）逐条实测。
+
 协议细节（传输、线程模型、错误码、`execute`/`toggle`/`set_value`/`click`
 语义、通知）以 `src/control/` 源码为准，本节给出可复制的
 完整会话。控制面在查看器阶段生效；**欢迎窗口阶段不监听**。
@@ -304,6 +315,125 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
    ```
 
 5. 取证截图的分辨率以控制面返回的 `width`/`height` 为准，汇报时注明。
+
+### 4.5 当前宿主：启动引擎内控制面（实测 2026-10-26）
+
+控制面**默认不开**，两种开法：
+
+| 方式 | 用法 | 适用 |
+|---|---|---|
+| 环境变量 | `GS3D_CONTROL_PORT=auto`（系统分配端口）或 `=<端口号>` | 启动已部署的 Runner / CLI 脚本 |
+| 显式调用 | `gs3d_engine_control_start(engine, port, endpoint_path)` | 测试、嵌入式宿主、多实例 |
+
+```powershell
+# 从任意目录启动桌面 App，打开控制面
+$env:GS3D_CONTROL_PORT = 'auto'
+Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
+```
+
+端点发现文件默认写到 **模块目录** 下的 `tmp/gs3d-control.json`
+（即 `gs3d_ffi.dll` 所在目录旁边），内容形如：
+
+```json
+{"pid":56148,"port":6610,"transport":"tcp-jsonrpc"}
+```
+
+- 为什么锥定模块目录而不是 CWD：桌面 App 常由资源管理器或脚本从别的
+  目录启动，CWD 每次都变，端点文件会落到不同地方而没人找得到（实测踩过：
+  以 `C:\Windows` 为 CWD 时文件变成相对 `tmp\` 且写入失败，而控制面已在监听，
+  构成“半可用”）。`GS3D_CONTROL_ENDPOINT` 可显式覆盖。
+- 监听与写文件都会打一行日志；写失败时是 `warning`，会明说端口在监听但
+  端点不可发现。
+- 正常 `controlStop()`/引擎销毁会删除端点文件；被强杀则残留，此时
+  `--status` 会报 `reachable:false`（不会误连到死端口）。
+
+### 4.6 MCP 客户端接入（stdio）
+
+`gs3d_mcp.exe` 与 `gs3d_ffi.dll` 一起部署在 Runner 目录（一键构建产出）。
+它是 stdio server，由 agent host 直接 spawn；自己不开监听端口：
+
+```json
+{
+  "mcpServers": {
+    "geoscatter3d": {
+      "command": "C:/Users/<user>/code/GeoScatter3D/ui_flutter/build/windows/x64/runner/Release/gs3d_mcp.exe"
+    }
+  }
+}
+```
+
+- 工具清单 = 引擎动作表：`tools/list` 由 `actions.list` + `actions.describe`
+  生成，`inputSchema`/`outputSchema` 就是注册表的 `params_schema`/`result_schema`
+  本物（facade 不翻译、不维护白名单）。
+- 协商到 `2025-06-18` 时 `tools/call` 额外返回已校验的 `structuredContent`；
+  旧客户端只拿到 `content`。未注册动作返回 `isError:true` 且信封里
+  `code=unknown_action`。
+- 协议不支持时不写入结构化字段；引擎没起时 `tools/list` 直接失败，
+  **不会**回退到内置清单。
+
+### 4.7 CLI 复现通道（不经 MCP 客户端）
+
+同一个可执行文件也是本地 CLI 适配器，走完全相同的 `actions.*`：
+
+```powershell
+.\gs3d_mcp.exe --actions                       # 列出动作（name/summary/affinity/bound）
+.\gs3d_mcp.exe --invoke diagnostics.get         # 只读观测
+.\gs3d_mcp.exe --invoke render.set_point_size '{"size":2.25}'
+.\gs3d_mcp.exe --invoke camera.gizmo_axis '{"axis":1}'
+```
+
+退出码（实测）：
+
+| 码 | 含义 | 例子 |
+|---|---|---|
+| 0 | 动作 `ok` | `--invoke camera.reset` |
+| 1 | 动作被执行但被拒绝，原因在 stdout 的 `code` | `camera.ghost`→`unknown_action`；`shape:9`→`invalid_params` |
+| 2 | 传输或使用错误 | 端点文件不存在、端口无人监听、命令行 JSON 非法、`--invoke` 缺动作名 |
+
+把“动作失败”与“通道不通”分成 1/2 两个码，脚本才不会把网络问题当成产品缺陷去重试。
+
+### 4.8 排障顺序
+
+```powershell
+.\gs3d_mcp.exe --status        # 端点发现 → TCP → actions.list 逐级验证
+.\gs3d_mcp.exe --list-tools    # 看 MCP 客户端实际会收到的清单（含 outputSchema）
+```
+
+`--status` 输出示例（真机）：
+
+```json
+{ "reachable": true, "port": 6610, "action_count": 25,
+  "protocol_version": "2025-06-18",
+  "endpoint_source": "C:\\...\\Release\\tmp\\gs3d-control.json" }
+```
+
+失败时额外带 `searched`（已尝试的端点路径）与具体原因，不要猜 CWD：
+
+| `code` | 原因 | 下一步 |
+|---|---|---|
+| `端点文件不存在或不可读` | App 没开控制面或未从同目录启动工具 | 确认 `GS3D_CONTROL_PORT`；看 App 日志里的监听行 |
+| `控制面未连接` （端口无人监听） | 残留的旧端点文件 | 删掉端点文件后重启 App |
+| `port` 超出范围 | 端点文件被写环 | 检查 `GS3D_CONTROL_ENDPOINT` |
+
+### 4.9 安全边界与取证/风险约束
+
+1. **默认关闭 + 仅 127.0.0.1**：不设 `GS3D_CONTROL_PORT`、不调
+   `control_start` 就完全不对外监听；控制面无鉴权，**不得**转发到其主机或
+   改绑非回环地址。一键构建会把 `gs3d_mcp.exe` 一并部署，但因为默认不开，
+   不会增加对外监听面。
+2. **取证截图走 `frame.capture_png`**：当前宿主注入的是空的
+   `CaptureCallbacks`，所以旧协议里的 TCP `screenshot` 方法会返回
+   `-32000 "screenshot unavailable (no capture backend)"`；已注册动作
+   `frame.capture_png` 将最近一帧编成 PNG 放进 `evidence.base64`。
+   无论哪种都**禁止 OS 级桌面截屏**（4.4 的硬性约定依旧成立）。
+3. **写盘与长耗时动作**：`dataset.export` 会向调用方给的**任意可写路径**
+   写文件（覆盖同名）；`dataset.load` 读任意路径；`dataset.load_synthetic`、
+   `cache.clear`、`frame.capture_png` 是长耗时/大缓冲操作。完整风险表见
+   [architecture-target.md §3.3](architecture-target.md)；这些风险靠
+   “默认关闭 + 仅本机 + summary 里的 `副作用：…`” 约束，不在传输侧做动作
+   白名单（白名单就是第二份真相）。
+4. **越界不夹取**：`axis:9`、`shape:9` 必须 `code=invalid_params` 失败，
+   不得“修正到最近的合法值”；agent 需要知道它请求的东西真的生效了。
 
 ## 5. 进程善后规范（硬性约定）
 

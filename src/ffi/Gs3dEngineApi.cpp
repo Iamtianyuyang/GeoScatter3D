@@ -24,6 +24,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <dlfcn.h>
 #include <unistd.h>
 #endif
 
@@ -112,10 +113,53 @@ bool resolve_control_port(std::uint16_t& port) {
     return true;
 }
 
-/// 端点发现文件路径：GS3D_CONTROL_ENDPOINT 可覆盖，默认 tmp/gs3d-control.json。
+/*
+ * 本模块（gs3d_ffi.dll / libgs3d_ffi.so）所在目录；失败时返回空串。
+ */
+std::string module_dir() {
+#ifdef _WIN32
+    char buffer[MAX_PATH] = {};
+    HMODULE module = nullptr;
+    const BOOL ok = GetModuleHandleExA(
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCSTR>(&module_dir),
+        &module
+    );
+    if (ok != 0) {
+        const DWORD length = GetModuleFileNameA(module, buffer, MAX_PATH);
+        if (length > 0 && length < MAX_PATH) {
+            return std::filesystem::path(buffer).parent_path().string();
+        }
+    }
+    return {};
+#else
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<const void*>(&module_dir), &info) != 0 &&
+        info.dli_fname != nullptr) {
+        return std::filesystem::path(info.dli_fname).parent_path().string();
+    }
+    return {};
+#endif
+}
+
+/*
+ * 端点发现文件路径。
+ *
+ * 必须以模块目录为锚点，不能用 CWD 相对路径：桌面 App 经常由资源管理器或
+ * 脚本从别的目录启动，CWD 每次都变，端点文件就会落到不同地方，而 gs3d_mcp
+ * 按自己的位置去找——发现链直接断掉（实测：Runner 以 C:\Windows 为 CWD 启动时，
+ * 文件被写成相对 tmp\，写入失败而控制面仍在监听，构成“半可用”状态）。
+ * GS3D_CONTROL_ENDPOINT 仍可覆盖（测试与多实例）。
+ */
 std::string control_endpoint_path() {
     const char* raw = std::getenv("GS3D_CONTROL_ENDPOINT");
     if (raw != nullptr && raw[0] != '\0') return raw;
+    const std::string dir = module_dir();
+    if (!dir.empty()) {
+        return (std::filesystem::path(dir) / "tmp" / "gs3d-control.json")
+            .string();
+    }
     return (std::filesystem::path("tmp") / "gs3d-control.json").string();
 }
 
@@ -171,6 +215,21 @@ bool start_control_plane(
     std::ofstream out(engine.control_endpoint_path);
     if (out) {
         out << engine.control_endpoint_json;
+    }
+    /*
+     * 成功与失败都要留一行日志：端点写不出去时，控制面其实在监听，
+     * 但没人能发现它——只有一行日志才能把这种"半可用"状态暴露出来。
+     */
+    if (out) {
+        gs3d::util::log::info()
+            << "[Gs3dEngine] 控制面已监听 127.0.0.1:"
+            << engine.control->bound_port()
+            << "，端点文件: " << engine.control_endpoint_path << std::endl;
+    } else {
+        gs3d::util::log::warning()
+            << "[Gs3dEngine] 控制面已监听 127.0.0.1:"
+            << engine.control->bound_port()
+            << "，但端点文件写入失败: " << engine.control_endpoint_path << std::endl;
     }
     return true;
 }

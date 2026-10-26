@@ -527,6 +527,16 @@ void _controlPlaneE2E() {
         expect(bad['result']['ok'], isFalse);
         expect(bad['result']['code'], 'invalid_params');
 
+        // 当前宿主的取证通路（docs/operations.md §4.9）：旧 TCP screenshot
+        // 没有注入 capture 后端，必须显式失败，而不是静默返回上一帧。
+        final shot = await call({
+          'jsonrpc': '2.0',
+          'id': 23,
+          'method': 'screenshot',
+        });
+        expect(shot['error']['code'], -32000);
+        expect(shot['error']['message'], contains('no capture backend'));
+
         engine.controlStop();
         expect(engine.controlEndpoint()['enabled'], isFalse);
         expect(endpointFile.existsSync(), isFalse);
