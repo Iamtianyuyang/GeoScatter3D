@@ -291,6 +291,15 @@ public:
         float copy_read_ms = 0.0f;
         float copy_keep_ms = 0.0f;
         std::uint64_t readback_bytes = 0;
+        /*
+         * 自内核创建以来真正渲染完成的帧数（回读与窗口呈现两条通路都计）。
+         *
+         * 为什么需要它：fps 是滑动估计、total/read 是「最近一帧」的瞬时值，
+         * 画面静止时「仍在匀速重画」与「根本没出新帧、读的是残值」在这些字段上
+         * 长得一模一样（实测就是靠它们无法判定）。单调计数器把这个问题变成
+         * 一次减法：静止 N 秒内 frames_rendered 不增 = 真的没重画。
+         */
+        std::uint64_t frames_rendered = 0;
     };
 
     /// 大规模数据的层级状态（诊断/UI 投影用，不暴露 GPU 句柄）。
@@ -512,6 +521,7 @@ private:
     float copy_read_ms_ = 0.0f;
     float copy_keep_ms_ = 0.0f;
     std::uint64_t readback_bytes_ = 0;
+    std::uint64_t frames_rendered_ = 0;
 
     // ── 窗口呈现（present）──────────────────────────────────────────────────
     gs3d::render::VulkanSurfaceProvider surface_provider_{};

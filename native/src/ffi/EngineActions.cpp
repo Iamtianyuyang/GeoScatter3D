@@ -236,6 +236,8 @@ nlohmann::json viewport_state_json(const HeadlessRenderKernel& kernel) {
         {"copy_read_ms", viewport.copy_read_ms},
         {"copy_keep_ms", viewport.copy_keep_ms},
         {"readback_bytes", viewport.readback_bytes},
+        // 单调帧数：静止时它不增 = 真的没重画；fps 和瞬时耗时做不到这件事。
+        {"frames_rendered", viewport.frames_rendered},
     };
 }
 
@@ -391,6 +393,7 @@ nlohmann::json diagnostics_state_props() {
         {"copy_read_ms", "number"},
         {"copy_keep_ms", "number"},
         {"readback_bytes", "integer"},
+        {"frames_rendered", "integer"},
         {"publish_ms", "number"},
         {"to_ui_ms", "number"}
     }));

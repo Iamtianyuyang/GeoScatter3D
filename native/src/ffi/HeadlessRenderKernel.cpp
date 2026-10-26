@@ -1405,6 +1405,7 @@ int HeadlessRenderKernel::present_frame() {
 
         // 返回值只表示「本帧是否真的提交了」，present 通路不关心（失败会抛异常）。
         (void)present_surface_->end_frame(frame);
+        ++frames_rendered_;
         track_frame_timing_locked();
         last_error_.clear();
         return 0;
@@ -1737,6 +1738,7 @@ int HeadlessRenderKernel::render_rgba(
          * 基准靠 copy_keep_ms 接近 0 来发现「有人又把每帧自留副本加回来」。
          */
         has_frame_ = true;
+        ++frames_rendered_;
         const auto copy_done = std::chrono::steady_clock::now();
         gpu_wait_ms_ =
             std::chrono::duration<float, std::milli>(copied_at - wait_started).count();
@@ -1988,6 +1990,7 @@ HeadlessRenderKernel::ViewportState HeadlessRenderKernel::viewport_state() const
     st.copy_read_ms = copy_read_ms_;
     st.copy_keep_ms = copy_keep_ms_;
     st.readback_bytes = readback_bytes_;
+    st.frames_rendered = frames_rendered_;
     return st;
 }
 
