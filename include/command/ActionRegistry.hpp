@@ -20,8 +20,10 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace gs3d::command {
@@ -99,5 +101,29 @@ private:
 /// ActionResult → 统一信封 JSON（JSON-RPC result 与 MCP CallToolResult 共用）。
 /// 失败时必带 code 与 error，避免调用方只好去匹配错误文本。
 [[nodiscard]] nlohmann::json to_json(const ActionResult& result);
+
+/*
+ * 统一信封的 JSON Schema。
+ *
+ * 为什么要把它做成函数：`ActionSpec::result_schema` 必须描述 to_json() 真实
+ * 吐出的结构，手写两边一定会漂。现在 schema 由信封形状推导，动作只需声明
+ * 自己往 `state` / `evidence` 里写什么。
+ */
+/// {"type":"object","properties":...}（空属性时仍是个合法 object schema）。
+[[nodiscard]] nlohmann::json object_schema(nlohmann::json properties);
+
+/// 信封 schema：ok 必需，code/error 只在失败时出现，state/evidence 由调用方给出。
+[[nodiscard]] nlohmann::json envelope_schema(
+    nlohmann::json state_schema,
+    nlohmann::json evidence_schema =
+        nlohmann::json{{"type", nlohmann::json::array({"object", "null"})}}
+);
+
+/// 校验 state 是否符合 envelope schema 里声明的 `properties.state`。
+/// 返回第一个不匹配字段的描述（无则 nullopt）；只校顶层与类型，
+/// 够用来挡住“handler 改了字段名而 schema 没跟着改”这类漂移。
+[[nodiscard]] std::optional<std::string> validate_envelope_state(
+    const nlohmann::json& result_schema, const nlohmann::json& state
+);
 
 } // namespace gs3d::command

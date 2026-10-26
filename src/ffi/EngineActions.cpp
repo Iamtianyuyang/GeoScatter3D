@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <span>
 #include <vector>
@@ -228,15 +229,135 @@ bool register_one(
     return actions.register_action(std::move(spec), std::move(handler));
 }
 
+/// {"字段","类型"} 列表 → {字段:{"type":类型}}；状态字段几乎都是标量。
+nlohmann::json state_props(
+    std::initializer_list<std::pair<const char*, const char*>> fields
+) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& [key, type] : fields) {
+        out[key] = {{"type", type}};
+    }
+    return out;
+}
+
+/// 类型并集，如 {"array","null"}：拾取未命中时字段为 null 而非缺失。
+nlohmann::json type_union(std::initializer_list<const char*> types) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const char* type : types) out.push_back(type);
+    return out;
+}
+
+/// 定长数值数组（坐标、颜色、直方图）。fixed_size 为 0 时不限长度。
+nlohmann::json number_array(
+    std::size_t fixed_size = 0, const char* items_type = "number"
+) {
+    nlohmann::json schema{
+        {"type", "array"}, {"items", {{"type", items_type}}}};
+    if (fixed_size > 0) {
+        schema["minItems"] = fixed_size;
+        schema["maxItems"] = fixed_size;
+    }
+    return schema;
+}
+
+/*
+ * 构造动作描述。
+ *
+ * state_properties 描述 result.state 的真实字段，evidence_properties 描述
+ * result.evidence（只有产出证据的动作才传）。result_schema 由
+ * command::envelope_schema 从信封形状推导——手写两边一定会漂，所以不给手写
+ * 的机会。handler 实际写入的字段必须与此处声明一致：tools/call 会按它校验
+ * structuredContent（见 command::validate_envelope_state）。
+ */
 ActionSpec make_spec(
-    std::string name, std::string summary, nlohmann::json params_schema
+    std::string name,
+    std::string summary,
+    nlohmann::json params_schema,
+    nlohmann::json state_properties,
+    nlohmann::json evidence_properties = nlohmann::json(nullptr)
 ) {
     ActionSpec spec;
     spec.name = std::move(name);
     spec.summary = std::move(summary);
     spec.params_schema = std::move(params_schema);
-    spec.result_schema = nlohmann::json{{"type", "object"}};
+    spec.result_schema = evidence_properties.is_null()
+        ? command::envelope_schema(
+              command::object_schema(std::move(state_properties))
+          )
+        : command::envelope_schema(
+              command::object_schema(std::move(state_properties)),
+              command::object_schema(std::move(evidence_properties))
+          );
     return spec;
+}
+
+/// pick.point 的 state：未命中时 point 为 null（而不是缺字段），
+/// 让 agent 能区分"查过了没有点"和"查询失败"。
+nlohmann::json pick_point_state_props() {
+    nlohmann::json props = state_props({{"hit", "boolean"}});
+    props["screen"] = number_array(2);
+    props["point"] = nlohmann::json{{"type", type_union({"array", "null"})}};
+    return props;
+}
+
+/// measure.region_stats 的 state：标量摘要 + 5 档直方图 + 回显矩形。
+nlohmann::json region_stats_state_props() {
+    nlohmann::json props = state_props({
+        {"source", "string"},
+        {"count", "integer"},
+        {"mean", "number"},
+        {"min", "number"},
+        {"max", "number"},
+        {"std_dev", "number"}
+    });
+    props["histogram"] = number_array(5, "integer");
+    props["rect"] = command::object_schema(state_props({
+        {"min_x", "number"},
+        {"max_x", "number"},
+        {"min_y", "number"},
+        {"max_y", "number"}
+    }));
+    return props;
+}
+
+/// diagnostics.get 的 state：四个子状态 + has_dataset。字段名必须与
+/// camera_state_json()/render_state_json()/viewport_state_json() 一致，
+/// 真机 E2E 会把实际返回的键与这份声明逐一对账。
+nlohmann::json diagnostics_state_props() {
+    nlohmann::json props = state_props({{"has_dataset", "boolean"}});
+
+    nlohmann::json camera = state_props({
+        {"azimuth_deg", "number"},
+        {"elevation_deg", "number"},
+        {"distance", "number"},
+        {"fov_y_degrees", "number"}
+    });
+    camera["position"] = number_array(3);
+    camera["target"] = number_array(3);
+    props["camera"] = command::object_schema(std::move(camera));
+
+    props["render"] = command::object_schema(state_props({
+        {"point_size", "number"},
+        {"colormap_index", "integer"},
+        {"point_shape", "integer"},
+        {"value_clip_enabled", "boolean"},
+        {"value_clip_min", "number"},
+        {"value_clip_max", "number"}
+    }));
+    props["viewport"] = command::object_schema(state_props({
+        {"width", "integer"},
+        {"height", "integer"},
+        {"frame_ready", "boolean"},
+        {"fps", "number"}
+    }));
+    props["lod"] = command::object_schema(state_props({
+        {"level_index", "integer"},
+        {"level_count", "integer"},
+        {"source_points", "integer"},
+        {"drawn_points", "integer"},
+        {"budget", "integer"}
+    }));
+    return props;
 }
 
 /// 相机族：input / reset / look_at。
@@ -255,7 +376,8 @@ bool register_camera_actions(
                       {"panDy", {{"type", "number"}}},
                       {"scrollY", {{"type", "number"}}}}},
                     {"additionalProperties", false},
-                }
+                },
+                state_props({{"applied", "boolean"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -290,7 +412,8 @@ bool register_camera_actions(
             actions,
             make_spec(
                 "camera.reset", "把相机复位到当前数据集包围盒",
-                {{"type", "object"}, {"properties", nlohmann::json::object()}}
+                {{"type", "object"}, {"properties", nlohmann::json::object()}},
+                state_props({{"applied", "boolean"}})
             ),
             [&host](const nlohmann::json&) {
                 ActionResult result = run_on_render_thread(
@@ -320,7 +443,8 @@ bool register_camera_actions(
                   {"up", {{"type", "array"}, {"items", {{"type", "number"}}},
                           {"minItems", 3}, {"maxItems", 3}}}}},
                 {"required", nlohmann::json::array({"position", "target"})},
-            }
+            },
+            state_props({{"applied", "boolean"}})
         ),
         [&host](const nlohmann::json& params) {
             ActionResult result;
@@ -361,7 +485,8 @@ bool register_dataset_actions(
                     {"type", "object"},
                     {"properties", {{"path", {{"type", "string"}}}}},
                     {"required", nlohmann::json::array({"path"})},
-                }
+                },
+                state_props({{"applied", "boolean"}, {"path", "string"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -383,7 +508,8 @@ bool register_dataset_actions(
             actions,
             make_spec(
                 "dataset.load_sample", "加载内置示例数据集",
-                {{"type", "object"}, {"properties", nlohmann::json::object()}}
+                {{"type", "object"}, {"properties", nlohmann::json::object()}},
+                state_props({{"applied", "boolean"}})
             ),
             [&host](const nlohmann::json&) {
                 ActionResult result = run_on_render_thread(
@@ -406,7 +532,8 @@ bool register_dataset_actions(
                     {"properties", {{"point_count", {{"type", "integer"},
                                                      {"minimum", 1}}}}},
                     {"required", nlohmann::json::array({"point_count"})},
-                }
+                },
+                state_props({{"applied", "boolean"}, {"point_count", "integer"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -437,7 +564,8 @@ bool register_dataset_actions(
         actions,
         make_spec(
             "dataset.unload", "卸载当前数据集（保留引擎）",
-            {{"type", "object"}, {"properties", nlohmann::json::object()}}
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+            state_props({{"applied", "boolean"}})
         ),
         [&host](const nlohmann::json&) {
             ActionResult result = run_on_render_thread(
@@ -464,7 +592,8 @@ bool register_render_actions(
                     {"properties", {{"size", {{"type", "number"},
                                               {"exclusiveMinimum", 0}}}}},
                     {"required", nlohmann::json::array({"size"})},
-                }
+                },
+                state_props({{"point_size", "number"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -498,7 +627,8 @@ bool register_render_actions(
                     {"properties", {{"index", {{"type", "integer"},
                                                {"minimum", 0}}}}},
                     {"required", nlohmann::json::array({"index"})},
-                }
+                },
+                state_props({{"colormap_index", "integer"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -530,7 +660,8 @@ bool register_render_actions(
                     {"properties", {{"shape", {{"type", "integer"},
                                                {"minimum", 0}, {"maximum", 3}}}}},
                     {"required", nlohmann::json::array({"shape"})},
-                }
+                },
+                state_props({{"point_shape", "integer"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -563,7 +694,8 @@ bool register_render_actions(
                      {{"enabled", {{"type", "boolean"}}},
                       {"min", {{"type", "number"}}},
                       {"max", {{"type", "number"}}}}},
-                }
+                },
+                state_props({{"value_clip_enabled", "boolean"}, {"value_clip_min", "number"}, {"value_clip_max", "number"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -607,7 +739,8 @@ bool register_render_actions(
                     {"properties", {{"scale", {{"type", "number"},
                                                {"exclusiveMinimum", 0}}}}},
                     {"required", nlohmann::json::array({"scale"})},
-                }
+                },
+                state_props({{"view_scale", "number"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -640,7 +773,8 @@ bool register_render_actions(
                     {"properties", {{"index", {{"type", "integer"},
                                                {"minimum", 0}}}}},
                     {"required", nlohmann::json::array({"index"})},
-                }
+                },
+                state_props({{"height_source", "integer"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -677,7 +811,8 @@ bool register_render_actions(
                     {"properties", {{"index", {{"type", "integer"},
                                                {"minimum", 0}}}}},
                     {"required", nlohmann::json::array({"index"})},
-                }
+                },
+                state_props({{"color_source", "integer"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -714,7 +849,8 @@ bool register_render_actions(
                     {"properties", {{"mult", {{"type", "number"},
                                               {"exclusiveMinimum", 0}}}}},
                     {"required", nlohmann::json::array({"mult"})},
-                }
+                },
+                state_props({{"height_mult", "number"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -756,7 +892,8 @@ bool register_render_actions(
                   {"b", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}},
                   {"a", {{"type", "number"}, {"minimum", 0}, {"maximum", 1}}}}},
                 {"required", nlohmann::json::array({"r", "g", "b"})},
-            }
+            },
+            {{"background", number_array(4)}}
         ),
         [&host](const nlohmann::json& params) {
             ActionResult result;
@@ -800,7 +937,8 @@ bool register_query_actions(
                       {"tolerance", {{{"type", "number"},
                                      {"exclusiveMinimum", 0}}}}}},
                     {"required", nlohmann::json::array({"x", "y"})},
-                }
+                },
+                pick_point_state_props()
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -871,7 +1009,8 @@ bool register_query_actions(
                     {"required",
                      nlohmann::json::array(
                          {"min_x", "max_x", "min_y", "max_y"})},
-                }
+                },
+                region_stats_state_props()
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -965,7 +1104,9 @@ bool register_query_actions(
                      {{"path", {{"type", "string"}}},
                       {"format", {{"type", "string"}}}}},
                     {"required", nlohmann::json::array({"path"})},
-                }
+                },
+                state_props({{"exported", "boolean"}}),
+                state_props({{"path", "string"}, {"format", "string"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -992,7 +1133,8 @@ bool register_query_actions(
         actions,
         make_spec(
             "cache.clear", "清空帧缓存并重建 GPU 点云上传",
-            {{"type", "object"}, {"properties", nlohmann::json::object()}}
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+            state_props({{"cleared", "boolean"}})
         ),
         [&host](const nlohmann::json&) {
             ActionResult result = run_on_render_thread(
@@ -1018,7 +1160,8 @@ bool register_viewport_actions(
                      {{"width", {{"type", "integer"}, {"minimum", 1}}},
                       {"height", {{"type", "integer"}, {"minimum", 1}}}}},
                     {"required", nlohmann::json::array({"width", "height"})},
-                }
+                },
+                state_props({{"width", "integer"}, {"height", "integer"}})
             ),
             [&host](const nlohmann::json& params) {
                 ActionResult result;
@@ -1051,7 +1194,8 @@ bool register_viewport_actions(
             actions,
             make_spec(
                 "diagnostics.get", "读取相机/渲染/视口/LOD 状态（只读）",
-                {{"type", "object"}, {"properties", nlohmann::json::object()}}
+                {{"type", "object"}, {"properties", nlohmann::json::object()}},
+                diagnostics_state_props()
             ),
             [&host](const nlohmann::json&) {
                 ActionResult result;
@@ -1085,7 +1229,9 @@ bool register_viewport_actions(
         actions,
         make_spec(
             "frame.capture_png", "把最近一帧编码成 PNG（base64，供视觉证据）",
-            {{"type", "object"}, {"properties", nlohmann::json::object()}}
+            {{"type", "object"}, {"properties", nlohmann::json::object()}},
+            state_props({{"captured", "boolean"}}),
+            state_props({{"format", "string"}, {"byte_length", "integer"}, {"base64", "string"}})
         ),
         [&host](const nlohmann::json&) {
             ActionResult result;

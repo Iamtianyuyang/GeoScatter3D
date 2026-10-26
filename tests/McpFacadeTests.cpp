@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@ using gs3d::mcp::BackendError;
 using gs3d::mcp::build_tools;
 using gs3d::mcp::handle_line;
 using gs3d::mcp::ServerInfo;
+using gs3d::mcp::Session;
 
 namespace {
 
@@ -84,16 +86,65 @@ TEST_CASE("MCP tools/list mirrors the action registry names and schemas") {
 
 TEST_CASE("MCP initialize reports tools capability and protocol version") {
     FakeControlPlaneBackend backend;
-    const auto response = handle_line(
-        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})",
-        backend, ServerInfo{}
+    Session session;
+    const auto response = session.handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})", backend
     );
     REQUIRE(response.has_value());
     const nlohmann::json& body = *response;
     CHECK(body["id"] == 1);
-    CHECK(body["result"]["protocolVersion"] == "2024-11-05");
+    // 客户端没给版本 → 回退到服务器默认（最新已实现）版本。
+    CHECK(body["result"]["protocolVersion"] == "2025-06-18");
+    CHECK_FALSE(session.negotiated_from_client());
     REQUIRE(body["result"]["capabilities"].contains("tools"));
     CHECK(body["result"]["serverInfo"]["name"] == "gs3d");
+}
+
+TEST_CASE("MCP echoes a supported protocol version and remembers it") {
+    FakeControlPlaneBackend backend;
+    Session session;
+    const auto response = session.handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"2024-11-05"}})",
+        backend
+    );
+    REQUIRE(response.has_value());
+    CHECK((*response)["result"]["protocolVersion"] == "2024-11-05");
+    CHECK(session.negotiated_from_client());
+    // 协商结果必须持续到本会话结束：它决定后续 tools 能带哪些字段。
+    CHECK(session.protocol_version() == "2024-11-05");
+    CHECK_FALSE(session.structured_tool_output());
+
+    Session modern;
+    modern.handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"2025-06-18"}})",
+        backend
+    );
+    CHECK(modern.structured_tool_output());
+}
+
+TEST_CASE("MCP falls back when the client asks for an unknown version") {
+    FakeControlPlaneBackend backend;
+    Session session;
+    const auto response = session.handle_line(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"1999-01-01"}})",
+        backend
+    );
+    REQUIRE(response.has_value());
+    // 不能回显一个我们没实现的版本，否则客户端会按不存在的语义发请求。
+    CHECK((*response)["result"]["protocolVersion"] == "2025-06-18");
+    CHECK_FALSE(session.negotiated_from_client());
+}
+
+TEST_CASE("Structured output availability follows the negotiated version") {
+    CHECK(gs3d::mcp::supports_structured_tool_output("2025-06-18"));
+    CHECK_FALSE(gs3d::mcp::supports_structured_tool_output("2025-03-26"));
+    CHECK_FALSE(gs3d::mcp::supports_structured_tool_output("2024-11-05"));
+    const auto& supported = gs3d::mcp::supported_protocol_versions();
+    REQUIRE_FALSE(supported.empty());
+    CHECK(std::is_sorted(supported.rbegin(), supported.rend()));
 }
 
 TEST_CASE("MCP notifications produce no response") {

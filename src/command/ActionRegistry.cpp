@@ -102,4 +102,109 @@ nlohmann::json to_json(const ActionResult& result) {
     return out;
 }
 
+nlohmann::json object_schema(nlohmann::json properties) {
+    if (!properties.is_object()) properties = nlohmann::json::object();
+    return nlohmann::json{
+        {"type", "object"},
+        {"properties", std::move(properties)},
+    };
+}
+
+nlohmann::json envelope_schema(
+    nlohmann::json state_schema, nlohmann::json evidence_schema
+) {
+    if (!state_schema.is_object()) {
+        state_schema = nlohmann::json{{"type", "object"}};
+    }
+    if (!evidence_schema.is_object()) {
+        evidence_schema = nlohmann::json{
+            {"type", nlohmann::json::array({"object", "null"})}};
+    }
+    return nlohmann::json{
+        {"type", "object"},
+        {"properties",
+         {{"ok", {{"type", "boolean"}}},
+          {"code", {{"type", "string"}}},
+          {"state", std::move(state_schema)},
+          {"warnings",
+           {{"type", "array"}, {"items", {{"type", "string"}}}}},
+          {"evidence", std::move(evidence_schema)},
+          {"error", {{"type", "string"}}}}},
+        {"required", nlohmann::json::array({"ok"})},
+    };
+}
+
+namespace {
+
+/// JSON 值的类型名，与 schema 里的 "type" 对齐。
+std::string_view json_type_name(const nlohmann::json& value) {
+    if (value.is_null()) return "null";
+    if (value.is_boolean()) return "boolean";
+    if (value.is_number_integer()) return "integer";
+    if (value.is_number()) return "number";
+    if (value.is_string()) return "string";
+    if (value.is_array()) return "array";
+    return "object";
+}
+
+/// schema 声明类型是否接受该值（integer ⊂ number）。
+bool type_accepts(const std::string& declared, const nlohmann::json& value) {
+    const std::string_view actual = json_type_name(value);
+    if (declared == actual) return true;
+    if (declared == "number" && actual == "integer") return true;
+    return false;
+}
+
+} // namespace
+
+std::optional<std::string> validate_envelope_state(
+    const nlohmann::json& result_schema, const nlohmann::json& state
+) {
+    if (!result_schema.is_object() ||
+        !result_schema.contains("properties")) {
+        return std::nullopt;  // 没有可校验的声明，不报错
+    }
+    const auto& envelope = result_schema["properties"];
+    if (!envelope.contains("state") ||
+        !envelope["state"].contains("properties")) {
+        return std::nullopt;
+    }
+    const auto& declared = envelope["state"]["properties"];
+
+    for (const auto& [key, schema] : declared.items()) {
+        if (!state.is_object() || !state.contains(key)) {
+            return "state." + key + " declared in schema but missing in result";
+        }
+        if (!schema.is_object() || !schema.contains("type")) continue;
+        const auto& type = schema["type"];
+        if (type.is_string()) {
+            if (!type_accepts(type.get<std::string>(), state[key])) {
+                return "state." + key + " expected " +
+                    type.get<std::string>() + ", got " +
+                    std::string(json_type_name(state[key]));
+            }
+        } else if (type.is_array()) {
+            bool matched = false;
+            for (const auto& option : type) {
+                if (option.is_string() &&
+                    type_accepts(option.get<std::string>(), state[key])) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                return "state." + key + " type not in declared union";
+            }
+        }
+    }
+    if (state.is_object()) {
+        for (const auto& [key, value] : state.items()) {
+            if (!declared.contains(key)) {
+                return "state." + key + " returned but not declared in schema";
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace gs3d::command

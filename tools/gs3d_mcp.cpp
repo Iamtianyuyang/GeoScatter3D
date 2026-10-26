@@ -313,12 +313,26 @@ int main(int argc, char** argv) {
     }
 
     TcpBackend backend(endpoint);
-    const gs3d::mcp::ServerInfo info;
+    /*
+     * 会话必须跨行保持：initialize 协商出的协议版本决定后续 tools/list /
+     * tools/call 能带哪些字段。每条消息新建一个 Session 会把协商结果丢掉。
+     */
+    gs3d::mcp::Session session{gs3d::mcp::ServerInfo{}};
 
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line.empty()) continue;
-        const auto response = gs3d::mcp::handle_line(line, backend, info);
+        const auto response = session.handle_line(line, backend);
+        if (response.has_value() && response->contains("result") &&
+            (*response)["result"].contains("protocolVersion")) {
+            log_stderr(
+                "协议版本 " +
+                (*response)["result"]["protocolVersion"].get<std::string>() +
+                (session.negotiated_from_client()
+                     ? "（按客户端请求）"
+                     : "（客户端请求的版本未实现，已回退到默认）")
+            );
+        }
         if (!response.has_value()) continue;
         // stdout 独占 MCP 通道：每条消息一行，不掺杂其他输出。
         std::cout << response->dump() << '\n' << std::flush;

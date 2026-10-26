@@ -196,6 +196,34 @@ void _controlPlaneE2E() {
           'frame.capture_png',
         });
 
+        // task-1 契约：每个动作都要声明真实返回结构，信封字段齐全、
+        // state.properties 非空（统一塞 {"type":"object"} 的占位写法不允许复活）。
+        for (final actionName in names) {
+          final describedAction = await call({
+            'jsonrpc': '2.0',
+            'id': 20,
+            'method': 'actions.describe',
+            'params': {'action': actionName},
+          });
+          final schema =
+              (describedAction['result']['action']['result_schema']
+                  as Map)['properties'] as Map<String, dynamic>;
+          expect(
+            schema.keys,
+            containsAll(['ok', 'code', 'state', 'warnings', 'evidence', 'error']),
+            reason: '$actionName 的信封 schema 不完整',
+          );
+          expect(schema['ok']['type'], 'boolean');
+          expect(schema['warnings']['type'], 'array');
+          final state = schema['state'] as Map<String, dynamic>;
+          expect(state['type'], 'object');
+          expect(
+            (state['properties'] as Map).keys,
+            isNotEmpty,
+            reason: '$actionName 的 result.state 没有声明任何字段（占位 schema）',
+          );
+        }
+
         final described = await call({
           'jsonrpc': '2.0',
           'id': 2,
@@ -233,6 +261,29 @@ void _controlPlaneE2E() {
           'params': {'action': 'diagnostics.get'},
         });
         final diagState = diagnostics['result']['state'] as Map;
+        // 声明与实现对账：state 实际返回的键必须等于 result_schema 声明的键。
+        final diagDeclared = await call({
+          'jsonrpc': '2.0',
+          'id': 16,
+          'method': 'actions.describe',
+          'params': {'action': 'diagnostics.get'},
+        });
+        final declaredStateKeys =
+            (((diagDeclared['result']['action']['result_schema'] as Map)
+                        ['properties'] as Map)['state'] as Map)['properties']
+                as Map;
+        expect(
+          diagState.keys.toSet(),
+          declaredStateKeys.keys.toSet(),
+          reason: 'diagnostics.get 的实际返回与 result_schema 漂移',
+        );
+        final declaredCameraKeys =
+            ((declaredStateKeys['camera'] as Map)['properties'] as Map).keys.toSet();
+        expect(
+          (diagState['camera'] as Map).keys.toSet(),
+          declaredCameraKeys,
+          reason: 'camera 子状态的字段与声明漂移',
+        );
         expect(diagState['has_dataset'], isTrue);
         expect(diagState['render']['point_size'], isA<num>());
         expect(diagState['camera']['position'], isA<List>());

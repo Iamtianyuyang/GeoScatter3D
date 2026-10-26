@@ -150,3 +150,91 @@ TEST_CASE("ThreadAffinity names are stable for transports") {
     CHECK(gs3d::command::to_string(ThreadAffinity::render) == "render");
     CHECK(gs3d::command::to_string(ThreadAffinity::any) == "any");
 }
+
+TEST_CASE("envelope_schema describes the real to_json shape") {
+    const nlohmann::json schema = gs3d::command::envelope_schema(
+        gs3d::command::object_schema(
+            nlohmann::json{{"point_size", {{"type", "number"}}}})
+    );
+    const auto& properties = schema["properties"];
+    CHECK(properties["ok"]["type"] == "boolean");
+    CHECK(properties["code"]["type"] == "string");
+    CHECK(properties["error"]["type"] == "string");
+    CHECK(properties["warnings"]["type"] == "array");
+    CHECK(properties["warnings"]["items"]["type"] == "string");
+    CHECK(properties["state"]["properties"]["point_size"]["type"] == "number");
+    // evidence 默认可为 null：大多数动作不产出证据。
+    CHECK(properties["evidence"]["type"].is_array());
+    CHECK(schema["required"] == nlohmann::json::array({"ok"}));
+
+    // 成功信封必须落在 schema 声明内（两边同源，不是各写一份）。
+    ActionResult success;
+    success.ok = true;
+    success.state = {{"point_size", 2.5}};
+    const nlohmann::json envelope = to_json(success);
+    CHECK_FALSE(gs3d::command::validate_envelope_state(schema, envelope["state"]).has_value());
+}
+
+TEST_CASE("validate_envelope_state catches drift between handler and schema") {
+    const nlohmann::json schema = gs3d::command::envelope_schema(
+        gs3d::command::object_schema(nlohmann::json{
+            {"applied", {{"type", "boolean"}}},
+            {"path", {{"type", "string"}}},
+        })
+    );
+
+    // handler 改了字段名：schema 声明的 key 缺失。
+    const auto missing = gs3d::command::validate_envelope_state(
+        schema, nlohmann::json{{"applied", true}}
+    );
+    REQUIRE(missing.has_value());
+    CHECK(missing->find("state.path") != std::string::npos);
+
+    // 多返回了没声明的字段（漂移的另一半）。
+    const auto extra = gs3d::command::validate_envelope_state(
+        schema,
+        nlohmann::json{{"applied", true}, {"path", "a"}, {"size", 1}}
+    );
+    REQUIRE(extra.has_value());
+    CHECK(extra->find("state.size") != std::string::npos);
+
+    // 类型写错。
+    const auto wrong_type = gs3d::command::validate_envelope_state(
+        schema, nlohmann::json{{"applied", "yes"}, {"path", "a"}}
+    );
+    REQUIRE(wrong_type.has_value());
+    CHECK(wrong_type->find("state.applied") != std::string::npos);
+
+    // integer 值满足 number 声明（JSON 里 3 也是合法 number）。
+    const nlohmann::json number_schema = gs3d::command::envelope_schema(
+        gs3d::command::object_schema(nlohmann::json{{"count", {{"type", "number"}}}})
+    );
+    CHECK_FALSE(gs3d::command::validate_envelope_state(
+        number_schema, nlohmann::json{{"count", 7}}
+    ).has_value());
+
+    // 联合类型（拾取未命中时 point 为 null）。
+    const nlohmann::json union_schema = gs3d::command::envelope_schema(
+        gs3d::command::object_schema(nlohmann::json{
+            {"point", {{"type", nlohmann::json::array({"array", "null"})}}}})
+    );
+    CHECK_FALSE(gs3d::command::validate_envelope_state(
+        union_schema, nlohmann::json{{"point", nullptr}}
+    ).has_value());
+    CHECK_FALSE(gs3d::command::validate_envelope_state(
+        union_schema, nlohmann::json{{"point", {1, 2, 3, 4}}}
+    ).has_value());
+    CHECK(gs3d::command::validate_envelope_state(
+        union_schema, nlohmann::json{{"point", "nope"}}
+    ).has_value());
+}
+
+TEST_CASE("validate_envelope_state is permissive when nothing was declared") {
+    // 旧式/未声明 result_schema 的动作不该因为缺声明而被判为失败。
+    CHECK_FALSE(gs3d::command::validate_envelope_state(
+        nlohmann::json{{"type", "object"}}, nlohmann::json{{"anything", 1}}
+    ).has_value());
+    CHECK_FALSE(gs3d::command::validate_envelope_state(
+        nlohmann::json::object(), nullptr
+    ).has_value());
+}

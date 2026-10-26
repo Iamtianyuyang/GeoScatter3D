@@ -1,9 +1,23 @@
 #include "mcp/McpFacade.hpp"
 
+#include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace gs3d::mcp {
+
+const std::vector<std::string>& supported_protocol_versions() {
+    // 由新到旧；ISO 日期串字典序即时序。只实现到 tools 能力，所以列表很短。
+    static const std::vector<std::string> versions = {
+        "2025-06-18", "2025-03-26", "2024-11-05"};
+    return versions;
+}
+
+bool supports_structured_tool_output(const std::string_view version) {
+    // outputSchema / structuredContent 自 2025-06-18 起才进规范。
+    return version >= "2025-06-18";
+}
 
 namespace {
 
@@ -132,8 +146,11 @@ nlohmann::json build_tools(Backend& backend) {
     return tools;
 }
 
-std::optional<nlohmann::json> handle_line(
-    const std::string& line, Backend& backend, const ServerInfo& info) {
+Session::Session(ServerInfo info)
+    : info_(std::move(info)), negotiated_(info_.protocol_version) {}
+
+std::optional<nlohmann::json> Session::handle_line(
+    const std::string& line, Backend& backend) {
     nlohmann::json request;
     try {
         request = nlohmann::json::parse(line);
@@ -157,12 +174,31 @@ std::optional<nlohmann::json> handle_line(
     }
 
     if (method == "initialize") {
+        /*
+         * 版本协商：客户端请求的版本若被实现，就原样回显（规范要求服务器
+         * 选一个自己支持的版本）；不认识时回退到默认版本并记下来，
+         * 让调用方能区分"按你要的协议在跑"和"被迫降级"。
+         * 协商结果不是装饰：它决定 tools 能否带 outputSchema/structuredContent。
+         */
+        client_version_matched_ = false;
+        if (params.is_object() && params.contains("protocolVersion") &&
+            params["protocolVersion"].is_string()) {
+            const std::string requested =
+                params["protocolVersion"].get<std::string>();
+            const auto& supported = supported_protocol_versions();
+            if (std::find(supported.begin(), supported.end(), requested) !=
+                supported.end()) {
+                negotiated_ = requested;
+                client_version_matched_ = true;
+            }
+        }
         return ok_response(
             id,
             {
-                {"protocolVersion", info.protocol_version},
+                {"protocolVersion", negotiated_},
                 {"capabilities", {{"tools", {{"listChanged", false}}}}},
-                {"serverInfo", {{"name", info.name}, {"version", info.version}}},
+                {"serverInfo", {{"name", info_.name},
+                                {"version", info_.version}}},
             }
         );
     }
@@ -180,6 +216,12 @@ std::optional<nlohmann::json> handle_line(
         }
     }
     return error_response(id, kMethodNotFound, "method not found: " + method);
+}
+
+std::optional<nlohmann::json> handle_line(
+    const std::string& line, Backend& backend, const ServerInfo& info) {
+    // 无状态便捷入口：不保留协商结果（tools/call 需要会话时请直接用 Session）。
+    return Session(info).handle_line(line, backend);
 }
 
 } // namespace gs3d::mcp

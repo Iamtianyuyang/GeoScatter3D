@@ -38,9 +38,15 @@ struct BackendError {
 struct ServerInfo {
     std::string name = "gs3d";
     std::string version = "1.0.0";
-    /// 与 MCP 规范协商的版本；客户端请求的版本被忽略（本项目只用 tools 能力）。
-    std::string protocol_version = "2024-11-05";
+    /// 客户端没给出可用版本时的回退版本（也是本服务器最完整支持的版本）。
+    std::string protocol_version = "2025-06-18";
 };
+
+/// 本服务器实现到的协议版本，由新到旧。ISO 日期串字典序即时序。
+[[nodiscard]] const std::vector<std::string>& supported_protocol_versions();
+
+/// 该协议版本下是否允许 tools 使用 outputSchema / structuredContent。
+[[nodiscard]] bool supports_structured_tool_output(std::string_view version);
 
 /// 从端点发现文件的内容解析连接参数（不读文件，便于单测）。
 struct ControlEndpoint {
@@ -72,5 +78,42 @@ struct ControlEndpoint {
     Backend& backend,
     const ServerInfo& info
 );
+
+/*
+ * 一次 stdio 会话。
+ *
+ * 协议版本必须得“记住”：initialize 里协商出的结果决定了后续 tools/list
+ * 能不能带 outputSchema、tools/call 能不能带 structuredContent。用一个
+ * 无状态的 handle_line 无法表达这件事，否则要么永远按最新版本输出（对旧
+ * 客户端不合规），要么靠客户端每条消息重复议价。
+ */
+class Session {
+public:
+    explicit Session(ServerInfo info = {});
+
+    /// 非空则需要写回一行；通知返回 nullopt。
+    [[nodiscard]] std::optional<nlohmann::json> handle_line(
+        const std::string& line, Backend& backend
+    );
+
+    /// 当前协商出的协议版本（initialize 前为默认版本）。
+    [[nodiscard]] const std::string& protocol_version() const noexcept {
+        return negotiated_;
+    }
+
+    /// 协商结果是否来自客户端请求（false = 客户端版本不认识，已回退）。
+    [[nodiscard]] bool negotiated_from_client() const noexcept {
+        return client_version_matched_;
+    }
+
+    [[nodiscard]] bool structured_tool_output() const {
+        return supports_structured_tool_output(negotiated_);
+    }
+
+private:
+    ServerInfo info_;
+    std::string negotiated_;
+    bool client_version_matched_ = false;
+};
 
 } // namespace gs3d::mcp
