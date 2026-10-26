@@ -23,7 +23,7 @@
 
 | 文档 | 行数 | 状态 | 依据 / 本轮处置 |
 |---|---|---|---|
-| [`docs/frontend-design-system.md`](docs/frontend-design-system.md) | 293 | **当前有效** | 前端视觉唯一规范：流体玻璃三档（静态 chrome 模拟玻璃 / 浮层真模糊 / 降级）、深浅双主题色板、尺度·字阶·动效水位与组件契约；每个视觉值都对应 `AppTokens` 字段 |
+| [`docs/frontend-design-system.md`](docs/frontend-design-system.md) | 322 | **当前有效** | 前端视觉唯一规范：流体玻璃三档（静态 chrome 模拟玻璃 / 浮层真模糊 / 降级）、深浅双主题色板、尺度·字阶·动效水位与组件契约；每个视觉值都对应 `AppTokens` 字段 |
 | [`docs/RULES.md`](docs/RULES.md) | 155 | **当前有效** | CppStudio 治理状态机 + 技术叠加层 + 12 条事故红线；红线 #1/#2/#3 与 §三.2/§三.3 已标注"历史/前提已消失" |
 | [`docs/architecture-target.md`](docs/architecture-target.md) | 376 | **当前有效** | 单一命令层 + 多传输 + 宿主清单与 Runner 真机验证；AGENTS.md R2 点名引用 |
 | [`docs/architecture.md`](docs/architecture.md) | 336 | **当前有效** | 架构与现状；本轮订正模块表/目录树/风险 1/主题段/所有权段（被引 10 处） |

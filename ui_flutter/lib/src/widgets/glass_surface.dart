@@ -126,8 +126,11 @@ const double _noiseDensity = 0.45;
 /// 噪点网格边长下限，防止令牌被改成 0 时点数爆炸。
 const double _minNoiseCell = 2;
 
-/// 镜面描边从高光过渡到暗边的位置。
-const List<double> _rimStops = <double>[0, 0.9];
+/// 镜面描边的竖向三段位置：上缘高光 → 中段透明 → 下缘暗边。
+///
+/// 必须是竖向而不是对角：对角渐变会让左下/右上落在中间调上，实测上缘比玻璃体
+/// 亮 110 而 下缘只亮 12，玻璃读成"只有顶面有厚度的贴纸"。
+const List<double> _rimStops = <double>[0, 0.45, 1];
 
 /// 画玻璃的「高光三件套」：柔光扫掠、噪点纹理、镜面描边。
 ///
@@ -180,9 +183,13 @@ class GlassHighlightPainter extends CustomPainter {
 
     // 3) 镜面描边：上缘高光过渡到下缘暗边。
     final rimShader = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: <Color>[highlight.specular, highlight.rim],
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: <Color>[
+        highlight.specular,
+        highlight.specular.withValues(alpha: 0),
+        highlight.rim,
+      ],
       stops: _rimStops,
     ).createShader(rect);
     canvas.drawRRect(

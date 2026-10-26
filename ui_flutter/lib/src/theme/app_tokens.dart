@@ -28,10 +28,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
       divider: Color(0x1FFFFFFF),
       textPrimary: Color(0xFFF2F6FA),
       textSecondary: Color(0xFFA7B6C6),
-      textMuted: Color(0xFF74849A),
+      textMuted: Color(0xFF93A3B6),
       accent: Color(0xFF57C2F5),
       accentSoft: Color(0x3357C2F5),
-      placeholder: Color(0xFF2A3644),
+      skeleton: Color(0xFF354454),
+      pillSurface: Color(0xFF596C82),
+      pillBorder: Color(0x66FFFFFF),
       statusReady: Color(0xFF4ADE80),
       statusReadySurface: Color(0xE61B3328),
       statusReadyBorder: Color(0x4D4ADE80),
@@ -156,12 +158,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
         chromeFill: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: <Color>[Color(0xD11A2430), Color(0xD1141D27)],
+          colors: <Color>[Color(0xE61A2430), Color(0xE6141D27)],
         ),
         chromeFillStrong: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: <Color>[Color(0xE6273341), Color(0xE61C2632)],
+          colors: <Color>[Color(0xF0273341), Color(0xF01C2632)],
         ),
         lensFill: LinearGradient(
           begin: Alignment.topLeft,
@@ -172,8 +174,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
       ),
       blur: AppBlurTokens(lensSigma: 18, chromeSigma: 0, realBlur: true),
       highlight: AppHighlightTokens(
-        specular: Color(0x5CFFFFFF),
-        rim: Color(0x80000712),
+        specular: Color(0x73FFFFFF),
+        rim: Color(0xA6000308),
         rimWidth: 1,
         sheen: Color(0xFFFFFFFF),
         sheenOpacity: 0.07,
@@ -233,10 +235,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
       divider: Color(0x170F172A),
       textPrimary: Color(0xFF0C1824),
       textSecondary: Color(0xFF4A5A6B),
-      textMuted: Color(0xFF6C7C8C),
-      accent: Color(0xFF0A7CBB),
-      accentSoft: Color(0x1F0A7CBB),
-      placeholder: Color(0xFFDDE6EF),
+      textMuted: Color(0xFF5E6E7E),
+      accent: Color(0xFF076CA6),
+      accentSoft: Color(0x240A7CBB),
+      skeleton: Color(0xFFC9D7E4),
+      pillSurface: Color(0xFFE7EDF4),
+      pillBorder: Color(0xFF9DB2C7),
       statusReady: Color(0xFF12A150),
       statusReadySurface: Color(0xFFE4F7EB),
       statusReadyBorder: Color(0xFFB2E6C6),
@@ -377,14 +381,14 @@ class AppTokens extends ThemeExtension<AppTokens> {
       ),
       blur: AppBlurTokens(lensSigma: 18, chromeSigma: 0, realBlur: true),
       highlight: AppHighlightTokens(
-        specular: Color(0xCCFFFFFF),
-        rim: Color(0x1F0B1A2A),
+        specular: Color(0xFFFFFFFF),
+        rim: Color(0x380B1A2A),
         rimWidth: 1,
         sheen: Color(0xFFFFFFFF),
         sheenOpacity: 0.28,
         noise: Color(0xFF0B1A2A),
-        noiseOpacity: 0.03,
-        noiseCell: 4,
+        noiseOpacity: 0.018,
+        noiseCell: 5,
       ),
       elevation: AppElevationTokens(
         dock: <BoxShadow>[
@@ -491,7 +495,9 @@ class AppColorTokens {
     required this.textMuted,
     required this.accent,
     required this.accentSoft,
-    required this.placeholder,
+    required this.skeleton,
+    required this.pillSurface,
+    required this.pillBorder,
     required this.statusReady,
     required this.statusReadySurface,
     required this.statusReadyBorder,
@@ -511,7 +517,13 @@ class AppColorTokens {
   final Color textMuted;
   final Color accent;
   final Color accentSoft;
-  final Color placeholder;
+
+  /// 骨架条专用：玻璃底上要能看见"这里将有内容"。
+  final Color skeleton;
+
+  /// 中性（未就绪）状态胶囊的底与边。
+  final Color pillSurface;
+  final Color pillBorder;
   final Color statusReady;
   final Color statusReadySurface;
   final Color statusReadyBorder;
@@ -529,7 +541,9 @@ class AppColorTokens {
       textMuted: mix(a.textMuted, b.textMuted),
       accent: mix(a.accent, b.accent),
       accentSoft: mix(a.accentSoft, b.accentSoft),
-      placeholder: mix(a.placeholder, b.placeholder),
+      skeleton: mix(a.skeleton, b.skeleton),
+      pillSurface: mix(a.pillSurface, b.pillSurface),
+      pillBorder: mix(a.pillBorder, b.pillBorder),
       statusReady: mix(a.statusReady, b.statusReady),
       statusReadySurface: mix(a.statusReadySurface, b.statusReadySurface),
       statusReadyBorder: mix(a.statusReadyBorder, b.statusReadyBorder),

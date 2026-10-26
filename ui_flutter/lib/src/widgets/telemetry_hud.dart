@@ -351,8 +351,8 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final colors = tokens.colors;
-    final surface = isReady ? colors.statusReadySurface : colors.placeholder;
-    final border = isReady ? colors.statusReadyBorder : colors.border;
+    final surface = isReady ? colors.statusReadySurface : colors.pillSurface;
+    final border = isReady ? colors.statusReadyBorder : colors.pillBorder;
     final foreground = isReady ? colors.statusReadyText : colors.textSecondary;
     final dot = isReady ? colors.statusReady : colors.textMuted;
 

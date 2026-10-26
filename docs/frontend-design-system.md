@@ -69,6 +69,30 @@
   `diagnostics.get` 回读引擎侧 `frame_time_ms` / `gpu_wait`，确认引擎侧数字不因
   chrome 改动而抬升。记录必须附到本节，否则该缺门保持打开。
 
+### 2.2 可读性预算（细节级评审量出来的，不是拍脑袋）
+
+首轮实现只在整屏缩略图上看过，逐像素放大后才暴露四类缺陷。它们现在都有一条
+机器可查的预算，落在 `ui_flutter/test/design_tokens_test.dart`：
+
+| 缺陷 | 首版实测 | 现值 | 预算（测试里断言） |
+|---|---|---|---|
+| 点云亮点穿透静态 chrome，11px 小字压在斑点上 | chrome 底亮度摆幅 Δ=9.0、std 2.5 | Δ=6.7、std 1.80（深色 alpha 0xD1→0xE6） | 穿透背景仍按 WCAG 计算，见下两行 |
+| `textMuted` / 浅色 `accent` 小字 | 深 3.61 / 浅 4.05 / 浅 accent 4.30（<4.5） | 深 5.34、浅 4.95、浅 accent 5.36 | 四组文字色压在「玻璃 × 较亮点云」合成底上 **≥4.5:1** |
+| 骨架条与面板同色，等于没画 | 浅色 Δ亮度 = 1.0 | Δ=78（`0xFFC9D7E4`） | 骨架条与抬起层 **Δ亮度 ≥12** |
+| 非就绪状态胶囊和玻璃分不开 | 容器 CR = 1.71（浅色 1.11） | 深 2.55；浅色改用 `pillBorder` 撑容器（2.06） | 胶囊文字 **≥4.5**，底或边 **≥2.0** |
+| 玻璃只画出「上半厚度」 | 上缘 +110、下缘 +12（下缘等于没收边） | 上缘 +122、下缘 −10（深色 chrome 探针） | 上缘高光与下缘暗边 **CR > 2.5**，描边渐变竖向三段 `_rimStops` |
+| 浅色噪点读成脏点 | 白玻璃上 0.03 深色颗粒（Δ≈6.9） | 0.018 / 边长 5 | 噪点振幅 **≤8 亮度单位**，且浅色 **≤** 深色 |
+
+配套预算（同一文件）：命中区 ≥44 且 ≥ 视觉控件尺寸；圆角 `panel ≥ dock ≥ control ≥ chip`；
+间距必须是 4 点栅格；动效 ≤320 ms、位移 ≤12 px 且不做横向飞入；就绪圆点等非文本信息
+≥3:1；`chromeSigma` 恒为 0、`lensSigma` > 0。
+
+出图与算法：玻璃是半透明的，所以对比度一律按「玻璃压在较亮点云上的合成色」计算，
+而不是按令牌原色——这是穿透缺陷能被抓出来的唯一办法。计算用的那个较亮色
+`0xFF1E5F87` 是**评审夹具颜色，不属于主题令牌**（真实点云背景由引擎侧
+`render.set_background` 决定）；测试里同样以它作为最坏情况背景。
+
+
 ---
 
 ## 3. 材质与层级
@@ -86,18 +110,18 @@ ClipRRect(radius)
 
 | 层 | 深色令牌 | 浅色令牌 | 说明 |
 |---|---|---|---|
-| 主体渐变 | `glass.material.chromeFill`<br>`0xD11A2430 → 0xD1141D27` | `0xF5FFFFFF → 0xE6EEF4FA` | 左上→右下，方向为结构常量 |
-| 抬起层渐变 | `glass.material.chromeFillStrong`<br>`0xE6273341 → 0xE61C2632` | `0xFAFFFFFF → 0xF2F4F8FD` | 面板内卡片、圆形按钮底 |
+| 主体渐变 | `glass.material.chromeFill`<br>`0xE61A2430 → 0xE6141D27` | `0xF5FFFFFF → 0xE6EEF4FA` | 左上→右下；深色 alpha 0xD1→0xE6 是为压掉穿透的亮点，见 §2.2 |
+| 抬起层渐变 | `glass.material.chromeFillStrong`<br>`0xF0273341 → 0xF01C2632` | `0xFAFFFFFF → 0xF2F4F8FD` | 面板内卡片、圆形按钮底 |
 | 浮层渐变 | `glass.material.lensFill`<br>`0xB32C3947 → 0xB3202A36` | `0xE6FFFFFF → 0xD9EDF3FA` | 与 `lensSigma` 叠加 |
 | 底部遮罩 | `glass.material.scrim` `0x99030A11` | `0x66101A26` | 紧凑档溢出层 |
 | 柔光扫掠 | `glass.highlight.sheen` `0xFFFFFFFF` @ `sheenOpacity` 0.07 | `0xFFFFFFFF` @ 0.28 | 浅色靠白色高光更亮一档 |
-| 噪点 | `glass.highlight.noise` `0xFFFFFFFF` @ `noiseOpacity` 0.03，边长 `noiseCell` 4 | `0xFF0B1A2A` @ 0.03，边长 4 | 单次 `drawPoints`，按尺寸缓存 |
-| 上缘高光 | `glass.highlight.specular` `0x5CFFFFFF` | `0xCCFFFFFF` | 与下缘暗边同一条描边渐变 |
-| 下缘暗边 | `glass.highlight.rim` `0x80000712` | `0x1F0B1A2A` | 宽度 `rimWidth` 1（= `sizes.hairline`） |
+| 噪点 | `glass.highlight.noise` `0xFFFFFFFF` @ 0.03，边长 `noiseCell` 4 | `0xFF0B1A2A` @ **0.018**，边长 **5** | 单次 `drawPoints`，按尺寸缓存；浅色更收着，见 §2.2 |
+| 上缘高光 | `glass.highlight.specular` `0x73FFFFFF` | `0xFFFFFFFF` | 描边渐变的第一段，见下方 `_rimStops` |
+| 下缘暗边 | `glass.highlight.rim` `0xA6000308` | `0x380B1A2A` | 描边渐变的第三段；宽度 `rimWidth` 1 |
 
 **结构常量（不属于主题可变视觉值，因此不进令牌）**：`_sheenStops = [0, 0.32, 0.72]`、
-`_sheenTailRatio = 0.35`、`_rimStops = [0, 0.9]`、`_noiseDensity = 0.45`、
-`_minNoiseCell = 2`。它们定义在 `glass_surface.dart` 顶部，改它们等于改材质算法。
+`_sheenTailRatio = 0.35`、`_noiseDensity = 0.45`、`_minNoiseCell = 2`、
+`_rimStops = [0, 0.45, 1]`（竖向三段：上缘高光 → 中段透明 → 下缘暗边）。它们定义在 `glass_surface.dart` 顶部，改它们等于改材质算法。
 
 ### 阴影层级（`glass.elevation`）
 
@@ -121,10 +145,12 @@ ClipRRect(radius)
 | `colors.divider` | `0x1FFFFFFF` | `0x170F172A` | 分隔线 |
 | `colors.textPrimary` | `0xFFF2F6FA` | `0xFF0C1824` | 主文本、数值 |
 | `colors.textSecondary` | `0xFFA7B6C6` | `0xFF4A5A6B` | 次级说明 |
-| `colors.textMuted` | `0xFF74849A` | `0xFF6C7C8C` | 元信息、禁用 |
-| `colors.accent` | `0xFF57C2F5` | `0xFF0A7CBB` | 选中态、主指标、进度 |
-| `colors.accentSoft` | `0x3357C2F5` | `0x1F0A7CBB` | 选中底色、涟漪 |
-| `colors.placeholder` | `0xFF2A3644` | `0xFFDDE6EF` | 骨架条 |
+| `colors.textMuted` | `0xFF93A3B6` | `0xFF5E6E7E` | 元信息、禁用 |
+| `colors.accent` | `0xFF57C2F5` | `0xFF076CA6` | 选中态、主指标、进度 |
+| `colors.accentSoft` | `0x3357C2F5` | `0x240A7CBB` | 选中底色、涟漪 |
+| `colors.skeleton` | `0xFF354454` | `0xFFC9D7E4` | 骨架条（专用，见 §2.2） |
+| `colors.pillSurface` | `0xFF596C82` | `0xFFE7EDF4` | 非就绪状态胶囊底 |
+| `colors.pillBorder` | `0x66FFFFFF` | `0xFF9DB2C7` | 非就绪状态胶囊边（浅色靠边撑出容器） |
 | `colors.statusReady` | `0xFF4ADE80` | `0xFF12A150` | 就绪圆点 |
 | `colors.statusReadySurface` | `0xE61B3328` | `0xFFE4F7EB` | 就绪胶囊底 |
 | `colors.statusReadyBorder` | `0x4D4ADE80` | `0xFFB2E6C6` | 就绪胶囊边 |
@@ -230,8 +256,8 @@ dock 内边距 `xs`，成组元素间隙 `md`，分组之间 `xl`。
 | 底部状态条 `status_strip(_collapsed)` | chrome | `GlassSurface` | `statusStripHeight` / `statusStripCollapsedHeight` | 折叠只切密度，遥测字段不丢 |
 | 遥测 HUD `telemetry_hud` | lens | `GlassSurface(tier: lens)` | `hudMaxWidth` / `radii.panel` / `lensSigma` / `elevation.lens` | 全部指标在窄容器下改堆叠（`metricStackScaleThreshold`） |
 | 视口控制条 | lens | `GlassSurface(tier: lens)` + 圆形 `GlassSurface(strong)` | `controlBarMaxWidth` / `lensSigma` / `elevation.control` | `controlInsets` 由 MainShell 下发，避免压在 dock 上 |
-| 状态胶囊 / 状态标签 | — | `DecoratedBox` | `statusReady*` / `radii.pill` / `statusDot` | 颜色只表达状态，不表达品牌 |
-| 骨架条 | — | `DecoratedBox` | `placeholder` / `placeholderBarHeight` / `radii.pill` | 占位不代表数据 |
+| 状态胶囊 / 状态标签 | — | `DecoratedBox` | 就绪 `statusReady*`；非就绪 `pillSurface` / `pillBorder`；`radii.pill` / `statusDot` | 颜色只表达状态，不表达品牌 |
+| 骨架条 | — | `DecoratedBox` | `skeleton` / `placeholderBarHeight` / `radii.pill` | 占位不代表数据 |
 
 **主题切换** 是唯一的呈现层交互状态，由 `AppThemeController`
 （`theme/app_theme.dart`）经 `AppThemeScope` 下发；它不持有任何业务状态，
@@ -267,6 +293,9 @@ grep -rn "tokens\.effects\|hudSurface\|chromeSurface\|chromeText\|panelShadow\|s
 
 # 3) 静态 chrome 不许挂实时模糊
 flutter test test/main_shell_test.dart --plain-name "static chrome"
+
+# 3b) 可读性/材质/尺度预算（对比度、穿透、骨架、描边两头、栅格、动效量级）
+flutter test test/design_tokens_test.dart
 
 # 4) 全量门禁
 flutter test && dart analyze

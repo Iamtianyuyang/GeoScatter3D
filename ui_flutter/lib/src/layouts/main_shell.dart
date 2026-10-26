@@ -941,7 +941,7 @@ class _PlaceholderBar extends StatelessWidget {
         height: tokens.sizes.placeholderBarHeight,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: tokens.colors.placeholder,
+            color: tokens.colors.skeleton,
             borderRadius: tokens.radii.pillRadius,
           ),
         ),
