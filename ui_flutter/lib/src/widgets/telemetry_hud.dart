@@ -325,65 +325,100 @@ class TelemetryStatusBar extends StatelessWidget {
             textScale > tokens.sizes.metricStackScaleThreshold ||
             constraints.maxWidth < 720;
 
+        // 稿 `.status`：身份与数字组**从左往右连排**，右侧只留 badge。
+        // 上一版把数字推到最右（重心是空的），改靠左时又因为 Flexible + Spacer
+        // 抢宽度溢出 182px。这里的排布是确定性的：数字组用 Expanded 吃剩余宽度，
+        // 且外面套 FittedBox —— 宁可等比缩放也绝不溢出；右侧的通路/LOD
+        // 只在宽度够时出现（阈值来自实测：1100 溢出 35px、1600 才放得下）。
+        final digits = dense
+            ? <Widget>[
+                Text(
+                  '${fps.toStringAsFixed(1)} FPS'
+                  ' · ${formatMs(frameTimeMs)} ms'
+                  ' · ${formatPointCount(visiblePoints)} 点'
+                  ' · 引擎 ${formatMs(renderTimeMs)} ms',
+                  maxLines: 1,
+                  style: tokens.typography.status.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ]
+            : <Widget>[
+                _Stat(
+                  label: 'FPS',
+                  value: fps.toStringAsFixed(1),
+                  accent: colors.accent,
+                ),
+                _Bar(),
+                _Stat(label: '帧耗时', value: '${formatMs(frameTimeMs)} ms'),
+                _Bar(),
+                _Stat(label: '可见点', value: formatPointCount(visiblePoints)),
+                _Bar(),
+                _Stat(
+                  label: '引擎',
+                  value: '${formatMs(renderTimeMs)} ms',
+                  accent: colors.accentWarm,
+                ),
+              ];
+        final showMeta = constraints.maxWidth >= 1200;
+        final showLod = constraints.maxWidth >= 1400;
         return Row(
           children: <Widget>[
-            if (showStatusPill)
-              StatusPill(
-                label: status,
-                isReady: !status.contains('失败') && status.contains('就绪'),
-              )
-            else
-              _StatusLabel(label: status),
-            SizedBox(width: tokens.sizes.statusGapCompact),
-            Flexible(
-              child: Text(
-                compact || !showGpu ? renderPath : '$renderPath · $gpuName',
-                key: const ValueKey('status_render_path'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: typography.meta.copyWith(color: colors.textSecondary),
+            StatusPill(
+              label: status,
+              isReady: !status.contains('失败') && status.contains('就绪'),
+            ),
+            SizedBox(width: tokens.sizes.statusGap),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: digits),
+                ),
               ),
             ),
-            const Spacer(),
-            if (!compact && lodSummary.isNotEmpty)
+            if (showLod && lodSummary.isNotEmpty) ...<Widget>[
+              SizedBox(width: tokens.sizes.statusGapCompact),
               Flexible(
                 child: Text(
                   lodSummary,
                   key: const ValueKey('status_lod'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: typography.meta.copyWith(color: colors.textMuted),
+                ),
+              ),
+            ],
+            if (showMeta) ...<Widget>[
+              SizedBox(width: tokens.sizes.statusGap),
+              Flexible(
+                child: Text(
+                  showLod && lodSummary.isNotEmpty
+                      ? renderPath
+                      : (compact || !showGpu
+                            ? renderPath
+                            : '$renderPath · $gpuName'),
+                  key: const ValueKey('status_render_path'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
                   style: typography.meta.copyWith(color: colors.textSecondary),
                 ),
               ),
-            if (!compact && lodSummary.isNotEmpty)
-              SizedBox(width: tokens.sizes.statusGap),
-            if (dense)
-              Expanded(
+            ] else ...<Widget>[
+              SizedBox(width: tokens.sizes.statusGapCompact),
+              Flexible(
                 child: Text(
-                  '${fps.toStringAsFixed(1)} FPS'
-                  ' · ${formatMs(frameTimeMs)} ms'
-                  ' · ${formatPointCount(visiblePoints)} 点'
-                  ' · 引擎 ${formatMs(renderTimeMs)} ms',
+                  renderPath,
+                  key: const ValueKey('status_render_path'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: typography.status.copyWith(color: colors.textPrimary),
+                  textAlign: TextAlign.end,
+                  style: typography.meta.copyWith(color: colors.textSecondary),
                 ),
-              )
-            else ...<Widget>[
-              _Stat(
-                label: 'FPS',
-                value: fps.toStringAsFixed(1),
-                accent: colors.accent,
-              ),
-              _Bar(),
-              _Stat(label: '帧耗时', value: '${formatMs(frameTimeMs)} ms'),
-              _Bar(),
-              _Stat(label: '可见点', value: formatPointCount(visiblePoints)),
-              _Bar(),
-              _Stat(
-                label: '引擎',
-                value: '${formatMs(renderTimeMs)} ms',
-                accent: colors.accentWarm,
               ),
             ],
           ],
@@ -450,43 +485,6 @@ class _Bar extends StatelessWidget {
   }
 }
 
-/// 状态标签（折叠档：只留圆点 + 文本）。
-class _StatusLabel extends StatelessWidget {
-  const _StatusLabel({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: tokens.sizes.statusDot,
-          height: tokens.sizes.statusDot,
-          decoration: BoxDecoration(
-            color: _isReadyLabel(label)
-                ? tokens.colors.statusReady
-                : tokens.colors.textMuted,
-            shape: BoxShape.circle,
-          ),
-        ),
-        SizedBox(width: tokens.spacing.sm),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: tokens.typography.status.copyWith(
-            color: tokens.colors.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// 就绪/未就绪状态胶囊（稿的 `.badge` 语义：圆点 + 文本 + 极细描边）。
 class StatusPill extends StatelessWidget {
   const StatusPill({super.key, required this.label, required this.isReady});
@@ -538,5 +536,3 @@ class StatusPill extends StatelessWidget {
     );
   }
 }
-
-bool _isReadyLabel(String label) => label.contains('就绪');

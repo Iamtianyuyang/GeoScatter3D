@@ -883,6 +883,21 @@ void main() {
       reason: '滚动后 max Y 必须完整进入可视区，实际 rect=$rect sheet=$sheet',
     );
   });
+
+  testWidgets('状态条数字组靠左连排（稿 .status 判据，D-007）', (tester) async {
+    await _pumpShell(tester, size: const Size(1668, 944));
+    final strip = tester.getRect(find.byKey(const ValueKey('status_strip')));
+    final fps = tester.getRect(find.byKey(const ValueKey('stat_FPS')));
+    final engine = tester.getRect(find.byKey(const ValueKey('stat_引擎')));
+    // 稿：DEMO｜60 FPS｜16.7 ms… 从左侧身份之后就开始排，右侧只留 badge。
+    expect(
+      fps.left - strip.left,
+      lessThan(strip.width * 0.30),
+      reason: '数字组必须靠左连排；实测 fps 起点距条左 ${fps.left - strip.left}px',
+    );
+    expect(engine.left, greaterThan(fps.left), reason: '数字组从左往右递增排列');
+    expect(engine.right, lessThanOrEqualTo(strip.right));
+  });
 }
 
 /// 渲染主壳并返回视口 finder，方便断言"开合浮层不改变视口尺寸"。
