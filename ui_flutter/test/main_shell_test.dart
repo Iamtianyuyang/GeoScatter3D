@@ -822,8 +822,8 @@ void main() {
     // 标准 B 与标准 C 都测到"元素存在但拍不到"（裁图落到视口底色）：
     // 那就是把控件藏到折叠线以下。现在按域逐个断言关键末元素在面板盒内。
     const lastByKey = <String, String>{
-      // 说明框已并入折叠组：折叠状态下最后一个可见元素是「高级」开关
-      'rail_appearance': 'advanced_toggle',
+      // 限制说明必须留在首屏（稿如此），所以折叠态下最后一个可见元素是说明框
+      'rail_appearance': 'notice_box',
       'rail_data': 'btn_应用预算',
       'rail_analysis': 'btn_统计该区域',
     };

@@ -367,19 +367,17 @@ class _AppearancePanelState extends State<AppearancePanel> {
                 ),
               ],
             ),
-            // 说明框收进「高级」组：折叠时不占高度，否则首屏会被顶到折叠线以下
-            //（新增的可见性判据拓到的）。
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: NoticeBox(
-                lede: '按属性列着色暂未开放。',
-                text:
-                    ' 高程/着色列只有索引接口，引擎没有暴露属性名，'
-                    '显示「列 0/列 1」会让人误以为看懂了数据',
-                emphasis: '（限制 §8-2）。',
-              ),
-            ),
           ],
+          // 限制说明留在首屏（稿把它放在可见区，不让用户先展开才看到边界）。
+          // “高级”只折叠两组真正的次要控件，不折叠诚实声明。
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: NoticeBox(
+              lede: '按属性列着色暂未开放。',
+              text: ' 引擎没有暴露属性名，显示「列 0/列 1」会让人误以为看懂了数据',
+              emphasis: '（§8-2）',
+            ),
+          ),
           if (_error != null) ...<Widget>[
             SizedBox(height: tokens.spacing.md),
             InlineError(message: _error!),
