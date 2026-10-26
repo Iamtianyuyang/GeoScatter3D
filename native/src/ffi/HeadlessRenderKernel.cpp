@@ -254,21 +254,12 @@ void HeadlessRenderKernel::ensure_frame_resources(std::size_t bytes) {
      * 不需要 vkInvalidateMappedMemoryRanges：两个候选都要求 COHERENT，
      * 一致性由驱动保证；将来若要改用 cached-非-coherent 堆，必须同步补 invalidate。
      */
-    const VkMemoryPropertyFlags required =
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    auto pick = [&](const VkMemoryPropertyFlags extra) -> std::uint32_t {
-        for (std::uint32_t i = 0; i < mem_props.memoryTypeCount; ++i) {
-            if (!(req.memoryTypeBits & (1u << i))) continue;
-            const VkMemoryPropertyFlags f = mem_props.memoryTypes[i].propertyFlags;
-            if ((f & required) == required && (f & extra) == extra) return i;
-        }
-        return UINT32_MAX;
-    };
-    std::uint32_t mem_type = pick(VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
-    if (mem_type == UINT32_MAX) mem_type = pick(0);
-    if (mem_type == UINT32_MAX) {
+    const std::int32_t chosen =
+        choose_staging_memory_type(req.memoryTypeBits, mem_props);
+    if (chosen < 0) {
         throw std::runtime_error("no host-visible coherent memory for staging");
     }
+    const std::uint32_t mem_type = static_cast<std::uint32_t>(chosen);
 
     VkMemoryAllocateInfo mem_alloc{};
     mem_alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;

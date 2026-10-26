@@ -29,6 +29,48 @@
 namespace gs3d::ffi {
 
 /*
+ * 回读 staging 缓冲的显存类型选择（纯函数，便于单测）。
+ *
+ * 先要 HOST_VISIBLE|HOST_COHERENT|HOST_CACHED；取不到再退回
+ * HOST_VISIBLE|HOST_COHERENT。**回退不是可选项**：实测本机 Intel UHD 770 上
+ * 根本不存在可用的 cached 主机内存类型，默认 CACHED 一定在会在那些机器上直接起不来。
+ *
+ * 为什么要优先 CACHED：这块缓冲只被 vkCmdCopyImageToBuffer 写入、随后由 CPU 整帧
+ * 读走。独显上「VISIBLE|COHERENT 但不带 CACHED」是 write-combined 内存，CPU 读它
+ * 不可缓存不可预取：实测 0.20–0.40 GB/s，而同体积的 cached 内存能跑 7–19 GB/s，
+ * 导致「搬字节」直接压过「画」本身。
+ *
+ * 不需要 vkInvalidateMappedMemoryRanges：两个候选都要求 COHERENT，一致性由驱动保证；
+ * 将来若改用 cached-非-coherent 堆，必须同步补 invalidate。
+ *
+ * @return 选中的类型下标；没有任何可用类型时返回 -1（由调用方显式报错，不得默默回退 0）。
+ */
+[[nodiscard]] inline std::int32_t choose_staging_memory_type(
+    std::uint32_t memory_type_bits,
+    const VkPhysicalDeviceMemoryProperties& props
+) {
+    const VkMemoryPropertyFlags required =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+    const auto pick = [&](const VkMemoryPropertyFlags extra) -> std::int32_t {
+        for (std::uint32_t i = 0; i < props.memoryTypeCount; ++i) {
+            if ((memory_type_bits & (1u << i)) == 0) continue;
+            const VkMemoryPropertyFlags f = props.memoryTypes[i].propertyFlags;
+            if ((f & required) == required && (f & extra) == extra) {
+                return static_cast<std::int32_t>(i);
+            }
+        }
+        return -1;
+    };
+
+    if (const std::int32_t cached = pick(VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        cached >= 0) {
+        return cached;
+    }
+    return pick(0);
+}
+
+/*
  * 无窗口离屏点云渲染内核（单进程 FFI）。
  * 独占 Vulkan 对象；调用方通过互斥串行化（由 Gs3dEngine 渲染线程持有）。
  */

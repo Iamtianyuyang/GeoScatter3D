@@ -320,3 +320,57 @@ TEST_CASE("tile streaming uploads and composes a large bundle") {
     host.stop();
     SUCCEED("tile streaming teardown completed");
 }
+
+TEST_CASE("staging memory type prefers cached host-visible but never requires it",
+          "[memory]") {
+    /*
+     * 选择规则必须是「优先 CACHED、取不到就退回」，两边都不能硬编码：
+     * 实测本机 RTX 4070 上 cached 类型存在（type3），而 Intel UHD 770 上
+     * 「非 device-local 的 cached 主机内存」根本不存在。默认前者会在后者上起不来，
+     * 默认后者就是回读带宽只有 0.20-0.40 GB/s 的那个 bug。
+     */
+    const auto make_props = [](const std::vector<VkMemoryPropertyFlags>& flags) {
+        VkPhysicalDeviceMemoryProperties props{};
+        props.memoryTypeCount = static_cast<std::uint32_t>(flags.size());
+        for (std::size_t i = 0; i < flags.size(); ++i) {
+            props.memoryTypes[i].propertyFlags = flags[i];
+            props.memoryTypes[i].heapIndex = 0;
+        }
+        return props;
+    };
+
+    constexpr VkMemoryPropertyFlags visible_coherent =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    constexpr VkMemoryPropertyFlags cached =
+        visible_coherent | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    constexpr VkMemoryPropertyFlags device_local =
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+
+    // ① 本机独显的真实形状：WC 在前、cached 在后，必须跳过 WC 选 cached。
+    {
+        const auto props = make_props(
+            {device_local, visible_coherent, cached, visible_coherent | device_local});
+        CHECK(gs3d::ffi::choose_staging_memory_type(0b1111u, props) == 2);
+    }
+    // ② 没有 cached 类型的设备：退回第一个 visible|coherent，不能报错。
+    {
+        const auto props =
+            make_props({device_local, visible_coherent, visible_coherent | device_local});
+        CHECK(gs3d::ffi::choose_staging_memory_type(0b111u, props) == 1);
+    }
+    // ③ 被 memoryTypeBits 排除的理想类型不能选（否则分配会失败）。
+    {
+        const auto props = make_props({visible_coherent, cached});
+        CHECK(gs3d::ffi::choose_staging_memory_type(0b01u, props) == 0);
+    }
+    // ④ 完全没有可用类型：返回 -1 让调用方显式失败，不得默默用 0。
+    {
+        const auto props = make_props({device_local, device_local});
+        CHECK(gs3d::ffi::choose_staging_memory_type(0b11u, props) == -1);
+    }
+    // ⑤ 零个类型不越界、不崩。
+    {
+        const auto props = make_props({});
+        CHECK(gs3d::ffi::choose_staging_memory_type(0b1u, props) == -1);
+    }
+}
