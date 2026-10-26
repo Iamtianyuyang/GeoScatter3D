@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../presentation/viewport_controller.dart';
+import 'frame_telemetry.dart';
 import 'gs3d_engine.dart';
 import 'present_surface.dart';
 
@@ -66,10 +67,8 @@ class GeoScatter3dService extends ChangeNotifier
   String _lodSummary = '';
   String _debugStats = '';
   int _frameNumber = 0;
-  int _windowFrames = 0;
   int _lastSequence = 0;
   int? _textureId;
-  int _presentTicks = 0;
   int _presentWidth = 0;
   int _presentHeight = 0;
 
@@ -79,12 +78,12 @@ class GeoScatter3dService extends ChangeNotifier
 
   /// 已下发给引擎的「渲染像素 / 逻辑像素」汇率（避免每帧重复跨 FFI）。
   double _viewScale = 1.0;
-  final Stopwatch _fpsClock = Stopwatch();
-  final Stopwatch _frameClock = Stopwatch();
-  double _fps = 0;
-  double _frameTimeMs = 0;
-  double _renderTimeMs = 0;
   String _gpuName = 'Vulkan GPU';
+
+  /// 帧率/耗时遥测；计时语义全在 FrameTelemetry，本类只转发读数。
+  final FrameTelemetry _telemetry = FrameTelemetry(
+    presentRefreshTicks: kPresentTelemetryTicks,
+  );
 
   @override
   ui.Image? get frame => _frame;
@@ -110,13 +109,13 @@ class GeoScatter3dService extends ChangeNotifier
   @override
   int get frameNumber => _frameNumber;
   @override
-  double get fps => _fps;
+  double get fps => _telemetry.fps;
   @override
-  double get frameTimeMs => _frameTimeMs;
+  double get frameTimeMs => _telemetry.frameTimeMs;
 
   /// 原生渲染线程的帧耗时（毫秒）；与 UI 端解码/绘制解耦。
   @override
-  double get renderTimeMs => _renderTimeMs;
+  double get renderTimeMs => _telemetry.renderTimeMs;
   @override
   String get gpuName => _gpuName;
 
@@ -181,8 +180,7 @@ class GeoScatter3dService extends ChangeNotifier
       }
       _gpuName = _resolveGpuName(engine);
       _ready = true;
-      _fpsClock.start();
-      _frameClock.start();
+      _telemetry.start();
       if (kSurfaceSmoke) {
         unawaited(_runSurfaceSmokeTest(engine));
       }
@@ -246,7 +244,7 @@ class GeoScatter3dService extends ChangeNotifier
       _textureId = id;
       _presentWidth = width;
       _presentHeight = height;
-      _presentTicks = 0;
+      _telemetry.resetPresentTicks();
       debugPrint('[GS3D] 零拷贝呈现已接管: texture=$id ${width}x$height');
       notifyListeners();
     } catch (error) {
@@ -330,12 +328,11 @@ class GeoScatter3dService extends ChangeNotifier
           (lod['source_points'] as num?)?.toInt() ?? _sourcePointCount;
     }
     final fps = (diagnostics['fps'] as num?)?.toDouble() ?? 0;
-    if (fps > 0) {
-      _fps = fps;
-      _frameTimeMs = 1000 / fps;
-    }
     final frameMs = (diagnostics['frame_time_ms'] as num?)?.toDouble() ?? 0;
-    if (frameMs > 0) _renderTimeMs = frameMs;
+    _telemetry.applyEngineDiagnostics(
+      fps: fps,
+      nativeFrameTimeMs: frameMs,
+    );
   }
 
   void _applyLodSummary(Map diagnostics) {
@@ -432,9 +429,8 @@ class GeoScatter3dService extends ChangeNotifier
   @override
   void setPaused(bool paused) {
     _paused = paused;
-    _windowFrames = 0;
-    _fpsClock.reset();
-    _frameClock.reset();
+    // 丢弃当前窗口：跨暂停期算出的 fps 会虚低。
+    _telemetry.resetWindow();
   }
 
   /// 每帧 ticker：零拷贝通路下只推帧 + 周期刷遥测；否则走序号驱动的回读。
@@ -461,8 +457,7 @@ class GeoScatter3dService extends ChangeNotifier
           await _resizePresentSurface(width, height, pixelRatio);
         }
         _engine!.requestFrame();
-        _presentTicks++;
-        if (_presentTicks % kPresentTelemetryTicks == 0) {
+        if (_telemetry.onPresentTick()) {
           _refreshPresentTelemetry();
         }
         return;
@@ -506,21 +501,13 @@ class GeoScatter3dService extends ChangeNotifier
       final previous = _frame;
       _frame = next;
       // 帧间隔反映渲染线程的真实出帧节拍（含 GPU 提交与回读）。
-      _frameTimeMs = _frameClock.elapsedMicroseconds / 1000;
-      _frameClock.reset();
-      _renderTimeMs = _engine!.lastRenderMs;
+      _telemetry.onFramePublished(nativeRenderMs: _engine!.lastRenderMs);
       _frameNumber++;
-      _windowFrames++;
       // LOD 层随视口/预算变化：每 30 帧刷新一次规模读数（避免每帧 JSON 开销）。
       if (_frameNumber % 30 == 0) {
         _pointCount = _engine!.drawnPointCount;
         _sourcePointCount = _engine!.sourcePointCount;
         _refreshLodSummary(_engine!);
-      }
-      if (_fpsClock.elapsedMilliseconds >= 500) {
-        _fps = _windowFrames * 1000000 / _fpsClock.elapsedMicroseconds;
-        _windowFrames = 0;
-        _fpsClock.reset();
       }
       notifyListeners();
       previous?.dispose();
@@ -602,7 +589,7 @@ class GeoScatter3dService extends ChangeNotifier
   void shutdown() {
     if (_disposed) return;
     _disposed = true;
-    _fpsClock.stop();
+    _telemetry.stop();
     final engine = _engine;
     _engine = null;
     _frame?.dispose();
