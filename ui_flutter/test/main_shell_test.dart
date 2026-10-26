@@ -898,6 +898,49 @@ void main() {
     expect(engine.left, greaterThan(fps.left), reason: '数字组从左往右递增排列');
     expect(engine.right, lessThanOrEqualTo(strip.right));
   });
+
+  testWidgets('三档球径下 ±Y 标签必须完整落在球内（D-041）', (tester) async {
+    for (final size in const <Size>[
+      Size(1668, 944), // 球 102
+      Size(860, 910), // 球 90
+      Size(430, 932), // 球 80
+    ]) {
+      await _pumpShell(tester, size: size);
+      final ball = tester.getRect(find.byKey(const ValueKey('axis_gizmo')));
+      for (final axis in <int>[2, 3]) {
+        final label = tester.getRect(find.byKey(ValueKey('gizmo_axis_$axis')));
+        expect(
+          label.left >= ball.left - 0.5 &&
+              label.right <= ball.right + 0.5 &&
+              label.top >= ball.top - 0.5 &&
+              label.bottom <= ball.bottom + 0.5,
+          isTrue,
+          reason: '$size 球径下轴 $axis 标签越出球盒：label=$label ball=$ball',
+        );
+      }
+    }
+  });
+
+  testWidgets('顶栏右组必须贴右内缩（D-042：三个 flex 平分 slack 会留 400px 空洞）', (tester) async {
+    for (final size in const <Size>[
+      Size(1668, 944),
+      Size(860, 910),
+      Size(430, 932),
+    ]) {
+      await _pumpShell(tester, size: size);
+      final bar = tester.getRect(find.byKey(const ValueKey('top_bar')));
+      final right = tester.getRect(
+        find.byKey(const ValueKey('toggle_inspector')),
+      );
+      expect(
+        bar.right - right.right,
+        lessThanOrEqualTo(22),
+        reason:
+            '$size 下三枚图标没贴右内缩，空洞 '
+            '${(bar.right - right.right).toStringAsFixed(0)}px',
+      );
+    }
+  });
 }
 
 /// 渲染主壳并返回视口 finder，方便断言"开合浮层不改变视口尺寸"。

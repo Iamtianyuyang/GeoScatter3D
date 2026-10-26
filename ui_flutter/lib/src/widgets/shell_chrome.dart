@@ -111,98 +111,126 @@ class ShellTopBar extends StatelessWidget {
     return GlassSurface(
       borderRadius: tokens.radii.topBarRadius,
       padding: EdgeInsets.symmetric(
-        horizontal: tokens.spacing.lg,
+        // 稿 `.topbar` 内距 17px，`@620` 收到 11px；之前一律用 spacing.lg(16)，
+        // 412 宽下顶栏右组溢出 6.5px。
+        horizontal: compactBrand
+            ? tokens.sizes.topBarPaddingPhone
+            : tokens.sizes.topBarPadding,
         vertical: tokens.spacing.sm,
       ),
-      child: Row(
-        children: <Widget>[
-          BrandMark(size: brandSize),
-          SizedBox(width: tokens.spacing.md),
-          Flexible(
-            // 顶栏高度是量出来的（66/62/57），不是随文字长高的。200% 字号时
-            // 先弃掉装饰性的副行（SCIENTIFIC VIEWER），保住品牌名可读且不溢出
-            // ——设计稿 §3：优先增高/降级，不强制单行硬挤。
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final scaler = MediaQuery.textScalerOf(context);
-                final nameHeight = scaler.scale(
-                  tokens.typography.shellBrand.fontSize ?? 18,
-                );
-                final subHeight = scaler.scale(
-                  tokens.typography.brand.fontSize ?? 10,
-                );
-                final showSub =
-                    constraints.maxHeight >=
-                    nameHeight + subHeight + tokens.spacing.xs;
-
-                return Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, barBox) {
+          // 左簇只能占“剩余”，不能参与 flex 平分：之前 brand(Flexible) +
+          // breadcrumb(Expanded) + Spacer 三个 flex 各自吃掉一份 slack，
+          // 实测右组图标离条右边界差 416px；只留一个 flex 项时窄档又会溢出。
+          final iconsWidth =
+              tokens.sizes.tapTarget * 3 + tokens.sizes.iconGap * 2;
+          final leftBudget = (barBox.maxWidth - iconsWidth - tokens.spacing.md)
+              .clamp(0.0, 1e9);
+          return Row(
+            children: <Widget>[
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: leftBudget),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(
-                      'GeoScatter 3D',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tokens.typography.shellBrand.copyWith(
-                        fontSize: compactBrand
-                            ? tokens.sizes.brandNamePhone
-                            : tokens.typography.shellBrand.fontSize,
-                        color: tokens.colors.textPrimary,
+                    BrandMark(size: brandSize),
+                    SizedBox(width: tokens.spacing.md),
+                    Flexible(
+                      // 可压缩，但最宽 260：品牌不参与"平分 slack"，只吸收缺口。
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 260),
+                        // 顶栏高度是量出来的（66/62/57），不是随文字长高的：200% 字号时先弃掉
+                        // 装饰性副行（SCIENTIFIC VIEWER），保住品牌名可读且不溢出（稿 §3）。
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final scaler = MediaQuery.textScalerOf(context);
+                            final nameHeight = scaler.scale(
+                              tokens.typography.shellBrand.fontSize ?? 18,
+                            );
+                            final subHeight = scaler.scale(
+                              tokens.typography.brand.fontSize ?? 10,
+                            );
+                            final showSub =
+                                constraints.maxHeight >=
+                                nameHeight + subHeight + tokens.spacing.xs;
+
+                            return Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  'GeoScatter 3D',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.typography.shellBrand.copyWith(
+                                    fontSize: compactBrand
+                                        ? tokens.sizes.brandNamePhone
+                                        : tokens.typography.shellBrand.fontSize,
+                                    color: tokens.colors.textPrimary,
+                                  ),
+                                ),
+                                if (showSub) ...<Widget>[
+                                  SizedBox(height: tokens.spacing.xs / 2),
+                                  Text(
+                                    'SCIENTIFIC VIEWER',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.typography.brand.copyWith(
+                                      fontSize: compactBrand
+                                          ? tokens.sizes.brandSubPhone
+                                          : tokens.typography.brand.fontSize,
+                                      letterSpacing: compactBrand ? 1.6 : 2.3,
+                                      color: tokens.colors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
-                    if (showSub) ...<Widget>[
-                      SizedBox(height: tokens.spacing.xs / 2),
-                      Text(
-                        'SCIENTIFIC VIEWER',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.typography.brand.copyWith(
-                          fontSize: compactBrand
-                              ? tokens.sizes.brandSubPhone
-                              : tokens.typography.brand.fontSize,
-                          letterSpacing: compactBrand ? 1.6 : 2.3,
-                          color: tokens.colors.textMuted,
+                    if (showBreadcrumb) ...<Widget>[
+                      SizedBox(width: tokens.spacing.lg),
+                      Flexible(
+                        child: _Breadcrumb(
+                          domainLabel: domainLabel,
+                          sourceLabel: sourceLabel,
                         ),
                       ),
                     ],
                   ],
-                );
-              },
-            ),
-          ),
-          if (showBreadcrumb) ...<Widget>[
-            SizedBox(width: tokens.spacing.lg),
-            Flexible(
-              child: _Breadcrumb(
-                domainLabel: domainLabel,
-                sourceLabel: sourceLabel,
+                ),
               ),
-            ),
-          ],
-          const Spacer(),
-          GlassIconButton(
-            key: const ValueKey('theme_mode_toggle'),
-            icon: dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-            tooltip: dark ? '切换到浅色' : '切换到深色',
-            onPressed: onToggleTheme,
-          ),
-          SizedBox(width: tokens.sizes.iconGap),
-          GlassIconButton(
-            key: const ValueKey('toggle_diagnostics'),
-            icon: Icons.bar_chart_rounded,
-            tooltip: diagnosticsOpen ? '收起性能诊断' : '展开性能诊断',
-            selected: diagnosticsOpen,
-            onPressed: onToggleDiagnostics,
-          ),
-          SizedBox(width: tokens.sizes.iconGap),
-          GlassIconButton(
-            key: const ValueKey('toggle_inspector'),
-            icon: Icons.tune_rounded,
-            tooltip: inspectorOpen ? '收起检查器' : '展开检查器',
-            selected: inspectorOpen,
-            onPressed: onToggleInspector,
-          ),
-        ],
+              const Spacer(),
+              GlassIconButton(
+                key: const ValueKey('theme_mode_toggle'),
+                icon: dark
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                tooltip: dark ? '切换到浅色' : '切换到深色',
+                onPressed: onToggleTheme,
+              ),
+              SizedBox(width: tokens.sizes.iconGap),
+              GlassIconButton(
+                key: const ValueKey('toggle_diagnostics'),
+                icon: Icons.bar_chart_rounded,
+                tooltip: diagnosticsOpen ? '收起性能诊断' : '展开性能诊断',
+                selected: diagnosticsOpen,
+                onPressed: onToggleDiagnostics,
+              ),
+              SizedBox(width: tokens.sizes.iconGap),
+              GlassIconButton(
+                key: const ValueKey('toggle_inspector'),
+                icon: Icons.tune_rounded,
+                tooltip: inspectorOpen ? '收起检查器' : '展开检查器',
+                selected: inspectorOpen,
+                onPressed: onToggleInspector,
+              ),
+            ],
+          );
+        },
       ),
     );
   }

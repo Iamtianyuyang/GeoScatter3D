@@ -142,6 +142,8 @@ class AppTokens extends ThemeExtension<AppTokens> {
     iconGap: 2,
     brandMarkAngleDegrees: -12,
     statusDividerHeight: 19,
+    topBarPadding: 17,
+    topBarPaddingPhone: 11,
     brandMarkSize: 38,
     brandMarkSizePhone: 33,
     brandNamePhone: 14,
@@ -917,6 +919,8 @@ class AppSizeTokens {
     required this.iconGap,
     required this.brandMarkAngleDegrees,
     required this.statusDividerHeight,
+    required this.topBarPadding,
+    required this.topBarPaddingPhone,
     required this.brandMarkSize,
     required this.brandMarkSizePhone,
     required this.brandNamePhone,
@@ -1027,6 +1031,10 @@ class AppSizeTokens {
   /// 稿 `.mark` 的 -12° 旋转与 `.stat` 分组竖线 `--bar` 高 19。
   final double brandMarkAngleDegrees;
   final double statusDividerHeight;
+
+  /// 稿 `.topbar padding: 0 17px`，`@620` 收成 0 11px。
+  final double topBarPadding;
+  final double topBarPaddingPhone;
   final double brandMarkSize;
   final double brandMarkSizePhone;
   final double brandNamePhone;
@@ -1152,6 +1160,8 @@ class AppSizeTokens {
         b.brandMarkAngleDegrees,
       ),
       statusDividerHeight: mix(a.statusDividerHeight, b.statusDividerHeight),
+      topBarPadding: mix(a.topBarPadding, b.topBarPadding),
+      topBarPaddingPhone: mix(a.topBarPaddingPhone, b.topBarPaddingPhone),
       brandMarkSize: mix(a.brandMarkSize, b.brandMarkSize),
       brandMarkSizePhone: mix(a.brandMarkSizePhone, b.brandMarkSizePhone),
       brandNamePhone: mix(a.brandNamePhone, b.brandNamePhone),

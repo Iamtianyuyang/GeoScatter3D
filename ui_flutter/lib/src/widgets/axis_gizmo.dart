@@ -29,15 +29,24 @@ class AxisGizmo extends StatelessWidget {
   final double? size;
 
   /// 方位标签 -> 原生轴号。顺序即命中顺序，测试逐项对账。
-  static const List<(String label, int axis, Alignment alignment)> poles =
-      <(String, int, Alignment)>[
-        ('+Z', 4, Alignment(0, -0.82)),
-        ('-Z', 5, Alignment(0, 0.82)),
-        ('-X', 0, Alignment(-0.82, 0)),
-        ('+X', 1, Alignment(0.82, 0)),
-        ('-Y', 2, Alignment(0.72, -0.72)),
-        ('+Y', 3, Alignment(-0.72, 0.72)),
+  static const List<(String label, int axis, double dx, double dy)> poles =
+      <(String, int, double, double)>[
+        ('+Z', 4, 0.0, -0.80),
+        ('-Z', 5, 0.0, 0.80),
+        ('-X', 0, -0.80, 0.0),
+        ('+X', 1, 0.80, 0.0),
+        // ±Y 走稿里那两条 42° 斜线。半径随球径缩放（见 _diagonalRadius）：
+        // 之前固定 0.72 在 102 球上刚好，到窄档 90 / 手机 80 标签就被球边切掉。
+        ('-Y', 2, 0.62, -0.62),
+        ('+Y', 3, -0.62, 0.62),
       ];
+
+  /// 斜向极点的有效半径：小球的标签占的相对比例更大，要往里收。
+  static double _diagonalRadius(double diameter) {
+    if (diameter >= 100) return 1.0;
+    if (diameter >= 88) return 0.90;
+    return 0.80;
+  }
 
   static String letterFor(int? axis) => switch (axis) {
     0 => 'X',
@@ -70,7 +79,12 @@ class AxisGizmo extends StatelessWidget {
             GizmoCoreLetter(activeAxis: activeAxis),
             for (final pole in poles)
               Align(
-                alignment: pole.$3,
+                alignment: Alignment(
+                  pole.$3 *
+                      (pole.$3.abs() == 0.62 ? _diagonalRadius(diameter) : 1.0),
+                  pole.$4 *
+                      (pole.$4.abs() == 0.62 ? _diagonalRadius(diameter) : 1.0),
+                ),
                 child: _GizmoPole(
                   key: ValueKey('gizmo_axis_${pole.$2}'),
                   label: pole.$1,
