@@ -7,6 +7,7 @@ import '../presentation/viewport_controller.dart';
 import '../presentation/viewport_debug_config.dart';
 import '../theme/app_tokens.dart';
 import 'glass_surface.dart';
+import 'shell_chrome.dart';
 
 /// 视口只投影服务状态并转发输入；不直接调度原生引擎。
 ///
@@ -68,12 +69,6 @@ class _ViewportCanvasState extends State<ViewportCanvas>
     // 生命周期归持有者：本组件只停止自己的 Ticker 与观察者。
     super.dispose();
   }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _service,
-    builder: (context, child) => _buildViewport(context),
-  );
 
   /// 零拷贝通路优先：有 Flutter 纹理时直接合成引擎交换链（无回读、无上传）；
   /// 否则回退到 RGBA 帧的 RawImage。
@@ -187,8 +182,14 @@ class _ViewportCanvasState extends State<ViewportCanvas>
     );
   }
 
-  /// 相机控制与调试读数共用一层面板材质，避免在内容之上叠加多种浮层风格。
+  /// 调试档（`--dart-define=GS3D_DEBUG_CONTROLS=true`）才渲染的视口浮层。
+  ///
+  /// 生产 UI 的相机操作在 `MainShell` 的视口浮层（复位 / 标准视角 / 诊断），
+  /// 这里只留 Maestro/adb 需要的东西：注入不进 `onScaleUpdate` 的缩放，以及
+  /// 内核瓦片/LOD 选取文本。上一版这里也放了一个"复位相机"，于是屏幕上出现
+  /// 两个复位入口、且样式与主壳浮层不一致——已移除。
   Widget _buildViewportControls(BuildContext context) {
+    if (!kDebugControls) return const SizedBox.shrink();
     final tokens = context.tokens;
     final canControl = _service.ready;
 
@@ -198,50 +199,15 @@ class _ViewportCanvasState extends State<ViewportCanvas>
       required IconData icon,
       required VoidCallback? onPressed,
     }) {
-      return Semantics(
-        button: true,
-        enabled: onPressed != null,
-        label: tooltip,
-        child: Tooltip(
-          message: tooltip,
-          excludeFromSemantics: true,
-          child: SizedBox(
-            width: tokens.sizes.tapTarget,
-            height: tokens.sizes.tapTarget,
-            child: Center(
-              child: GlassSurface(
-                strong: true,
-                borderRadius: BorderRadius.circular(tokens.sizes.tapTarget),
-                shadows: tokens.glass.elevation.control,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    key: key,
-                    onTap: onPressed,
-                    customBorder: const CircleBorder(),
-                    highlightColor: tokens.colors.accentSoft,
-                    splashColor: tokens.colors.accentSoft,
-                    child: SizedBox(
-                      width: tokens.sizes.controlButtonSize,
-                      height: tokens.sizes.controlButtonSize,
-                      child: Icon(
-                        icon,
-                        size: tokens.sizes.controlIconSize,
-                        color: onPressed == null
-                            ? tokens.colors.textMuted
-                            : tokens.colors.textPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+      return GlassIconButton(
+        key: key,
+        icon: icon,
+        tooltip: tooltip,
+        onPressed: onPressed,
       );
     }
 
-    final controls = Align(
+    return Align(
       alignment: Alignment.bottomRight,
       child: Padding(
         padding: EdgeInsets.only(
@@ -255,86 +221,63 @@ class _ViewportCanvasState extends State<ViewportCanvas>
             maxWidth: tokens.sizes.controlBarMaxWidth,
           ),
           child: GlassSurface(
-            tier: GlassTier.lens,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: tokens.spacing.md,
-                vertical: tokens.spacing.xs,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (kDebugControls) ...[
-                    Flexible(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: tokens.sizes.debugStatsMaxWidth,
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.spacing.md,
-                          ),
-                          child: Text(
-                            _service.debugStats.isEmpty
-                                ? 'debug: 等待遥测'
-                                : _service.debugStats,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tokens.typography.meta.copyWith(
-                              color: tokens.colors.textPrimary,
-                            ),
-                          ),
-                        ),
+            key: const ValueKey('viewport_debug_bar'),
+            borderRadius: tokens.radii.cardRadius,
+            padding: EdgeInsets.all(tokens.sizes.fabPadding),
+            shadows: tokens.glass.elevation.lens,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_service.debugStats.isNotEmpty) ...[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: tokens.sizes.debugStatsMaxWidth,
+                    ),
+                    child: Text(
+                      _service.debugStats,
+                      key: const ValueKey('viewport_debug_stats'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.meta.copyWith(
+                        color: tokens.colors.textPrimary,
                       ),
                     ),
-                    SizedBox(width: tokens.spacing.md),
-                    Container(
-                      width: tokens.sizes.hairline,
-                      height: tokens.sizes.controlDividerHeight,
-                      color: tokens.colors.divider,
-                    ),
-                    SizedBox(width: tokens.spacing.md),
-                    actionButton(
-                      key: const ValueKey('camera_zoom_out'),
-                      tooltip: '缩小',
-                      icon: Icons.remove,
-                      onPressed: canControl
-                          ? () => _action('camera.input', {
-                              'scrollY': -kDebugZoomStep,
-                            })
-                          : null,
-                    ),
-                    SizedBox(width: tokens.spacing.sm),
-                    actionButton(
-                      key: const ValueKey('camera_zoom_in'),
-                      tooltip: '放大',
-                      icon: Icons.add,
-                      onPressed: canControl
-                          ? () => _action('camera.input', {
-                              'scrollY': kDebugZoomStep,
-                            })
-                          : null,
-                    ),
-                    SizedBox(width: tokens.spacing.sm),
-                  ],
-                  actionButton(
-                    key: const ValueKey('camera_reset'),
-                    tooltip: '复位相机',
-                    icon: Icons.center_focus_strong,
-                    onPressed: canControl
-                        ? () => _action('camera.reset')
-                        : null,
                   ),
+                  SizedBox(width: tokens.spacing.md),
                 ],
-              ),
+                actionButton(
+                  key: const ValueKey('camera_zoom_out'),
+                  tooltip: '缩小',
+                  icon: Icons.remove_rounded,
+                  onPressed: canControl
+                      ? () => _action('camera.input', {
+                          'scrollY': -kDebugZoomStep,
+                        })
+                      : null,
+                ),
+                SizedBox(width: tokens.sizes.fabGap),
+                actionButton(
+                  key: const ValueKey('camera_zoom_in'),
+                  tooltip: '放大',
+                  icon: Icons.add_rounded,
+                  onPressed: canControl
+                      ? () =>
+                            _action('camera.input', {'scrollY': kDebugZoomStep})
+                      : null,
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
-
-    return widget.embedded ? controls : SafeArea(child: controls);
   }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _service,
+    builder: (context, child) => _buildViewport(context),
+  );
 }
 
 /// 显示引用单独持有，避免服务更换帧到下一次 Widget 重建之间引用失效。

@@ -1,128 +1,285 @@
 import 'package:flutter/material.dart';
+
+import '../presentation/readouts.dart';
+import '../presentation/viewport_controller.dart';
+import '../presentation/viewport_debug_config.dart';
 import '../theme/app_tokens.dart';
 import 'glass_surface.dart';
 
-/// 浅色玻璃测绘仪器风格的实时遥测浮层。
+/// 性能/相机诊断浮层（设计稿 §5「性能详情：独立可展开 HUD，低频更新」）。
+///
+/// 数据来源只有两处，且都是 native 的权威值：
+/// - [ViewportController] 的实时遥测（fps / 帧耗时 / 引擎耗时 / 点数 / LOD）；
+/// - [ViewportController.diagnostics] 的缓存快照（camera / viewport / lod）。
+///
+/// 它是 L3 瞬态浮层：允许一次实时模糊，但必须由用户主动展开，不常驻；
+/// 与检查器（L2）同时打开时全应用动态层数为 2，符合帧预算不变量。
 class TelemetryHud extends StatelessWidget {
-  final double fps;
-  final double frameTimeMs;
-  final double renderTimeMs;
-  final int visiblePoints;
-  final String lodSummary;
-  final String gpuName;
-  final String status;
-  final String renderPath;
+  const TelemetryHud({super.key, required this.service, this.lastAxis});
 
-  const TelemetryHud({
-    super.key,
-    required this.fps,
-    required this.frameTimeMs,
-    this.renderTimeMs = 0,
-    required this.visiblePoints,
-    this.lodSummary = '',
-    this.gpuName = 'Vulkan GPU',
-    this.status = '就绪',
-    this.renderPath = '',
-  });
+  final ViewportController service;
+
+  /// 最近一次生效的导航球轴号（只用于"当前视角"读数显示）。
+  final int? lastAxis;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final colors = tokens.colors;
     final typography = tokens.typography;
-    final isReady = status.contains('就绪');
-    final transport = renderPath.isEmpty ? 'VULKAN' : 'VULKAN · $renderPath';
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: tokens.sizes.hudMaxWidth),
-      child: GlassSurface(
-        key: const Key('telemetry_hud'),
-        tier: GlassTier.lens,
-        padding: EdgeInsets.all(tokens.spacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return ListenableBuilder(
+      listenable: service,
+      builder: (context, child) {
+        final diagnostics = service.diagnostics;
+        final camera = _asMap(diagnostics['camera']);
+        final viewport = _asMap(diagnostics['viewport']);
+        final lod = _asMap(diagnostics['lod']);
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: tokens.sizes.hudMaxWidth),
+          child: GlassSurface(
+            key: const ValueKey('telemetry_hud'),
+            tier: GlassTier.lens,
+            borderRadius: tokens.radii.cardRadius,
+            padding: EdgeInsets.all(tokens.spacing.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'GEOSCATTER 3D',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.brand.copyWith(
-                          color: colors.textPrimary,
-                        ),
+              children: <Widget>[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'DIAGNOSTICS',
+                            style: typography.micro.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spacing.sm),
+                          Text(
+                            service.renderPath,
+                            key: const ValueKey('viewport_render_path'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: typography.meta.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(height: tokens.spacing.sm),
-                      Text(
-                        transport,
-                        key: const ValueKey('viewport_render_path'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.meta.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    SizedBox(width: tokens.spacing.md),
+                    StatusPill(
+                      label: service.status,
+                      isReady: _isReady(service),
+                    ),
+                  ],
                 ),
-                SizedBox(width: tokens.spacing.md),
-                _StatusPill(label: status, isReady: isReady),
+                SizedBox(height: tokens.spacing.lg),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            service.fps.toStringAsFixed(1),
+                            key: const ValueKey('viewport_metrics'),
+                            style: typography.metricHero.copyWith(
+                              color: colors.accent,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spacing.xs),
+                          Text(
+                            'FPS',
+                            style: typography.meta.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: tokens.spacing.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            '${formatMs(service.frameTimeMs)} ms',
+                            style: typography.metric.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spacing.xs),
+                          Text(
+                            '帧耗时',
+                            style: typography.meta.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: tokens.spacing.md),
+                _Divider(),
+                SizedBox(height: tokens.spacing.md),
+                _HudRow(
+                  label: '引擎耗时',
+                  value: '${formatMs(service.renderTimeMs)} ms',
+                  accent: colors.accentWarm,
+                ),
+                _HudRow(
+                  label: '可见 / 源点',
+                  value:
+                      '${formatThousands(service.pointCount)} / '
+                      '${formatThousands(service.sourcePointCount)}',
+                ),
+                _HudRow(
+                  label: 'GPU 等待',
+                  value: '${formatMs(_asDouble(viewport['gpu_wait_ms']))} ms',
+                ),
+                _HudRow(label: '回读', value: _bytes(viewport['readback_bytes'])),
+                _HudRow(
+                  label: '送 UI',
+                  value: '${formatMs(_asDouble(viewport['to_ui_ms']))} ms',
+                ),
+                _Divider(),
+                SizedBox(height: tokens.spacing.md),
+                _HudRow(label: '方位角', value: _angle(camera['azimuth_deg'])),
+                _HudRow(label: '仰角', value: _angle(camera['elevation_deg'])),
+                _HudRow(label: '距离', value: _fixed(camera['distance'], 1)),
+                _HudRow(label: '视场', value: _angle(camera['fov_y_degrees'])),
+                if (lastAxis != null)
+                  _HudRow(label: '当前视角', value: '轴 $lastAxis'),
+                if (lod.isNotEmpty)
+                  _HudRow(
+                    label: 'LOD',
+                    value:
+                        '${_intValue(lod['level_index']) + 1}/'
+                        '${_intValue(lod['level_count'])}',
+                  ),
+                SizedBox(height: tokens.spacing.md),
+                Text(
+                  service.gpuName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.meta.copyWith(color: colors.textMuted),
+                ),
+                if (kDebugControls &&
+                    service.debugStats.isNotEmpty) ...<Widget>[
+                  SizedBox(height: tokens.spacing.sm),
+                  Text(
+                    service.debugStats,
+                    key: const ValueKey('viewport_debug_stats'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: typography.meta.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
               ],
             ),
-            SizedBox(height: tokens.spacing.md),
-            _PrimaryMetrics(fps: fps, frameTimeMs: frameTimeMs),
-            SizedBox(height: tokens.spacing.md),
-            Container(height: tokens.sizes.hairline, color: colors.divider),
-            SizedBox(height: tokens.spacing.md),
-            _SecondaryMetrics(
-              visiblePoints: visiblePoints,
-              renderTimeMs: renderTimeMs,
-            ),
-            SizedBox(height: tokens.spacing.md),
-            Container(height: tokens.sizes.hairline, color: colors.divider),
-            SizedBox(height: tokens.spacing.sm),
-            if (lodSummary.isNotEmpty) ...[
-              Text(
-                lodSummary,
-                key: const ValueKey('viewport_lod'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: typography.meta.copyWith(color: colors.textSecondary),
-              ),
-              SizedBox(height: tokens.spacing.xs),
-            ],
-            Text(
-              gpuName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: typography.meta.copyWith(color: colors.textMuted),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
-  static String _formatPointCount(int value) {
-    final digits = value.abs().toString();
-    final buffer = StringBuffer();
-    for (var index = 0; index < digits.length; index++) {
-      if (index > 0 && (digits.length - index) % 3 == 0) {
-        buffer.write(',');
-      }
-      buffer.write(digits[index]);
-    }
-    return value < 0 ? '-$buffer' : buffer.toString();
+  static bool _isReady(ViewportController service) =>
+      service.ready && service.error == null;
+
+  static Map<String, Object?> _asMap(Object? value) => value is Map
+      ? Map<String, Object?>.from(value)
+      : const <String, Object?>{};
+
+  static double? _asDouble(Object? value) =>
+      value is num ? value.toDouble() : null;
+
+  static int _intValue(Object? value) => value is num ? value.toInt() : 0;
+
+  static String _fixed(Object? value, int digits) =>
+      value is num ? value.toStringAsFixed(digits) : '—';
+
+  static String _angle(Object? value) =>
+      value is num ? '${value.toStringAsFixed(1)}°' : '—';
+
+  static String _bytes(Object? value) {
+    if (value is! num) return '—';
+    final mb = value.toDouble() / (1024 * 1024);
+    return '${mb.toStringAsFixed(1)} MB';
   }
 }
 
-/// 底部状态栏使用的横向遥测投影。
+class _Divider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return Container(
+      height: tokens.sizes.hairline,
+      color: tokens.colors.divider,
+    );
+  }
+}
+
+class _HudRow extends StatelessWidget {
+  const _HudRow({required this.label, required this.value, this.accent});
+
+  final String label;
+  final String value;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: tokens.spacing.sm),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.typography.meta.copyWith(
+                color: tokens.colors.textSecondary,
+              ),
+            ),
+          ),
+          SizedBox(width: tokens.spacing.sm),
+          // 大字号时右侧数字先压缩再截断：浮层宽度是限死的，不许横向溢出。
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                value,
+                style: tokens.typography.rowValue.copyWith(
+                  color: accent ?? tokens.colors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 底部状态条使用的横向遥测投影（稿 `.status`：值 13px + 标签 10px，竖线分组）。
+///
+/// 「左身份 / 右仪表」：身份（状态 + 通路 + GPU）靠左，数字成组靠右，中间留给
+/// LOD；折叠档只留身份与一个数字。
 class TelemetryStatusBar extends StatelessWidget {
   const TelemetryStatusBar({
     super.key,
@@ -136,6 +293,7 @@ class TelemetryStatusBar extends StatelessWidget {
     this.renderPath = '',
     this.compact = false,
     this.showStatusPill = true,
+    this.showGpu = true,
   });
 
   final double fps;
@@ -149,101 +307,83 @@ class TelemetryStatusBar extends StatelessWidget {
   final bool compact;
   final bool showStatusPill;
 
+  /// 窄窗口里 GPU 名会被截成"NVI…"，宁可不显示也不给半截信息。
+  final bool showGpu;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final colors = tokens.colors;
     final typography = tokens.typography;
-    final isReady = status.contains('就绪');
-    final transport = renderPath.isEmpty ? 'VULKAN' : 'VULKAN · $renderPath';
-    final points = TelemetryHud._formatPointCount(visiblePoints);
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(1);
+        // 窄到一定程度或字号放大时，数字退化成一行文本（不截断、不溢出）。
         final dense =
             compact ||
             textScale > tokens.sizes.metricStackScaleThreshold ||
-            constraints.maxWidth < 900;
+            constraints.maxWidth < 720;
+
         return Row(
-          children: [
+          children: <Widget>[
             if (showStatusPill)
-              _StatusPill(label: status, isReady: isReady)
+              StatusPill(
+                label: status,
+                isReady: !status.contains('失败') && status.contains('就绪'),
+              )
             else
-              _StatusLabel(label: status, isReady: isReady),
-            SizedBox(width: tokens.spacing.md),
+              _StatusLabel(label: status),
+            SizedBox(width: tokens.sizes.statusGapCompact),
             Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    transport,
-                    key: const ValueKey('status_render_path'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.meta.copyWith(
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                  if (!dense) ...[
-                    SizedBox(height: tokens.spacing.xs),
-                    Text(
-                      gpuName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: typography.meta.copyWith(color: colors.textMuted),
-                    ),
-                  ],
-                ],
+              child: Text(
+                compact ? renderPath : '$renderPath · $gpuName',
+                key: const ValueKey('status_render_path'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: typography.meta.copyWith(color: colors.textMuted),
               ),
             ),
-            // 左身份 / 右仪表：数字统一靠右成组，中间交给 LOD，读起来才有节奏。
             const Spacer(),
-            if (!dense && lodSummary.isNotEmpty)
+            if (!compact && lodSummary.isNotEmpty)
               Flexible(
                 child: Text(
                   lodSummary,
                   key: const ValueKey('status_lod'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
                   style: typography.meta.copyWith(color: colors.textMuted),
                 ),
               ),
-            SizedBox(width: tokens.spacing.lg),
+            if (!compact && lodSummary.isNotEmpty)
+              SizedBox(width: tokens.sizes.statusGap),
             if (dense)
               Expanded(
                 child: Text(
                   '${fps.toStringAsFixed(1)} FPS'
-                  ' · ${frameTimeMs.toStringAsFixed(2)} ms'
-                  ' · $points 点'
-                  ' · 引擎 ${renderTimeMs > 0 ? renderTimeMs.toStringAsFixed(2) : '--'} ms',
+                  ' · ${formatMs(frameTimeMs)} ms'
+                  ' · ${formatPointCount(visiblePoints)} 点'
+                  ' · 引擎 ${formatMs(renderTimeMs)} ms',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: typography.status.copyWith(color: colors.textPrimary),
                 ),
               )
-            else ...[
-              _InlineTelemetryMetric(
+            else ...<Widget>[
+              _Stat(
                 label: 'FPS',
                 value: fps.toStringAsFixed(1),
-                emphasis: _MetricEmphasis.cool,
+                accent: colors.accent,
               ),
-              SizedBox(width: tokens.spacing.xl),
-              _InlineTelemetryMetric(
-                label: '帧耗时',
-                value: '${frameTimeMs.toStringAsFixed(2)} ms',
-              ),
-              SizedBox(width: tokens.spacing.xl),
-              _InlineTelemetryMetric(label: '可见点', value: points),
-              SizedBox(width: tokens.spacing.xl),
-              _InlineTelemetryMetric(
+              _Bar(),
+              _Stat(label: '帧耗时', value: '${formatMs(frameTimeMs)} ms'),
+              _Bar(),
+              _Stat(label: '可见点', value: formatPointCount(visiblePoints)),
+              _Bar(),
+              _Stat(
                 label: '引擎',
-                value: renderTimeMs > 0
-                    ? '${renderTimeMs.toStringAsFixed(2)} ms'
-                    : '--',
-                emphasis: _MetricEmphasis.warm,
+                value: '${formatMs(renderTimeMs)} ms',
+                accent: colors.accentWarm,
               ),
             ],
           ],
@@ -253,18 +393,70 @@ class TelemetryStatusBar extends StatelessWidget {
   }
 }
 
-class _StatusLabel extends StatelessWidget {
-  const _StatusLabel({required this.label, required this.isReady});
+/// 稿 `.stat`：数字 + 小标签同一基线，组间一条 1×19 竖线（`.bar`）。
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value, this.accent});
 
   final String label;
-  final bool isReady;
+  final String value;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final colors = tokens.colors;
-    final dot = isReady ? colors.statusReady : colors.textMuted;
-    final foreground = isReady ? colors.textPrimary : colors.textSecondary;
+
+    return Padding(
+      padding: EdgeInsets.only(left: tokens.sizes.statusGapCompact),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: <Widget>[
+          Text(
+            value,
+            key: ValueKey('stat_$label'),
+            style: tokens.typography.status.copyWith(
+              color: accent ?? tokens.colors.textPrimary,
+            ),
+          ),
+          SizedBox(width: tokens.spacing.sm),
+          Text(
+            label,
+            style: tokens.typography.meta.copyWith(
+              color: tokens.colors.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Bar extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return Padding(
+      padding: EdgeInsets.only(left: tokens.sizes.statusGapCompact),
+      child: Container(
+        width: tokens.sizes.hairline,
+        height: 19,
+        color: tokens.colors.border,
+      ),
+    );
+  }
+}
+
+/// 状态标签（折叠档：只留圆点 + 文本）。
+class _StatusLabel extends StatelessWidget {
+  const _StatusLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -272,76 +464,30 @@ class _StatusLabel extends StatelessWidget {
         Container(
           width: tokens.sizes.statusDot,
           height: tokens.sizes.statusDot,
-          decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+            color: _isReadyLabel(label)
+                ? tokens.colors.statusReady
+                : tokens.colors.textMuted,
+            shape: BoxShape.circle,
+          ),
         ),
         SizedBox(width: tokens.spacing.sm),
         Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: tokens.typography.status.copyWith(color: foreground),
+          style: tokens.typography.status.copyWith(
+            color: tokens.colors.textPrimary,
+          ),
         ),
       ],
     );
   }
 }
 
-/// 仪表数字的强调级别：冷色=渲染帧率，暖色=引擎侧耗时，其余为中性。
-class _MetricEmphasis {
-  const _MetricEmphasis(this.name);
-
-  static const cool = _MetricEmphasis('cool');
-  static const warm = _MetricEmphasis('warm');
-  static const plain = _MetricEmphasis('plain');
-
-  final String name;
-}
-
-class _InlineTelemetryMetric extends StatelessWidget {
-  const _InlineTelemetryMetric({
-    required this.label,
-    required this.value,
-    this.emphasis = _MetricEmphasis.plain,
-  });
-
-  final String label;
-  final String value;
-  final _MetricEmphasis emphasis;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = tokens.colors;
-    final foreground = switch (emphasis.name) {
-      'cool' => colors.accent,
-      'warm' => colors.accentWarm,
-      _ => colors.textPrimary,
-    };
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: <Widget>[
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: tokens.typography.value.copyWith(color: foreground),
-        ),
-        SizedBox(height: tokens.spacing.xs),
-        Text(
-          label.toUpperCase(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: tokens.typography.micro.copyWith(color: colors.textMuted),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, required this.isReady});
+/// 就绪/未就绪状态胶囊（稿的 `.badge` 语义：圆点 + 文本 + 极细描边）。
+class StatusPill extends StatelessWidget {
+  const StatusPill({super.key, required this.label, required this.isReady});
 
   final String label;
   final bool isReady;
@@ -352,8 +498,12 @@ class _StatusPill extends StatelessWidget {
     final colors = tokens.colors;
     final surface = isReady ? colors.statusReadySurface : colors.pillSurface;
     final border = isReady ? colors.statusReadyBorder : colors.pillBorder;
-    final foreground = isReady ? colors.statusReadyText : colors.textSecondary;
-    final dot = isReady ? colors.statusReady : colors.textMuted;
+    final foreground = isReady
+        ? colors.statusReadyText
+        : (label.contains('失败') ? colors.error : colors.textPrimary);
+    final dot = isReady
+        ? colors.statusReady
+        : (label.contains('失败') ? colors.error : colors.textMuted);
 
     return Container(
       key: const ValueKey('viewport_status'),
@@ -387,202 +537,4 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-class _PrimaryMetrics extends StatelessWidget {
-  const _PrimaryMetrics({required this.fps, required this.frameTimeMs});
-
-  final double fps;
-  final double frameTimeMs;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = tokens.colors;
-    final typography = tokens.typography;
-    final fpsBlock = FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(
-            fps.toStringAsFixed(1),
-            key: const ValueKey('viewport_metrics'),
-            style: typography.metricHero.copyWith(color: colors.accent),
-          ),
-          Padding(
-            padding: EdgeInsets.only(
-              left: tokens.spacing.sm,
-              bottom: tokens.spacing.xs,
-            ),
-            child: Text(
-              'FPS',
-              style: typography.metricUnit.copyWith(
-                color: colors.textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    final frameBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                frameTimeMs.toStringAsFixed(2),
-                style: typography.metric.copyWith(color: colors.textPrimary),
-              ),
-              Padding(
-                padding: EdgeInsets.only(
-                  left: tokens.spacing.xs,
-                  bottom: tokens.spacing.xs,
-                ),
-                child: Text(
-                  'ms',
-                  style: typography.metricUnit.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Text('帧耗时', style: typography.label.copyWith(color: colors.textMuted)),
-      ],
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(1);
-        final stack =
-            textScale > tokens.sizes.metricStackScaleThreshold ||
-            constraints.maxWidth < 180;
-        if (stack) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              fpsBlock,
-              SizedBox(height: tokens.spacing.md),
-              Container(height: tokens.sizes.hairline, color: colors.divider),
-              SizedBox(height: tokens.spacing.md),
-              frameBlock,
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: fpsBlock),
-            SizedBox(width: tokens.spacing.xl),
-            Container(
-              width: tokens.sizes.hairline,
-              height: tokens.sizes.metricDividerHeight,
-              color: colors.divider,
-            ),
-            SizedBox(width: tokens.spacing.xl),
-            Expanded(child: frameBlock),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _SecondaryMetrics extends StatelessWidget {
-  const _SecondaryMetrics({
-    required this.visiblePoints,
-    required this.renderTimeMs,
-  });
-
-  final int visiblePoints;
-  final double renderTimeMs;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = tokens.colors;
-    final points = _TelemetryMetric(
-      label: '可见点',
-      value: TelemetryHud._formatPointCount(visiblePoints),
-    );
-    final engine = renderTimeMs > 0
-        ? _TelemetryMetric(
-            key: const ValueKey('viewport_render_cost'),
-            label: '引擎',
-            value: '${renderTimeMs.toStringAsFixed(2)} ms',
-          )
-        : null;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(1);
-        final stack =
-            engine == null ||
-            textScale > tokens.sizes.metricStackScaleThreshold ||
-            constraints.maxWidth < 180;
-        if (stack) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              points,
-              if (engine != null) ...[
-                SizedBox(height: tokens.spacing.md),
-                Container(height: tokens.sizes.hairline, color: colors.divider),
-                SizedBox(height: tokens.spacing.md),
-                engine,
-              ],
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: points),
-            SizedBox(width: tokens.spacing.xl),
-            Container(
-              width: tokens.sizes.hairline,
-              height: tokens.sizes.metricDividerHeight,
-              color: colors.divider,
-            ),
-            SizedBox(width: tokens.spacing.xl),
-            Expanded(child: engine),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _TelemetryMetric extends StatelessWidget {
-  const _TelemetryMetric({super.key, required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = tokens.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: tokens.typography.label.copyWith(color: colors.textSecondary),
-        ),
-        SizedBox(height: tokens.spacing.xs),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: tokens.typography.value.copyWith(color: colors.textPrimary),
-        ),
-      ],
-    );
-  }
-}
+bool _isReadyLabel(String label) => label.contains('就绪');

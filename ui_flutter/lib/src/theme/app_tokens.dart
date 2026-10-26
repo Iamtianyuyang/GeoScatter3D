@@ -96,6 +96,16 @@ class AppTokens extends ThemeExtension<AppTokens> {
     narrowBreakpoint: 1100,
     shortBreakpoint: 620,
     floatingGap: 23,
+    railTopGap: 27,
+    cardTopGap: 34,
+    gizmoTopGap: 40,
+    cardGap: 25,
+    sideGapWide: 33,
+    sideGapNarrow: 27,
+    fabBottomGap: 29,
+    panelBottomGap: 17,
+    mobileNavGap: 9,
+    mobileNavHeight: 38,
     statusStripHeight: 53,
     statusStripHeightCompact: 47,
     statusStripHeightPhone: 44,
@@ -116,6 +126,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
     buttonHeight: 40,
     fabPadding: 6,
     fabGap: 4,
+    brandMarkSize: 38,
+    brandMarkSizePhone: 33,
+    brandNamePhone: 14,
+    brandSubPhone: 8,
     grabHandleWidth: 40,
     grabHandleHeight: 4,
   );
@@ -807,6 +821,16 @@ class AppSizeTokens {
     required this.narrowBreakpoint,
     required this.shortBreakpoint,
     required this.floatingGap,
+    required this.railTopGap,
+    required this.cardTopGap,
+    required this.gizmoTopGap,
+    required this.cardGap,
+    required this.sideGapWide,
+    required this.sideGapNarrow,
+    required this.fabBottomGap,
+    required this.panelBottomGap,
+    required this.mobileNavGap,
+    required this.mobileNavHeight,
     required this.statusStripHeight,
     required this.statusStripHeightCompact,
     required this.statusStripHeightPhone,
@@ -827,6 +851,10 @@ class AppSizeTokens {
     required this.buttonHeight,
     required this.fabPadding,
     required this.fabGap,
+    required this.brandMarkSize,
+    required this.brandMarkSizePhone,
+    required this.brandNamePhone,
+    required this.brandSubPhone,
     required this.grabHandleWidth,
     required this.grabHandleHeight,
   });
@@ -834,12 +862,8 @@ class AppSizeTokens {
   final double hudMaxWidth;
   final double controlBarMaxWidth;
   final double debugStatsMaxWidth;
-
-  /// 最小可点击尺寸（无障碍下限，不随视觉密度缩小）。
   final double tapTarget;
   final double statusDot;
-
-  /// 1px 线宽：分隔线、玻璃描边。
   final double hairline;
   final double progressStroke;
   final double errorIcon;
@@ -855,27 +879,17 @@ class AppSizeTokens {
   final double edgeInsetCompact;
   final double topInset;
   final double topInsetCompact;
-
-  /// 左侧 rail 的厚度 = railItemWidth + 2 * railPadding（稿 62）。
-  ///
-  /// 面板/概览卡让开的距离由它推出，不允许各拍一个数（见预算测试）。
   final double dockThickness;
   final double railItemWidth;
-
-  /// rail 单项尺寸：高度必须 >= tapTarget，宽度由 dockThickness 反推。
   final double railItemHeight;
   final double railPadding;
   final double railGap;
   final double railIconSize;
   final double contextCardWidth;
-
-  /// 六向导航球直径（稿 102 / 90 / 80 三档）。
   final double gizmoSize;
   final double gizmoSizeCompact;
   final double gizmoSizePhone;
   final double gizmoCoreSize;
-
-  /// 宽屏检查器宽度（稿 340；<=1100 用 [panelWidthNarrow]）。
   final double panelWidth;
   final double panelWidthNarrow;
   final double panelHeightCompact;
@@ -885,21 +899,21 @@ class AppSizeTokens {
   final double panelPaddingY;
   final double panelMaxHeightFactor;
   final double placeholderBarHeight;
-
-  /// 宽度断点：低于此值面板转底部浮层、rail 转底部三段切换。
   final double compactBreakpoint;
-
-  /// 宽度断点：手机档（顶栏与导航球再缩一号）。
   final double phoneBreakpoint;
-
-  /// 宽度断点：低于此值收起左上概览卡（稿 1100）。
   final double narrowBreakpoint;
-
-  /// 高度断点：低于此值状态条默认折叠。
   final double shortBreakpoint;
-
-  /// 浮层与浮层之间的呼吸间隙（稿：顶栏底 88 -> 面板顶 111）。
   final double floatingGap;
+  final double railTopGap;
+  final double cardTopGap;
+  final double gizmoTopGap;
+  final double cardGap;
+  final double sideGapWide;
+  final double sideGapNarrow;
+  final double fabBottomGap;
+  final double panelBottomGap;
+  final double mobileNavGap;
+  final double mobileNavHeight;
   final double statusStripHeight;
   final double statusStripHeightCompact;
   final double statusStripHeightPhone;
@@ -920,6 +934,10 @@ class AppSizeTokens {
   final double buttonHeight;
   final double fabPadding;
   final double fabGap;
+  final double brandMarkSize;
+  final double brandMarkSizePhone;
+  final double brandNamePhone;
+  final double brandSubPhone;
   final double grabHandleWidth;
   final double grabHandleHeight;
 
@@ -974,6 +992,16 @@ class AppSizeTokens {
       narrowBreakpoint: mix(a.narrowBreakpoint, b.narrowBreakpoint),
       shortBreakpoint: mix(a.shortBreakpoint, b.shortBreakpoint),
       floatingGap: mix(a.floatingGap, b.floatingGap),
+      railTopGap: mix(a.railTopGap, b.railTopGap),
+      cardTopGap: mix(a.cardTopGap, b.cardTopGap),
+      gizmoTopGap: mix(a.gizmoTopGap, b.gizmoTopGap),
+      cardGap: mix(a.cardGap, b.cardGap),
+      sideGapWide: mix(a.sideGapWide, b.sideGapWide),
+      sideGapNarrow: mix(a.sideGapNarrow, b.sideGapNarrow),
+      fabBottomGap: mix(a.fabBottomGap, b.fabBottomGap),
+      panelBottomGap: mix(a.panelBottomGap, b.panelBottomGap),
+      mobileNavGap: mix(a.mobileNavGap, b.mobileNavGap),
+      mobileNavHeight: mix(a.mobileNavHeight, b.mobileNavHeight),
       statusStripHeight: mix(a.statusStripHeight, b.statusStripHeight),
       statusStripHeightCompact: mix(
         a.statusStripHeightCompact,
@@ -1003,6 +1031,10 @@ class AppSizeTokens {
       buttonHeight: mix(a.buttonHeight, b.buttonHeight),
       fabPadding: mix(a.fabPadding, b.fabPadding),
       fabGap: mix(a.fabGap, b.fabGap),
+      brandMarkSize: mix(a.brandMarkSize, b.brandMarkSize),
+      brandMarkSizePhone: mix(a.brandMarkSizePhone, b.brandMarkSizePhone),
+      brandNamePhone: mix(a.brandNamePhone, b.brandNamePhone),
+      brandSubPhone: mix(a.brandSubPhone, b.brandSubPhone),
       grabHandleWidth: mix(a.grabHandleWidth, b.grabHandleWidth),
       grabHandleHeight: mix(a.grabHandleHeight, b.grabHandleHeight),
     );

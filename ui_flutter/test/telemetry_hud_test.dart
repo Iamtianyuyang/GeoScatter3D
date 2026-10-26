@@ -3,196 +3,153 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/src/theme/app_tokens.dart';
 import 'package:ui_flutter/src/widgets/telemetry_hud.dart';
 
+import 'support/fake_viewport.dart';
+
+/// 诊断浮层与状态条的投影测试。
+///
+/// 这两个组件现在只接受 [FakeViewport]（真实实现是 GeoScatter3dService），
+/// 断言的核心是「显示的每个数都来自引擎」与「拿不到就显示占位，不显示 0」。
 void main() {
-  testWidgets('TelemetryHud renders all metrics cleanly', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(extensions: const [AppTokens.dark]),
-        home: Scaffold(
-          body: TelemetryHud(
-            fps: 60.0,
-            frameTimeMs: 16.67,
-            renderTimeMs: 12.5,
-            visiblePoints: 10000,
-            gpuName: 'NVIDIA GeForce RTX 4070',
-            status: '就绪',
-          ),
-        ),
-      ),
-    );
-
-    expect(find.byKey(const Key('telemetry_hud')), findsOneWidget);
-    expect(find.text('GEOSCATTER 3D'), findsOneWidget);
-    expect(find.text('60.0'), findsOneWidget);
-    expect(find.text('FPS'), findsOneWidget);
-    expect(find.text('16.67'), findsOneWidget);
-    expect(find.text('ms'), findsOneWidget);
-    expect(find.text('帧耗时'), findsOneWidget);
-    expect(find.text('12.50 ms'), findsOneWidget);
-    expect(find.text('引擎'), findsOneWidget);
-    expect(find.text('10,000'), findsOneWidget);
-    expect(find.text('可见点'), findsOneWidget);
-    expect(find.text('VULKAN'), findsOneWidget);
-    expect(find.text('就绪'), findsOneWidget);
-    expect(find.text('NVIDIA GeForce RTX 4070'), findsOneWidget);
-    // 未传通路时不追加标签（保持既有外观）。
-    expect(find.textContaining('零拷贝纹理'), findsNothing);
-  });
-
-  testWidgets('render path label shows which frame transport is live', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(extensions: const [AppTokens.dark]),
-        home: Scaffold(
-          body: TelemetryHud(
-            fps: 120,
-            frameTimeMs: 8.22,
-            visiblePoints: 72569,
-            status: '就绪',
-            renderPath: '零拷贝纹理',
-          ),
-        ),
-      ),
-    );
-
-    // 真机排障：一眼看出引擎是接管了纹理还是仍在 RGBA 回读。
-    expect(find.text('72,569'), findsOneWidget);
-    expect(find.text('VULKAN · 零拷贝纹理'), findsOneWidget);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(extensions: const [AppTokens.dark]),
-        home: Scaffold(
-          body: TelemetryHud(
-            fps: 40,
-            frameTimeMs: 25,
-            visiblePoints: 72569,
-            status: '就绪',
-            renderPath: 'RGBA 回读',
-          ),
-        ),
-      ),
-    );
-    expect(find.text('VULKAN · RGBA 回读'), findsOneWidget);
-  });
-
-  testWidgets('render cost row is hidden when the engine cannot report it', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(extensions: const [AppTokens.dark]),
-        home: Scaffold(
-          body: TelemetryHud(
-            fps: 60.0,
-            frameTimeMs: 16.67,
-            visiblePoints: 10000,
-            gpuName: 'Vulkan GPU',
-          ),
-        ),
-      ),
-    );
-
-    expect(find.byKey(const ValueKey('viewport_render_cost')), findsNothing);
-  });
-
-  testWidgets('TelemetryHud remains readable at 200% text scale', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(2000, 1800);
-    tester.view.devicePixelRatio = 2;
+  Future<void> pump(
+    WidgetTester tester,
+    Widget child, {
+    AppTokens tokens = AppTokens.dark,
+    TextScaler scaler = TextScaler.noScaling,
+    Size size = const Size(900, 1200),
+    double dpr = 1,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = dpr;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData(extensions: const [AppTokens.dark]),
-        home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-          child: const Scaffold(
-            body: SizedBox(
-              width: 360,
-              child: TelemetryHud(
-                fps: 60,
-                frameTimeMs: 16.67,
-                renderTimeMs: 12.5,
-                visiblePoints: 10000,
-                lodSummary: '1 万 / 100 万 点 · LOD 2/3',
-                gpuName: 'NVIDIA GeForce RTX 4070',
-                status: '就绪',
-                renderPath: '零拷贝纹理',
-              ),
-            ),
+        theme: ThemeData(extensions: [tokens]),
+        home: Scaffold(
+          body: MediaQuery(
+            data: MediaQueryData(textScaler: scaler),
+            child: child,
           ),
         ),
       ),
     );
+    await tester.pumpAndSettle();
+  }
 
+  testWidgets('诊断浮层逐项显示 native 回读的读数', (tester) async {
+    await pump(tester, TelemetryHud(service: FakeViewport()));
+
+    expect(find.byKey(const Key('telemetry_hud')), findsOneWidget);
+    expect(find.text('59.6'), findsOneWidget);
+    expect(find.text('FPS'), findsOneWidget);
+    expect(find.text('16.80 ms'), findsOneWidget, reason: '帧耗时来自遥测');
+    expect(find.text('2.40 ms'), findsOneWidget, reason: '引擎耗时来自渲染线程');
+    expect(find.text('39,000 / 124,000'), findsOneWidget);
+    expect(find.text('5.4 MB'), findsOneWidget, reason: '回读字节来自诊断快照');
+    expect(find.text('0.40 ms'), findsOneWidget, reason: '送 UI 耗时');
+    expect(find.text('32.0°'), findsOneWidget, reason: '相机方位角');
+    expect(find.text('18.0°'), findsOneWidget, reason: '相机仰角');
+    expect(find.text('120.0'), findsOneWidget, reason: '相机距离');
+    expect(find.text('3/6'), findsOneWidget, reason: 'LOD 层级');
+    expect(find.text('零拷贝纹理'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 4070'), findsOneWidget);
+    expect(find.text('就绪'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TelemetryStatusBar renders telemetry in the bottom strip', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1600, 600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(extensions: const [AppTokens.dark]),
-        home: const Scaffold(
-          body: SizedBox(
-            height: 56,
-            child: TelemetryStatusBar(
-              key: ValueKey('telemetry_status_bar'),
-              fps: 125.6,
-              frameTimeMs: 7.96,
-              renderTimeMs: 2.34,
-              visiblePoints: 10000,
-              gpuName: 'Adreno (TM) 650',
-              status: '就绪',
-              renderPath: '零拷贝纹理',
-            ),
-          ),
+  testWidgets('引擎没给读数时显示占位，不显示 0 冒充', (tester) async {
+    await pump(
+      tester,
+      TelemetryHud(
+        service: FakeViewport(
+          ready: false,
+          statusText: '正在初始化…',
+          diagnosticsSnapshot: const <String, Object?>{},
         ),
       ),
+    );
+
+    expect(find.text('正在初始化…'), findsOneWidget);
+    // 没有诊断快照时，相机/LOD/回读一律是 em dash，而不是 0 或 0.00。
+    expect(find.text('—'), findsWidgets);
+    expect(find.text('0.0'), findsNothing);
+    expect(find.text('0.00 ms'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('200% 文字缩放下浮层不溢出', (tester) async {
+    await pump(
+      tester,
+      SizedBox(width: 360, child: TelemetryHud(service: FakeViewport())),
+      scaler: const TextScaler.linear(2),
+      size: const Size(1800, 2400),
+      dpr: 2,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('状态条渲染真实读数（值 + 标签成组）', (tester) async {
+    await pump(
+      tester,
+      const SizedBox(
+        height: 56,
+        child: TelemetryStatusBar(
+          key: ValueKey('telemetry_status_bar'),
+          fps: 125.6,
+          frameTimeMs: 7.96,
+          renderTimeMs: 2.34,
+          visiblePoints: 10000,
+          gpuName: 'Adreno (TM) 650',
+          status: '就绪',
+          renderPath: '零拷贝纹理',
+        ),
+      ),
+      size: const Size(1600, 600),
     );
 
     expect(find.byKey(const ValueKey('telemetry_status_bar')), findsOneWidget);
-    expect(find.text('VULKAN · 零拷贝纹理'), findsOneWidget);
-    expect(find.text('Adreno (TM) 650'), findsOneWidget);
     expect(find.text('125.6'), findsOneWidget);
     expect(find.text('7.96 ms'), findsOneWidget);
-    expect(find.text('10,000'), findsOneWidget);
     expect(find.text('2.34 ms'), findsOneWidget);
+    expect(find.text('1.0 万'), findsOneWidget, reason: '点数用中文规模');
+    expect(find.textContaining('零拷贝纹理'), findsOneWidget);
+    expect(find.textContaining('Adreno (TM) 650'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('hud is a real-blur lens that degrades with the token switch', (
-    tester,
-  ) async {
-    Future<bool> blurs(AppTokens tokens) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(extensions: [tokens]),
-          home: Scaffold(
-            body: TelemetryHud(
-              fps: 60,
-              frameTimeMs: 16.67,
-              visiblePoints: 10000,
-              status: '就绪',
-            ),
-          ),
+  testWidgets('折叠状态条信息等价（不丢 FPS 与通路）', (tester) async {
+    await pump(
+      tester,
+      const SizedBox(
+        height: 34,
+        child: TelemetryStatusBar(
+          key: ValueKey('telemetry_status_bar'),
+          fps: 125.6,
+          frameTimeMs: 7.96,
+          renderTimeMs: 2.34,
+          visiblePoints: 10000,
+          status: '就绪',
+          renderPath: 'RGBA 回读',
+          compact: true,
         ),
-      );
+      ),
+      size: const Size(420, 200),
+    );
+
+    expect(find.textContaining('125.6 FPS'), findsOneWidget);
+    expect(find.textContaining('7.96 ms'), findsOneWidget);
+    expect(find.textContaining('引擎 2.34 ms'), findsOneWidget);
+    expect(find.textContaining('RGBA 回读'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('浮层是 lens 层，随降级开关一起退成静态玻璃', (tester) async {
+    Future<bool> blurs(AppTokens tokens) async {
+      await pump(tester, TelemetryHud(service: FakeViewport()), tokens: tokens);
       final found = find.byType(BackdropFilter).evaluate().isNotEmpty;
-      await tester.pumpWidget(const SizedBox.shrink());
       return found;
     }
 
     expect(AppTokens.dark.glass.blur.realBlur, isTrue);
-    expect(AppTokens.light.glass.blur.realBlur, isTrue);
     expect(await blurs(AppTokens.dark), isTrue);
 
     final degraded = AppTokens.dark.copyWith(

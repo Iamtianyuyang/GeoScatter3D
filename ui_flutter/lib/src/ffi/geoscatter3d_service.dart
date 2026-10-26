@@ -66,6 +66,9 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   String _lodSummary = '';
   String _debugStats = '';
   Map<String, Object?> _diagnostics = const {};
+
+  /// 数据集名称：只有 native 的 state 里带回来的 path 才算"知道名字"。
+  String? _datasetPath;
   int _frameNumber = 0;
   int _lastSequence = 0;
   int? _textureId;
@@ -81,6 +84,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   String _gpuName = 'Vulkan GPU';
 
   /// 帧率/耗时遥测；计时语义全在 FrameTelemetry，本类只转发读数。
+  bool _bootLoadedSample = false;
   final FrameTelemetry _telemetry = FrameTelemetry(
     presentRefreshTicks: kPresentTelemetryTicks,
   );
@@ -137,6 +141,20 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   @override
   String get status => _error != null ? '引擎失败' : (_ready ? '就绪' : '正在初始化...');
 
+  /// 概览卡/面包屑用的数据集名（见契约文档：引擎诊断没有名称字段，这里不猜）。
+  @override
+  String get datasetLabel {
+    if (!ready) return _error != null ? '引擎不可用' : '正在初始化…';
+    final hasData = diagnostics['has_dataset'];
+    if (hasData == false) return '未加载';
+    final path = _datasetPath;
+    if (path != null) return _baseName(path);
+    // 视口里确实有点云，但不是本 UI 装载的（TCP / MCP 加载），如实说明。
+    return kBenchDatasetPath.isNotEmpty
+        ? _baseName(kBenchDatasetPath)
+        : (_bootLoadedSample ? '内置示例' : '外部加载（名称未知）');
+  }
+
   @override
   Future<void> initialize({bool loadSample = true}) async {
     if (_started || _disposed) return;
@@ -163,6 +181,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       }
       if (kBenchDatasetPath.isNotEmpty) {
         // 真机/桌面基准：加载真实 bundle（可能带 LOD + tile sidecar）。
+        _datasetPath = kBenchDatasetPath;
         final rc = engine.loadDataset(kBenchDatasetPath);
         if (rc != 0) {
           throw StateError('数据集加载失败 ($rc): ${engine.lastError}');
@@ -173,8 +192,12 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         if (rc != 0) {
           throw StateError('合成基准数据加载失败: ${engine.lastError}');
         }
-      } else if (loadSample && engine.loadSample() != 0) {
-        throw StateError('样例点云加载失败: ${engine.lastError}');
+      } else if (loadSample) {
+        _bootLoadedSample = true;
+        if (engine.loadSample() != 0) {
+          _bootLoadedSample = false;
+          throw StateError('样例点云加载失败: ${engine.lastError}');
+        }
       }
       _sourcePointCount = engine.sourcePointCount;
       _pointCount = engine.drawnPointCount;
@@ -597,7 +620,15 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         message: '参数 $bad 必须是有限值',
       );
     }
-    return ActionOutcome.fromEnvelope(_engine!.executeAction(action, params));
+    final outcome = ActionOutcome.fromEnvelope(
+      _engine!.executeAction(action, params),
+    );
+    // 只看 native 回读的 state：目前只有 dataset.load 的 state 带 path，
+    // 因此"知道名字"当且仅当引擎亲自告诉过我们路径。不按动作名分支，
+    // 卸载后 has_dataset 变 false，[datasetLabel] 自然回到"未加载"。
+    final path = outcome.state['path'];
+    if (outcome.ok && path is String && path.isNotEmpty) _datasetPath = path;
+    return outcome;
   }
 
   /// [invoke] 的抛异常便捷壳：手势/滚轮这类不消费回包的调用用它。
@@ -617,6 +648,13 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       default:
         throw StateError(message);
     }
+  }
+
+  static String _baseName(String path) {
+    final normalized = path.replaceAll(r'', '/');
+    final index = normalized.lastIndexOf('/');
+    final name = index >= 0 ? normalized.substring(index + 1) : normalized;
+    return name.isEmpty ? path : name;
   }
 
   /// 递归找第一个非有限数值（数组参数如 `camera.look_at.position` 也要拦住）。

@@ -136,9 +136,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('viewport control bar is glass chrome, not a hardcoded panel', (
-    tester,
-  ) async {
+  testWidgets('视口本体不含 chrome：相机操作只在主壳浮层里有一份', (tester) async {
     final service = GeoScatter3dService(engine: FakeEngine());
     addTearDown(service.dispose);
     await service.initialize();
@@ -149,15 +147,14 @@ void main() {
         home: Scaffold(body: ViewportCanvas(service: service, embedded: true)),
       ),
     );
+    await tester.pump();
 
-    final lenses = tester
-        .widgetList<GlassSurface>(find.byType(GlassSurface))
-        .where((surface) => surface.tier == GlassTier.lens)
-        .toList();
-    expect(lenses, hasLength(1), reason: '视口只保留一条玻璃控制浮层');
-    // lensSigma > 0 且开关打开时才允许实时模糊，且只有一层。
-    expect(find.byType(BackdropFilter), findsOneWidget);
-    expect(AppTokens.dark.glass.blur.lensSigma, greaterThan(0));
+    // 上一版这里既有一条 lens 玻璃控制条、又有一个"复位相机"，与主壳浮层重复
+    // 且多占一个实时模糊配额。现在生产档视口只有画面，没有第二套控件。
+    expect(find.byType(GlassSurface), findsNothing);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byKey(const ValueKey('camera_reset')), findsNothing);
+    expect(find.byKey(const ValueKey('viewport_debug_bar')), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

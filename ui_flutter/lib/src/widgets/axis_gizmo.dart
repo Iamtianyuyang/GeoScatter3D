@@ -1,0 +1,238 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../theme/app_theme.dart';
+import '../theme/app_tokens.dart';
+
+/// 六向导航球：点哪个轴，相机就站到那个轴的方向上。
+///
+/// 轴号与语义**必须与 native 一致**（`HeadlessRenderKernel::gizmo_axis`）：
+/// `0=-X 1=+X 2=-Y 3=+Y 4=+Z(顶) 5=-Z(底)`，不自行交换正负（设计稿 §9）。
+/// 视觉取自参考图的 `.axis`：圆盘 + 十字斜线 + 中心球，四个基本方位落在
+/// 上下左右，±Y 走 42° 斜线（斜线在稿里就是深度轴的表达）。
+class AxisGizmo extends StatelessWidget {
+  const AxisGizmo({
+    super.key,
+    required this.onAxis,
+    this.activeAxis,
+    this.enabled = true,
+    this.size,
+  });
+
+  /// 点击某个方位时回调原生轴号（0..5）。
+  final ValueChanged<int> onAxis;
+
+  /// 最近一次生效的轴号，只用于中心球的字母显示。
+  final int? activeAxis;
+  final bool enabled;
+  final double? size;
+
+  /// 方位标签 -> 原生轴号。顺序即命中顺序，测试逐项对账。
+  static const List<(String label, int axis, Alignment alignment)> poles =
+      <(String, int, Alignment)>[
+        ('+Z', 4, Alignment(0, -0.82)),
+        ('-Z', 5, Alignment(0, 0.82)),
+        ('-X', 0, Alignment(-0.82, 0)),
+        ('+X', 1, Alignment(0.82, 0)),
+        ('-Y', 2, Alignment(0.6, -0.6)),
+        ('+Y', 3, Alignment(-0.6, 0.6)),
+      ];
+
+  static String letterFor(int? axis) => switch (axis) {
+    0 => 'X',
+    1 => 'X',
+    2 => 'Y',
+    3 => 'Y',
+    4 => 'Z',
+    5 => 'Z',
+    _ => 'Z',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final diameter = size ?? tokens.sizes.gizmoSize;
+
+    return Semantics(
+      label: '导航球',
+      child: SizedBox(
+        width: diameter,
+        height: diameter,
+        child: Stack(
+          alignment: Alignment.center,
+          children: <Widget>[
+            CustomPaint(
+              size: Size.square(diameter),
+              painter: _GizmoPainter(tokens: tokens),
+            ),
+            // 中心字母：最近一次生效的轴（稿的 `.core` 里那个 Z）。
+            GizmoCoreLetter(activeAxis: activeAxis),
+            for (final pole in poles)
+              Align(
+                alignment: pole.$3,
+                child: _GizmoPole(
+                  key: ValueKey('gizmo_axis_${pole.$2}'),
+                  label: pole.$1,
+                  enabled: enabled,
+                  onTap: () => onAxis(pole.$2),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GizmoPole extends StatelessWidget {
+  const _GizmoPole({
+    super.key,
+    required this.label,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    // 命中区不小于 32（稿的标签本身只有 ~14px），并用 Semantics 暴露轴名。
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '视角 $label',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: EdgeInsets.all(tokens.spacing.sm),
+          child: Text(
+            label,
+            style: tokens.typography.metricUnit.copyWith(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: enabled
+                  ? tokens.colors.textPrimary
+                  : tokens.colors.textMuted,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GizmoPainter extends CustomPainter {
+  const _GizmoPainter({required this.tokens});
+
+  final AppTokens tokens;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final center = rect.center;
+    final radius = size.width / 2;
+    final ramps = tokens.glass.ramps;
+
+    // 底盘：稿是 radial-gradient(circle at 32% 26%, 高光 -> 主体)。
+    final plate = Paint()
+      ..shader = RadialGradient(
+        center: Alignment(-0.36, -0.48),
+        colors: <Color>[
+          tokens.colors.textPrimary.withValues(alpha: 0.13),
+          tokens.colors.viewport.withValues(alpha: 0.20),
+        ],
+        stops: const <double>[0, 1],
+      ).createShader(rect);
+    canvas.drawCircle(center, radius, plate);
+
+    // 深度轴两条斜线（稿 `.line` rotate(±42deg)）。
+    final line = Paint()
+      ..color = tokens.colors.border
+      ..strokeWidth = tokens.sizes.hairline;
+    for (final angle in <double>[42, -42]) {
+      final vector =
+          Offset(
+            math.cos(angle * math.pi / 180),
+            math.sin(angle * math.pi / 180),
+          ) *
+          radius *
+          0.62;
+      canvas.drawLine(center - vector, center + vector, line);
+    }
+
+    // 外圈描边。
+    canvas.drawCircle(
+      center,
+      radius - tokens.sizes.hairline / 2,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = tokens.sizes.hairline
+        ..color = tokens.colors.border,
+    );
+
+    // 中心球：渐变 + 一圈光晕 + 高光描边（稿 `.core`）。
+    final coreRadius = tokens.sizes.gizmoCoreSize / 2;
+    canvas.drawCircle(
+      center,
+      coreRadius + tokens.spacing.xs + 1,
+      Paint()..color = ramps.gizmoHalo,
+    );
+    final coreRect = Rect.fromCircle(center: center, radius: coreRadius);
+    canvas.drawCircle(
+      center,
+      coreRadius,
+      Paint()..shader = ramps.gizmoCore.createShader(coreRect),
+    );
+    canvas.drawCircle(
+      center,
+      coreRadius - tokens.sizes.hairline,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = tokens.sizes.hairline * 2
+        ..color = ramps.gizmoRim,
+    );
+    canvas.drawCircle(
+      center,
+      coreRadius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = tokens.sizes.hairline
+        ..color = tokens.colors.border,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GizmoPainter oldDelegate) => oldDelegate.tokens != tokens;
+}
+
+/// 中心球上的字母：跟随最近一次生效的轴。
+class GizmoCoreLetter extends StatelessWidget {
+  const GizmoCoreLetter({super.key, required this.activeAxis});
+
+  final int? activeAxis;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+
+    return IgnorePointer(
+      child: Center(
+        child: AnimatedDefaultTextStyle(
+          duration: resolveMotion(context, tokens.motion.fast),
+          style: tokens.typography.metricUnit.copyWith(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: tokens.colors.textPrimary,
+          ),
+          child: Text(AxisGizmo.letterFor(activeAxis)),
+        ),
+      ),
+    );
+  }
+}

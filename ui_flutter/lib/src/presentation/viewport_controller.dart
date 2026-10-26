@@ -38,6 +38,14 @@ abstract class ViewportController implements Listenable {
   /// 当前取帧通路的展示名（HUD/诊断用）。
   String get renderPath;
 
+  /// 当前数据集的可读名称（概览卡与面包屑尾节点用）。
+  ///
+  /// 引擎诊断里**没有**数据集名称字段（只有 `has_dataset`），因此这里反映的是
+  /// "本 UI 通过哪个动作装载了什么"：内置示例 / 文件名 / `未加载`；若引擎里有
+  /// 数据但不是本 UI 装的（例如通过 TCP 或 MCP 加载），如实显示为
+  /// `外部加载（名称未知）`，不猜一个名字冒充真实读数。
+  String get datasetLabel;
+
   int get frameNumber;
 
   /// 当前绘制点数。

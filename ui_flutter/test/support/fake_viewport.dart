@@ -1,0 +1,113 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:ui_flutter/src/presentation/viewport_controller.dart';
+
+/// 一次 invoke 的记录（动作名 + 原样下发的参数）。
+class ActionCall {
+  ActionCall(this.action, this.params);
+
+  final String action;
+  final Map<String, Object?> params;
+}
+
+/// [ViewportController] 的内存替身：widget 测试用它观察动作与回读，
+/// 不需要真的起 Vulkan 引擎。
+class FakeViewport extends ChangeNotifier implements ViewportController {
+  FakeViewport({
+    this.ready = true,
+    this.diagnosticsSnapshot,
+    this.failure,
+    this.datasetLabelText = 'terrain.gs3d',
+    this.statusText,
+  });
+
+  final List<ActionCall> calls = <ActionCall>[];
+  @override
+  final bool ready;
+  final ActionOutcome? failure;
+  final String datasetLabelText;
+  final String? statusText;
+  Map<String, Object?>? diagnosticsSnapshot;
+
+  @override
+  ActionOutcome invoke(
+    String action, [
+    Map<String, Object?> params = const {},
+  ]) {
+    calls.add(ActionCall(action, Map<String, Object?>.of(params)));
+    return failure ?? const ActionOutcome(ok: true, state: {'applied': true});
+  }
+
+  @override
+  void executeAction(String action, [Map<String, Object?> params = const {}]) =>
+      invoke(action, params);
+
+  @override
+  Map<String, Object?> get diagnostics =>
+      diagnosticsSnapshot ??
+      const <String, Object?>{
+        'has_dataset': true,
+        'camera': {
+          'azimuth_deg': 32.0,
+          'elevation_deg': 18.0,
+          'distance': 120.0,
+          'fov_y_degrees': 60.0,
+        },
+        'viewport': {
+          'width': 1600,
+          'height': 900,
+          'gpu_wait_ms': 1.2,
+          'to_ui_ms': 0.4,
+          'readback_bytes': 5662310,
+        },
+        'render': {
+          'point_size': 1.5,
+          'colormap_index': 6,
+          'point_shape': 1,
+          'value_clip_enabled': false,
+        },
+        'lod': {'level_index': 2, 'level_count': 6},
+      };
+
+  @override
+  String get datasetLabel => datasetLabelText;
+  @override
+  String? get error => null;
+  @override
+  double get fps => 59.6;
+  @override
+  double get frameTimeMs => 16.8;
+  @override
+  double get renderTimeMs => 2.4;
+  @override
+  ui.Image? get frame => null;
+  @override
+  int get frameNumber => 128;
+  @override
+  String get gpuName => 'NVIDIA GeForce RTX 4070';
+  @override
+  String get lodSummary => '12.4 万 / 3.9 万 点';
+  @override
+  int get pointCount => 39000;
+  @override
+  int get sourcePointCount => 124000;
+  @override
+  String get renderPath => '零拷贝纹理';
+  @override
+  String get status => statusText ?? (ready ? '就绪' : '正在初始化…');
+  @override
+  String get debugStats => '';
+  @override
+  int? get textureId => 3;
+  @override
+  Future<void> initialize({bool loadSample = true}) async {}
+  @override
+  void renderNextFrame() {}
+  @override
+  void requestSize(ui.Size size, {double pixelRatio = 1.0}) {}
+  @override
+  void setPaused(bool paused) {}
+  @override
+  void shutdown() {}
+}
