@@ -155,6 +155,17 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
                 }) == 0);
     }
 
+    /*
+     * 基准必须显式强制每帧都画：否则静止跳帧会让它“没活干也拿到一串数字”，
+     * 而 no_frame 拓不到这种情况（见下面 skip_eligible 探针的注释）。
+     * 断言 force_render 下 skip_eligible 必须始终为 0，防止开关失效后失真。
+     */
+    const bool force_render = true;
+    REQUIRE(host.invoke([force_render](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                kernel.set_always_render(force_render);
+                return 0;
+            }) == 0);
+
     // 回读一帧需要的缓冲：留 4 倍余量，避免 view_scale 之类改动把测试挤爆。
     std::vector<std::uint8_t> buffer(
         static_cast<std::size_t>(config.width) * config.height * 4u * 4u);
@@ -169,6 +180,7 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
     int skipped = 0;
     int no_frame = 0;
     int ui_reads = 0;
+    int skip_eligible = 0;
 
     for (int i = 0; i < kWarmupFrames + kMeasuredFrames; ++i) {
         REQUIRE(host.request_frame() == 0);
@@ -208,6 +220,17 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
             to_ui_ms.push_back(host.last_to_ui_ms());
         }
         total_ms.push_back(frame_ms);
+        /*
+         * 跳帧探针（永久字段 skip_eligible）：问内核“画完这一帧后，下一帧可不可跳过”。
+         * 为什么需要它：EngineHost 跳过渲染时不会刷新 last_render_ms，
+         * 而基准的 no_frame 判据看的是“这一跳耗时>0”——静止跳帧下它会保留
+         * 上一帧的正数，于是“根本没画”会被当成“画得很快”悄悄通过。
+         */
+        skip_eligible += host.invoke([&](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                         return kernel.can_skip_frame() ? 1 : 0;
+                     }) == 1
+                     ? 1
+                     : 0;
         REQUIRE(host.invoke([&](gs3d::ffi::HeadlessRenderKernel& kernel) {
                     const auto viewport = kernel.viewport_state();
                     gpu_ms.push_back(viewport.gpu_wait_ms);
@@ -223,6 +246,12 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
     // 屏障后仍一帧都没出，就是通路真的坏了，不能拿部分样本继续算中位数。
     CHECK(no_frame == 0);
     CHECK(ui_reads > 0);
+    /*
+     * 强制出帧开着时，内核一次都不应该“判定可跳过”。
+     * 不为 0 说明 set_always_render 失效——那本用例会开始统计“根本没画”的帧，
+     * 读数会好看但毫无意义，所以在这里直接变红。
+     */
+    CHECK(skip_eligible == 0);
     REQUIRE_FALSE(read_ms.empty());
     REQUIRE(readback_bytes > 0);
 
@@ -246,6 +275,7 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
         "min_total_ms=%.3f min_gpu_ms=%.3f min_read_ms=%.3f "
         "start_ms=%.1f load_ms=%.1f first_frame_ms=%.3f "
         "warmup=%d points=%llu budget=%llu "
+        "skip_eligible=%d always_render=%d "
         "ui_reads=%d no_frame=%d\n",
         total_ms.size(), static_cast<unsigned long long>(readback_bytes),
         static_cast<unsigned long long>(drawn_points), med_total, med_gpu,
@@ -257,6 +287,7 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
             std::getenv("GS3D_BENCH_BUDGET")
                 ? std::strtoull(std::getenv("GS3D_BENCH_BUDGET"), nullptr, 10)
                 : 0ULL),
+        skip_eligible, force_render ? 1 : 0,
         ui_reads, no_frame);
     std::fflush(stdout);
     (void)skipped;
@@ -273,4 +304,96 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
     if (med_gpu > 0.05) {
         CHECK(med_read <= med_gpu * 8.0);
     }
+}
+
+/*
+ * 静止跳帧的门控行为（B2 的功能判据，与性能数字分开测）。
+ *
+ * 要证明的是两件事，缺一都会造成严重故障：
+ *   1) 画面没变时确实可以不画（否则 78.7% 空闲 CPU 省不掉）；
+ *   2) 任何一次变更都必须立刻取消这个"可以不画"（否则画面冻结 —— 用户表现为
+ *      "转不动/调了没反应"，比慢一百倍更糟）。
+ * 因此每个会改变输出的入口都要被断言覆盖是不现实的（24 个），
+ * 这里挑三类代表：数据集、相机、渲染参数；完整覆盖由
+ * EngineHostTests 的静态守卫（每个公开可变方法必须 touch_scene 或显式豁免）兜底。
+ */
+TEST_CASE("idle frame skip engages when nothing changes and disarms on change") {
+    gs3d::ffi::EngineHost host;
+    gs3d::ffi::HeadlessRenderKernel::Config config;
+    config.width = 320;
+    config.height = 200;
+    const std::filesystem::path shader_dir(GS3D_TEST_SHADER_DIR);
+    if (std::filesystem::exists(shader_dir / "point.vert.spv")) {
+        config.shader_dir = shader_dir.string();
+    }
+    if (host.start(config) != 0) {
+        WARN("skip [perf]: no Vulkan runtime on this machine; last_error="
+             << host.last_error());
+        return;
+    }
+
+    const auto frames_rendered = [&host] {
+        return host.invoke([&](gs3d::ffi::HeadlessRenderKernel& kernel) {
+            return static_cast<int>(kernel.viewport_state().frames_rendered);
+        });
+    };
+    const auto can_skip = [&host] {
+        return host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                   return kernel.can_skip_frame() ? 1 : 0;
+               }) == 1;
+    };
+
+    // 明确关掉强制出帧：本用例测的就是门控本身。
+    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                kernel.set_always_render(false);
+                return 0;
+            }) == 0);
+    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                return kernel.load_synthetic(2000);
+            }) == 0);
+
+    REQUIRE(host.request_frame() == 0);
+    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
+    const int after_first = frames_rendered();
+    CHECK(after_first >= 1);
+    CHECK(can_skip());  // 画完且无变更 → 允许跳过
+
+    // 再要一帧：应当被跳过，帧计数不前进。
+    REQUIRE(host.request_frame() == 0);
+    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
+    CHECK(frames_rendered() == after_first);
+
+    /*
+     * 三类变更各自都必须立刻取消"可以不画"。
+     * 这里刻意不共用一个循环：漏掉任何一类的失效原因都不同
+     * （数据集=换内容，相机=换视点，渲染参数=换外观），报错时要能分辨。
+     */
+    SECTION("dataset change disarms skip") {
+        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                    return kernel.load_synthetic(4000);
+                }) == 0);
+    }
+    SECTION("camera change disarms skip") {
+        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+                    return kernel.camera_input(3.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+                }) == 0);
+    }
+    SECTION("render parameter change disarms skip") {
+        host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+            kernel.set_point_size(3.0f);
+            return 0;
+        });
+    }
+    SECTION("background change disarms skip") {
+        host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
+            kernel.set_background(0.2f, 0.3f, 0.4f, 1.0f);
+            return 0;
+        });
+    }
+    CHECK_FALSE(can_skip());
+
+    // 而且"不可跳过"必须真的变成新帧，不只是标志位。
+    REQUIRE(host.request_frame() == 0);
+    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
+    CHECK(frames_rendered() > after_first);
 }

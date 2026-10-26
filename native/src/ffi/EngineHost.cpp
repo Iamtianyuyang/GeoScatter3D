@@ -176,6 +176,19 @@ void EngineHost::render_pending_frame() {
     if (!kernel_) {
         return;
     }
+    /*
+     * 静止跳帧（B2）：画面自上一帧以来没有任何变化，就不重画、不回读、不发布。
+     *
+     * 为什么不会造成“画面停在旧帧”：前台以 frameSequence 是否前进决定要不要取帧
+     * （sequence 未变就提前返回），而旧帧内容与新帧本来就应该逐像素相同——
+     * 变的只有“有没有新内容”。
+     *
+     * 性能基准、录制、以及依赖“连续出帧”的测试必须显式 set_always_render(true)，
+     * 否则它们测到的是“没活干”而不是“画得快”。
+     */
+    if (kernel_->can_skip_frame()) {
+        return;
+    }
     try {
         /*
          * 窗口呈现模式：直接画进交换链并 present，不做任何回读。

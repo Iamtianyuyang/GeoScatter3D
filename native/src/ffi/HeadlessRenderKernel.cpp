@@ -49,6 +49,7 @@ void HeadlessRenderKernel::set_error(const std::string& message) {
 
 int HeadlessRenderKernel::create(const Config& config) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     destroy_gpu_resources();
     config_ = config;
     if (config_.width == 0 || config_.height == 0) {
@@ -312,6 +313,7 @@ void HeadlessRenderKernel::destroy_frame_resources() noexcept {
 
 void HeadlessRenderKernel::destroy() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     destroy_gpu_resources();
     dataset_ = {};
     has_dataset_ = false;
@@ -322,6 +324,7 @@ void HeadlessRenderKernel::destroy() noexcept {
 
 int HeadlessRenderKernel::load_dataset(const std::string& path) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!context_) {
         set_error("engine not created");
         return -2;
@@ -507,11 +510,14 @@ int HeadlessRenderKernel::generate_synthetic_grid(std::uint64_t point_count) {
 }
 
 int HeadlessRenderKernel::load_sample() {
+    // 不在此处 touch_scene()：它只转发给 load_synthetic()，那边已在锁内推动 epoch。
+    // 在这里写 scene_epoch_ 等于无锁写（load_sample 自己不持锁）。
     return load_synthetic(10'000);
 }
 
 int HeadlessRenderKernel::load_synthetic(std::uint64_t point_count) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!context_) {
         set_error("load_synthetic: engine not created");
         return -2;
@@ -541,7 +547,31 @@ int HeadlessRenderKernel::load_synthetic(std::uint64_t point_count) {
 
 void HeadlessRenderKernel::set_point_budget(std::uint64_t max_points) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     point_budget_ = max_points;
+}
+
+bool HeadlessRenderKernel::can_skip_frame() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (always_render_) {
+        return false;
+    }
+    /*
+     * 只有一条判据：自上一帧以来没有任何东西改变。
+     * scene_epoch_ 初值 1、rendered_epoch_ 初值 0，所以“从没画过”天然不会被跳过。
+     * “无输入但输出在变”（瓦片陆续驻留、裁切开关翻转）由
+     * update_tile_streaming_locked() 里的驻留集指纹推动 epoch，不靠这里猜。
+     */
+    return scene_epoch_ == rendered_epoch_;
+}
+
+void HeadlessRenderKernel::set_always_render(bool enabled) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    always_render_ = enabled;
+    if (enabled) {
+        // 打开强制出帧时顺便推一次 epoch：调用方（基准/录制）下一帧一定要真画。
+        touch_scene();
+    }
 }
 
 std::uint64_t HeadlessRenderKernel::effective_point_budget() const {
@@ -833,6 +863,7 @@ int HeadlessRenderKernel::rebuild_lod_locked(bool reuse_cpu_chain) {
 
 void HeadlessRenderKernel::unload_dataset() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (context_) {
         vkDeviceWaitIdle(context_->device());
         lod_.destroy();
@@ -854,6 +885,7 @@ void HeadlessRenderKernel::unload_dataset() noexcept {
 
 int HeadlessRenderKernel::resize(std::uint32_t width, std::uint32_t height) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!context_ || width == 0 || height == 0) return -1;
     if (width == config_.width && height == config_.height) return 0;
     try {
@@ -875,6 +907,7 @@ void HeadlessRenderKernel::set_camera_look_at(
     float up_x, float up_y, float up_z
 ) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1（见 can_skip_frame）
     camera_.set_position({pos_x, pos_y, pos_z});
     camera_.set_target({tgt_x, tgt_y, tgt_z});
     camera_.set_up({up_x, up_y, up_z});
@@ -883,6 +916,7 @@ void HeadlessRenderKernel::set_camera_look_at(
 
 void HeadlessRenderKernel::reset_camera_to_bounds() {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     reset_camera_to_bounds_locked();
 }
 
@@ -907,6 +941,7 @@ int HeadlessRenderKernel::camera_input(
     float pan_dx, float pan_dy, float scroll_y
 ) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1（见 can_skip_frame）
     if (!context_ || !has_dataset_) {
         set_error("camera_input: no dataset");
         return -3;
@@ -1167,6 +1202,23 @@ void HeadlessRenderKernel::update_tile_streaming_locked() {
     tile_layers_active_ = !tile_drawable_ids_.empty();
     tile_clip_active_ = tile_all_resident_ && any && coverage_complete;
     /*
+     * 瓦片驻留集本身就是一种“画面变了”：相机停住后仍可能有瓦片陆续驻留，
+     * 而这期间没有任何 setter 会碰 scene_epoch_。不计入这一项，静止画面就会
+     * 永久卡在“只加载了一半瓦片”的那一帧上（真机历史表现：半个模型）。
+     */
+    std::uint64_t tile_sig = tile_drawable_ids_.size();
+    for (const std::uint64_t id : tile_drawable_ids_) {
+        tile_sig = tile_sig * 1099511628211ull + id;
+    }
+    tile_sig =
+        tile_sig * 1099511628211ull + (tile_all_resident_ ? 1ull : 0ull);
+    tile_sig =
+        tile_sig * 1099511628211ull + (tile_clip_active_ ? 1ull : 0ull);
+    if (tile_sig != tile_signature_) {
+        tile_signature_ = tile_sig;
+        touch_scene();
+    }
+    /*
      * 瓦片层是否盖住了整屏可见面（底图只有这时才允许退回粗层，见 choose_lod_index）：
      *   1) 确实有可绘制瓦片；
      *   2) 所需瓦片全部驻留（ramp 未完时那些区域只有底图）；
@@ -1246,6 +1298,7 @@ int HeadlessRenderKernel::attach_surface(
     std::uint32_t height
 ) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1（见 can_skip_frame）
     if (!provider.valid()) {
         set_error("attach_surface: provider has no create_surface callback");
         return -1;
@@ -1289,6 +1342,7 @@ int HeadlessRenderKernel::attach_surface(
 
 void HeadlessRenderKernel::detach_surface() {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!surface_provider_.valid()) {
         return;
     }
@@ -1406,6 +1460,7 @@ int HeadlessRenderKernel::present_frame() {
         // 返回值只表示「本帧是否真的提交了」，present 通路不关心（失败会抛异常）。
         (void)present_surface_->end_frame(frame);
         ++frames_rendered_;
+        rendered_epoch_ = scene_epoch_;  ///< 同上：present 通路也要在帧尾对齐
         track_frame_timing_locked();
         last_error_.clear();
         return 0;
@@ -1426,12 +1481,14 @@ void HeadlessRenderKernel::update_push_from_camera() {
 
 void HeadlessRenderKernel::set_point_size(float size) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     point_size_ = std::max(0.5f, size);
     push_.point_size = point_size_;
 }
 
 int HeadlessRenderKernel::set_view_scale(float scale) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!std::isfinite(scale) || scale <= 0.0f) {
         return -1;
     }
@@ -1445,6 +1502,7 @@ int HeadlessRenderKernel::set_view_scale(float scale) {
 
 void HeadlessRenderKernel::set_colormap_index(int index) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     colormap_index_ = std::clamp(index, 0, 8);
     const auto clamped = static_cast<std::uint32_t>(colormap_index_);
     push_.flags = (push_.flags & ~gs3d::render::PointFlags::kColormapMask) |
@@ -1453,6 +1511,7 @@ void HeadlessRenderKernel::set_colormap_index(int index) {
 
 void HeadlessRenderKernel::set_value_clip(bool enabled, float min_v, float max_v) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     value_clip_enabled_ = enabled ? 1 : 0;
     value_clip_min_ = min_v;
     value_clip_max_ = max_v;
@@ -1472,6 +1531,7 @@ void HeadlessRenderKernel::set_value_clip(bool enabled, float min_v, float max_v
 
 void HeadlessRenderKernel::set_point_shape(int shape) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     point_shape_ = std::clamp(shape, 0, 3);
     const auto s = static_cast<std::uint32_t>(point_shape_);
     push_.flags = (push_.flags & ~gs3d::render::PointFlags::kPointShapeMask) |
@@ -1480,24 +1540,28 @@ void HeadlessRenderKernel::set_point_shape(int shape) {
 
 void HeadlessRenderKernel::set_height_source(int source) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     height_source_ = source == 1 ? 1 : 0;
     push_.height_source = static_cast<std::uint32_t>(height_source_);
 }
 
 void HeadlessRenderKernel::set_color_source(int source) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     color_source_ = source == 1 ? 1 : 0;
     push_.color_source = static_cast<std::uint32_t>(color_source_);
 }
 
 void HeadlessRenderKernel::set_height_exaggeration(float mult) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     height_mult_ = std::clamp(mult, 0.01f, 100.0f);
     push_.height_mult = height_mult_;
 }
 
 void HeadlessRenderKernel::set_background(float r, float g, float b, float a) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     clear_r_ = std::clamp(r, 0.0f, 1.0f);
     clear_g_ = std::clamp(g, 0.0f, 1.0f);
     clear_b_ = std::clamp(b, 0.0f, 1.0f);
@@ -1739,6 +1803,11 @@ int HeadlessRenderKernel::render_rgba(
          */
         has_frame_ = true;
         ++frames_rendered_;
+        /*
+         * 本帧已把当前场景画完，对齐 epoch，下一帧无变化才可跳过。
+         * 必须放在帧尾：帧内任何 bump（含上面的瓦片驻留集变化）都要保留成“还要画”。
+         */
+        rendered_epoch_ = scene_epoch_;
         const auto copy_done = std::chrono::steady_clock::now();
         gpu_wait_ms_ =
             std::chrono::duration<float, std::milli>(copied_at - wait_started).count();
@@ -1862,6 +1931,7 @@ int HeadlessRenderKernel::pick_point(
 
 int HeadlessRenderKernel::gizmo_axis(int axis) {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!has_dataset_) {
         set_error("gizmo: no dataset");
         return -3;
@@ -1911,6 +1981,7 @@ int HeadlessRenderKernel::gizmo_axis(int axis) {
 
 int HeadlessRenderKernel::clear_tile_cache() {
     std::lock_guard<std::mutex> lock(mutex_);
+    touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     has_frame_ = false;
     last_w_ = last_h_ = 0;
     last_frame_tick_ = 0;

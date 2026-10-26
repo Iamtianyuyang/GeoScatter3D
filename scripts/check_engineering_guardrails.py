@@ -326,6 +326,117 @@ def check_flutter_presentation_boundary(
                     break
 
 
+# ── 静止跳帧的场景版本守卫（B2）───────────────────────────────────────────────
+#
+# 内核用 scene_epoch_ 判断"画面自上一帧以来有没有变过"，据此跳过整帧重画与整帧回读
+# （实测无输入时前台仍以 ~120fps 重画同一张图，吃掉 78.7% 单核、393.8MB/s 带宽）。
+# 这个机制的失效方式是**画面冻结**：某个会改变输出的入口忘了 touch_scene()，
+# 用户表现为"转不动 / 调了没反应"，比慢严重得多。
+#
+# 所以这里强制：HeadlessRenderKernel 每个公开可变方法要么在自己的定义里
+# touch_scene()，要么出现在下面这份**带理由的豁免名单**里。
+# 新增方法默认违规——不靠人记得，也不靠 code review 的运气。
+# 名单里的条目如果其实已经 touch_scene() 也要报（过期豁免同样是债）。
+SCENE_EPOCH_EXEMPT: dict[str, str] = {
+    "render_rgba": "帧入口本身：它消耗 epoch（帧尾把 rendered_epoch_ 对齐），不是变更源",
+    "present_frame": "present 通路出帧：同上，消耗而非改变场景",
+    "pick_point": "只读拾取查询：拾取标记画在 Flutter 层，不影响引擎输出像素",
+    "export_dataset": "写文件，不改变内存中的场景",
+    "encode_last_frame_png": "编码最近一帧，只读",
+    "load_sample": "仅转发给 load_synthetic()，那边已在锁内推动 epoch"
+                   "（本方法自己不持锁，在这里写 epoch 会是数据竞争）",
+}
+
+
+def check_scene_epoch_guard(root: pathlib.Path, violations: list[str]) -> None:
+    header_path = root / f"{NATIVE_DIR}/include/ffi/HeadlessRenderKernel.hpp"
+    impl_path = root / f"{NATIVE_DIR}/src/ffi/HeadlessRenderKernel.cpp"
+    if not header_path.exists() or not impl_path.exists():
+        violations.append("scene epoch guard: HeadlessRenderKernel source missing")
+        return
+
+    header = header_path.read_text(encoding="utf-8")
+    marker = "class HeadlessRenderKernel"
+    if marker not in header:
+        violations.append("scene epoch guard: class marker not found in header")
+        return
+    public_part = header[header.index(marker):].split(chr(10) + "private:")[0]
+
+    # 公开可变方法声明（const 方法不会改场景，直接排除）
+    # 纯字符串扫描（不用正则：上一版正则里的  被脚本层写成了退格符，
+    # 静默把守卫变成"永远解析不出方法"，虽然 fail-closed 但毫无用处）
+    mutators: set[str] = set()
+    for chunk in public_part.split(";"):
+        open_paren = chunk.find("(")
+        if open_paren <= 0 or ")" not in chunk:
+            continue
+        if "{" in chunk or "class " in chunk:
+            continue
+        tail = chunk[chunk.rindex(")"):]
+        if "const" in tail:  # const 方法不可能改场景
+            continue
+        head = chunk[:open_paren].strip().split()
+        if not head:
+            continue
+        name = head[-1].rsplit("*", 1)[-1].rsplit("&", 1)[-1].strip()
+        if name and name[0].isalpha() and name.isidentifier():
+            mutators.add(name)
+    mutators.discard("HeadlessRenderKernel")
+    if os.environ.get("GS3D_GUARD_DEBUG") == "1":
+        print(f"[guard] parsed mutators = {len(mutators)}: {sorted(mutators)}")
+
+    if not mutators:
+        violations.append("scene epoch guard: no public mutators parsed (parser broke?)")
+        return
+
+    impl = impl_path.read_text(encoding="utf-8")
+    for name in sorted(mutators):
+        sig = f"HeadlessRenderKernel::{name}("
+        at = impl.find(sig)
+        if at < 0:
+            # 内联实现（在头文件里定义）也算覆盖：只要头文件该函数体里有 touch_scene()
+            inline_at = header.find(f"{name}(")
+            has_touch_inline = (
+                inline_at >= 0
+                and "touch_scene();" in header[inline_at:inline_at + 400]
+            )
+            if has_touch_inline:
+                continue
+            violations.append(
+                f"scene epoch guard: definition not found for {name}; "
+                "if it cannot change the image, add it to SCENE_EPOCH_EXEMPT with a reason"
+            )
+            continue
+        body_open = impl.find("{", at)
+        depth = 0
+        body_end = body_open
+        while body_end < len(impl):
+            if impl[body_end] == "{":
+                depth += 1
+            elif impl[body_end] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            body_end += 1
+        body = impl[body_open:body_end]
+        # 必须匹配带分号的**调用**：只写 touch_scene() 会命中解释性注释
+        # （load_sample 的注释里正写着这个词，第一版因此假阳——
+        # 与 C++ 侧那条"注释提到 unordered_map 就把守卫判红"是同一个坑）。
+        touches = "touch_scene();" in body
+        exempt = name in SCENE_EPOCH_EXEMPT
+        if not touches and not exempt:
+            violations.append(
+                f"scene epoch guard: {name}() changes output but never touches "
+                "scene_epoch_ → 静止跳帧会把它的新内容永久跳过（画面冻结）"
+            )
+        elif touches and exempt:
+            violations.append(
+                f"scene epoch guard: {name}() is exempt in SCENE_EPOCH_EXEMPT "
+                "but does call touch_scene(); → 豁免名单已过期，删掉这条"
+            )
+
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
     tracked = tracked_files(root)
@@ -394,6 +505,7 @@ def main() -> int:
     check_aggregate_line_budgets(root, violations)
     check_command_surface_ratchet(root, violations)
     check_flutter_presentation_boundary(root, tracked, violations)
+    check_scene_epoch_guard(root, violations)
 
     app_config_subject = f"{NATIVE_DIR}/src/app/AppConfig.cpp"
     app_config_path = root / app_config_subject

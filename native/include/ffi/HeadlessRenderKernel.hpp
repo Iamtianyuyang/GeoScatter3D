@@ -243,6 +243,24 @@ public:
     /// 软复位：清空最近帧缓存并重建 GPU 点云上传。
     int clear_tile_cache();
 
+    /*
+     * 静止跳帧（B2）：画面自上一帧以来没有任何变化时返回 true，
+     * EngineHost 据此跳过整帧重画 + 整帧回读 + 发布。
+     *
+     * 为什么需要它：无输入时前台仍以 ~120fps 重画同一张图（实测
+     * idle_fps=119.9、单核 78.7%、每秒 393.8MB 相同像素），那不是“渲染慢”
+     * 而是“没必要渲染”。
+     *
+     * 为什么判定必须住在内核：变更入口不止 Dart——控制面（MCP / JSON-RPC / CLI）
+     * 能直接改相机与渲染参数。只在前端打脏标记会漏掉那一路，表现为“外面改了但画面不动”。
+     */
+    [[nodiscard]] bool can_skip_frame() const noexcept;
+
+    /// 强制每帧都画。默认 false（允许静止跳帧）；
+    /// 性能基准、帧录制、以及“靠连续出帧推进”的测试必须显式打开，
+    /// 否则它们测到的是“没活干”而不是“画得快”。
+    void set_always_render(bool enabled) noexcept;
+
     struct CameraState {
         float azimuth_deg = 0.0f;
         float elevation_deg = 0.0f;
@@ -515,6 +533,21 @@ private:
     // 帧计时（简单 fps 估计）
     std::int64_t last_frame_tick_ = 0;
     float estimated_fps_ = 0.0f;
+    /*
+     * 场景版本与静止跳帧判定（见 can_skip_frame）。
+     *
+     * 约定：任何会改变输出的入口都要 touch_scene()；上一帧真正画完时把
+     * rendered_epoch_ 对齐。新增的公开可变方法如果既没 touch_scene() 也不在
+     * 豁免名单里，静态守卫用例会直接变红——“忘了标”就画面冻结，
+     * 不能指望人工记忆。
+     */
+    void touch_scene() noexcept { ++scene_epoch_; }
+
+    std::uint64_t scene_epoch_ = 1;    ///< 0 留给“从未有过内容”
+    std::uint64_t rendered_epoch_ = 0; ///< 上一帧实际渲染时的 scene_epoch_
+    std::uint64_t tile_signature_ = 0; ///< 上一帧的瓦片驻留集指纹
+    bool always_render_ = false;
+
     /// 最近一帧的「等 GPU」与「搬字节」耗时（见 ViewportState 注释）。
     float gpu_wait_ms_ = 0.0f;
     float copy_out_ms_ = 0.0f;
