@@ -51,8 +51,8 @@ FLUTTER_FORBIDDEN_IMPORT_TOKENS = (
     "dart:ffi",
 )
 LINE_BUDGETS = {
-    "src/app/ViewerApp.cpp": 912,
-    "ViewerApp::run()": 716,
+    # 旧 GLFW viewer（src/app/ViewerApp.cpp 与 ViewerApp::run()）已随前端全量
+    # 迁移到 Flutter 而删除（a690eb6），它们的行数预算一并移除。
     "src/app/AppConfig.cpp": 763,
 }
 
@@ -74,7 +74,6 @@ FFI_METHOD_BRANCH_BASELINE = {
 AGGREGATE_LINE_BUDGETS = {
     "include/app/AppState.hpp": 660,
     "include/app/ViewerAppGpuPick.hpp": 530,
-    "src/app/ViewerAppTileStreaming.cpp": 1030,
 }
 
 
@@ -201,60 +200,6 @@ def tracked_files(root: pathlib.Path) -> list[pathlib.PurePosixPath]:
         for item in result.stdout.decode("utf-8").split("\0")
         if item and (root / item).is_file()
     ]
-
-
-def function_line_count(path: pathlib.Path, signature: str) -> int:
-    source = path.read_text(encoding="utf-8")
-    start = source.find(signature)
-    if start < 0:
-        raise ValueError(f"signature not found: {signature}")
-
-    start_line = source.count("\n", 0, start) + 1
-    open_brace = source.find("{", start)
-    if open_brace < 0:
-        raise ValueError(f"opening brace not found for: {signature}")
-
-    depth = 0
-    mode = "code"
-    index = open_brace
-    while index < len(source):
-        char = source[index]
-        next_char = source[index + 1] if index + 1 < len(source) else ""
-
-        if mode == "line_comment":
-            if char == "\n":
-                mode = "code"
-        elif mode == "block_comment":
-            if char == "*" and next_char == "/":
-                mode = "code"
-                index += 1
-        elif mode in {"string", "character"}:
-            if char == "\\":
-                index += 1
-            elif (mode == "string" and char == '"') or (
-                mode == "character" and char == "'"
-            ):
-                mode = "code"
-        elif char == "/" and next_char == "/":
-            mode = "line_comment"
-            index += 1
-        elif char == "/" and next_char == "*":
-            mode = "block_comment"
-            index += 1
-        elif char == '"':
-            mode = "string"
-        elif char == "'":
-            mode = "character"
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                end_line = source.count("\n", 0, index) + 1
-                return end_line - start_line + 1
-        index += 1
-
-    raise ValueError(f"closing brace not found for: {signature}")
 
 
 def is_ignored(root: pathlib.Path, candidate: str) -> bool:
@@ -430,42 +375,14 @@ def main() -> int:
     check_command_surface_ratchet(root, violations)
     check_flutter_presentation_boundary(root, tracked, violations)
 
-    viewer_path = root / "src/app/ViewerApp.cpp"
     app_config_path = root / "src/app/AppConfig.cpp"
-    architecture_path = root / "docs/architecture.md"
-    architecture = architecture_path.read_text(encoding="utf-8")
-    viewer_match = re.search(
-        r"`ViewerApp\.cpp` 当前有 (\d+) 行，其中 "
-        r"`ViewerApp::run\(\)` 独占 (\d+) 行",
-        architecture,
-    )
-    if viewer_match is None:
-        violations.append("architecture metrics are missing from docs/architecture.md")
-    else:
-        viewer_lines = len(viewer_path.read_text(encoding="utf-8").splitlines())
-        run_lines = function_line_count(viewer_path, "int ViewerApp::run()")
-        documented = tuple(map(int, viewer_match.groups()))
-        actual = (viewer_lines, run_lines)
-        if documented != actual:
-            violations.append(
-                "stale architecture metrics: "
-                f"documented={documented}, actual={actual}"
-            )
-
-        line_counts = {
-            "src/app/ViewerApp.cpp": viewer_lines,
-            "ViewerApp::run()": run_lines,
-            "src/app/AppConfig.cpp": len(
-                app_config_path.read_text(encoding="utf-8").splitlines()
-            ),
-        }
-        for subject, line_count in line_counts.items():
-            budget = LINE_BUDGETS[subject]
-            if line_count > budget:
-                violations.append(
-                    "source line budget exceeded: "
-                    f"{subject}={line_count}, budget={budget}"
-                )
+    app_config_lines = len(app_config_path.read_text(encoding="utf-8").splitlines())
+    if app_config_lines > LINE_BUDGETS["src/app/AppConfig.cpp"]:
+        violations.append(
+            "source line budget exceeded: "
+            f"src/app/AppConfig.cpp={app_config_lines}, "
+            f"budget={LINE_BUDGETS['src/app/AppConfig.cpp']}"
+        )
 
     print("GeoScatter3D engineering guardrails")
     if not violations:

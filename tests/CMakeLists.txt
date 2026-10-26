@@ -10,14 +10,6 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/catch2 ${CMAKE_CURRENT_BINARY
 
 # Unit Tests
 
-# The GLFW Viewer target was removed from the active single-process engine
-# build. Keep its historical tests available for the future window frontend,
-# but do not let stale gs3d_app/gs3d_viewport_lod links block the headless core.
-option(GS3D_BUILD_LEGACY_VIEWER_TESTS
-    "Build tests for the removed GLFW Viewer target"
-    OFF
-)
-
 add_executable(GeoScatter3DThreadPoolTests
     ThreadPoolTests.cpp
 )
@@ -182,25 +174,6 @@ add_test(
     COMMAND GeoScatter3DViewportPresentationStateTests
 )
 
-if(GS3D_BUILD_LEGACY_VIEWER_TESTS)
-
-add_executable(GeoScatter3DViewportLodControllerTests
-    ViewportLodControllerTests.cpp
-)
-target_include_directories(GeoScatter3DViewportLodControllerTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewportLodControllerTests PRIVATE
-    gs3d_viewport_lod
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewportLodController
-    COMMAND GeoScatter3DViewportLodControllerTests
-)
-
-endif()
-
 add_executable(GeoScatter3DDataTests
     Gs3dFormatTests.cpp
 )
@@ -285,115 +258,6 @@ target_link_libraries(GeoScatter3DUserPreferencesTests PRIVATE
 )
 add_test(NAME GeoScatter3D.UserPreferences COMMAND GeoScatter3DUserPreferencesTests)
 
-if(GS3D_BUILD_LEGACY_VIEWER_TESTS)
-
-add_executable(GeoScatter3DViewerDatasetSessionTests
-    ViewerDatasetSessionTests.cpp
-)
-target_include_directories(GeoScatter3DViewerDatasetSessionTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerDatasetSessionTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerDatasetSession
-    COMMAND GeoScatter3DViewerDatasetSessionTests
-)
-
-add_executable(GeoScatter3DViewerAppStateInitializationTests
-    ViewerAppStateInitializationTests.cpp
-)
-target_include_directories(GeoScatter3DViewerAppStateInitializationTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerAppStateInitializationTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerAppStateInitialization
-    COMMAND GeoScatter3DViewerAppStateInitializationTests
-)
-
-add_executable(GeoScatter3DViewerAttributeMappingTests
-    ViewerAttributeMappingTests.cpp
-)
-target_include_directories(GeoScatter3DViewerAttributeMappingTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerAttributeMappingTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerAttributeMapping
-    COMMAND GeoScatter3DViewerAttributeMappingTests
-)
-
-add_executable(GeoScatter3DViewerRenderSettingsSystemTests
-    ViewerRenderSettingsSystemTests.cpp
-)
-target_include_directories(GeoScatter3DViewerRenderSettingsSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerRenderSettingsSystemTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerRenderSettingsSystem
-    COMMAND GeoScatter3DViewerRenderSettingsSystemTests
-)
-
-add_executable(GeoScatter3DViewerCameraFrameSystemTests
-    ViewerCameraFrameSystemTests.cpp
-)
-target_include_directories(GeoScatter3DViewerCameraFrameSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerCameraFrameSystemTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerCameraFrameSystem
-    COMMAND GeoScatter3DViewerCameraFrameSystemTests
-)
-
-add_executable(GeoScatter3DViewerCameraConfigurationTests
-    ViewerCameraConfigurationTests.cpp
-)
-target_include_directories(GeoScatter3DViewerCameraConfigurationTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerCameraConfigurationTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerCameraConfiguration
-    COMMAND GeoScatter3DViewerCameraConfigurationTests
-)
-
-add_executable(GeoScatter3DViewerFrameMetricsCollectorTests
-    ViewerFrameMetricsCollectorTests.cpp
-)
-target_include_directories(GeoScatter3DViewerFrameMetricsCollectorTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerFrameMetricsCollectorTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerFrameMetricsCollector
-    COMMAND GeoScatter3DViewerFrameMetricsCollectorTests
-)
-
-endif()
-
 add_executable(GeoScatter3DViewerFrameClockTests
     ViewerFrameClockTests.cpp
 )
@@ -408,70 +272,6 @@ add_test(
     NAME GeoScatter3D.ViewerFrameClock
     COMMAND GeoScatter3DViewerFrameClockTests
 )
-
-if(GS3D_BUILD_LEGACY_VIEWER_TESTS)
-
-add_executable(GeoScatter3DViewerRuntimeConfigurationTests
-    ViewerRuntimeConfigurationTests.cpp
-)
-target_include_directories(GeoScatter3DViewerRuntimeConfigurationTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerRuntimeConfigurationTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerRuntimeConfiguration
-    COMMAND GeoScatter3DViewerRuntimeConfigurationTests
-)
-
-add_executable(GeoScatter3DViewerLodFrameSystemTests
-    ViewerLodFrameSystemTests.cpp
-)
-target_include_directories(GeoScatter3DViewerLodFrameSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerLodFrameSystemTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerLodFrameSystem
-    COMMAND GeoScatter3DViewerLodFrameSystemTests
-)
-
-add_executable(GeoScatter3DViewerFrameStateSynchronizerTests
-    ViewerFrameStateSynchronizerTests.cpp
-)
-target_include_directories(GeoScatter3DViewerFrameStateSynchronizerTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerFrameStateSynchronizerTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerFrameStateSynchronizer
-    COMMAND GeoScatter3DViewerFrameStateSynchronizerTests
-)
-
-add_executable(GeoScatter3DScreenshotServiceTests
-    ScreenshotServiceTests.cpp
-)
-target_include_directories(GeoScatter3DScreenshotServiceTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DScreenshotServiceTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ScreenshotService
-    COMMAND GeoScatter3DScreenshotServiceTests
-)
-
-endif()
 
 add_executable(GeoScatter3DComponentRegistryTests
     ComponentRegistryTests.cpp
@@ -534,70 +334,6 @@ add_test(
     NAME GeoScatter3D.ControlPlane
     COMMAND GeoScatter3DControlPlaneTests
 )
-
-if(GS3D_BUILD_LEGACY_VIEWER_TESTS)
-
-add_executable(GeoScatter3DNavigationMapSystemTests
-    NavigationMapSystemTests.cpp
-)
-target_include_directories(GeoScatter3DNavigationMapSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DNavigationMapSystemTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.NavigationMapSystem
-    COMMAND GeoScatter3DNavigationMapSystemTests
-)
-
-add_executable(GeoScatter3DViewerPickSystemTests
-    ViewerPickSystemTests.cpp
-)
-target_include_directories(GeoScatter3DViewerPickSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerPickSystemTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerPickSystem
-    COMMAND GeoScatter3DViewerPickSystemTests
-)
-
-add_executable(GeoScatter3DViewerBenchmarkControllerTests
-    ViewerBenchmarkControllerTests.cpp
-)
-target_include_directories(GeoScatter3DViewerBenchmarkControllerTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DViewerBenchmarkControllerTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.ViewerBenchmarkController
-    COMMAND GeoScatter3DViewerBenchmarkControllerTests
-)
-
-add_executable(GeoScatter3DTileStreamingSystemTests
-    TileStreamingSystemTests.cpp
-)
-target_include_directories(GeoScatter3DTileStreamingSystemTests PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-)
-target_link_libraries(GeoScatter3DTileStreamingSystemTests PRIVATE
-    gs3d_app
-    Catch2::Catch2WithMain
-)
-add_test(
-    NAME GeoScatter3D.TileStreamingSystem
-    COMMAND GeoScatter3DTileStreamingSystemTests
-)
-
-endif()
 
 add_executable(GeoScatter3DTileStreamingTests
     TileStreamingTests.cpp
@@ -786,25 +522,6 @@ set_tests_properties(
         DEPENDS GeoScatter3D.FreshClonePreprocess
         FIXTURES_REQUIRED gs3d_sample_bundle
 )
-
-# Manual GPU performance harness — not registered with add_test()/ctest
-# (needs a real Vulkan device and takes seconds, not milliseconds; see
-# docs/plan/geoscatter3d-tasks.md Task 1). Run directly:
-#   ./build/GeoScatter3DBenchmark --config config/viewer.toml [frame_count]
-if(GS3D_BUILD_LEGACY_VIEWER_TESTS)
-add_executable(GeoScatter3DBenchmark
-    BenchmarkSuite.cpp
-)
-target_include_directories(GeoScatter3DBenchmark PRIVATE
-    ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/third_party/tomlplusplus/include
-    ${PROJECT_SOURCE_DIR}/third_party/stb
-    )
-target_link_libraries(GeoScatter3DBenchmark PRIVATE
-    gs3d_app
-)
-copy_runtime_assets(GeoScatter3DBenchmark)
-endif()
 
 # MCP facade 纯逻辑：tools/list 必须与 actions.list 同源（不许二次翻译）。
 add_executable(GeoScatter3DMcpFacadeTests

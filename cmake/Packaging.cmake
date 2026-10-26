@@ -18,18 +18,10 @@ if(GS3D_PACKAGE_TARGETS)
     install(TARGETS ${GS3D_PACKAGE_TARGETS} RUNTIME DESTINATION . LIBRARY DESTINATION . ARCHIVE DESTINATION .)
 endif()
 
-if(WIN32)
-    # vcpkg's applocal deployment already places the Vulkan loader next to the
-    # built executable. Ship exactly that set instead of re-resolving
-    # dependencies at install time.
-    if(TARGET GeoScatter3D)
-        install(
-            DIRECTORY $<TARGET_FILE_DIR:GeoScatter3D>/
-            DESTINATION .
-            FILES_MATCHING PATTERN "*.dll"
-        )
-    endif()
-endif()
+# 已移除：旧 `GeoScatter3D` viewer 可执行（连同 src/main.cpp）随前端全量迁移到
+# Flutter 而删除（a690eb6），这里不再为它做 app-local DLL 搬运。引擎侧产物由
+# scripts/build_flutter_windows.ps1 把 gs3d_ffi.dll / gs3d_mcp.exe 部署进
+# Runner 目录，vcpkg applocal 已把 Vulkan 加载器放在可执行文件旁边。
 
 if(MSVC)
     # The executables link the dynamic CRT (/MD): msvcp140.dll and

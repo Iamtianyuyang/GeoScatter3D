@@ -46,8 +46,9 @@ if (-not (Test-Path (Join-Path $BuildDir 'CMakeCache.txt'))) {
 }
 Write-Host "==> Building native runtime ($NativeConfig)..."
 Invoke-Checked $Cmake $ConfigureArgs
- # Flutter 桌面端通过 gs3d_ffi 直连单进程引擎；不要再构建已移除的
- # GeoScatter3D / GeoScatter3DPreprocess 双进程目标。
+ # Flutter 桌面端通过 gs3d_ffi 直连单进程引擎；已移除的旧 viewer 可执行
+ # GeoScatter3D（src/main.cpp，随 a690eb6 前端迁移删除）不要再加回来。
+ # GeoScatter3DPreprocess 是独立的数据预处理 CLI，依旧在构建与文档里。
 # gs3d_mcp 是 agent/MCP 接入点（stdio 转发到引擎控制面），跟着运行时一起出：
 # 控制面默认不开（需 GS3D_CONTROL_PORT 或 control_start），因此带上它不会
 # 给生产构建增加对外监听面。
