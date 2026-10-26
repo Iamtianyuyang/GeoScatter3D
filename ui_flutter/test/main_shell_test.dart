@@ -850,9 +850,39 @@ void main() {
     }
   });
 
-  // 未修（D-040）：窄档点 region_toggle 后 region_* 四界输入未被构建，
-  // ensureVisible 直接 No element。待下一轮修 AnalysisPanel._RegionGate 的展开路径，
-  // 修好后再把可见性/可达性判据补回这里。
+  testWidgets('窄档区域统计：滚到开关→展开→四界输入可达（D-040 判据）', (tester) async {
+    // 判据是**可达**，不是"一屏装得下"：稿 03/04 的浮层就是 345 高 + 内容滚动。
+    // 曾经误写成"直接点 region_toggle"，但那开关本身就在折叠线以下，
+    // 点击落在裁剪外 → 看起来像"开关坏了"，其实是测试没滚。
+    await _pumpShell(tester, size: const Size(860, 910));
+    await tester.tap(find.byKey(const ValueKey('nav_analysis')));
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const ValueKey('region_toggle'));
+    expect(toggle, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('region_min X')),
+      findsNothing,
+      reason: '折叠时不该把这些控件塞进滚动区',
+    );
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    // 标签按稿是大写（.toUpperCase()），断言用字段 key，别去找文案
+    final field = find.byKey(const ValueKey('region_max Y'));
+    expect(field, findsOneWidget, reason: '展开后四界输入必须被构建');
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    final sheet = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+    final rect = tester.getRect(field);
+    expect(
+      rect.top >= sheet.top - 0.5 && rect.bottom <= sheet.bottom + 0.5,
+      isTrue,
+      reason: '滚动后 max Y 必须完整进入可视区，实际 rect=$rect sheet=$sheet',
+    );
+  });
 }
 
 /// 渲染主壳并返回视口 finder，方便断言"开合浮层不改变视口尺寸"。
