@@ -581,6 +581,241 @@ void main() {
     // 面板里的滑标仍可用（说明手势没被视口抢走）
     expect(find.byKey(const ValueKey('slider_点大小')), findsOneWidget);
   });
+
+  testWidgets('底部安全区存在时 chrome 整体抬起，不压系统条', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    // SafeArea 读的是 MediaQuery.padding <- view.padding（viewPadding 是另一份）。
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.reset);
+    final controller = AppThemeController(mode: ThemeMode.light);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      AppThemeScope(
+        controller: controller,
+        child: MaterialApp(
+          theme: buildAppTheme(AppTokens.light, Brightness.light),
+          home: MainShell(
+            service: FakeViewport(),
+            viewport: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final status = tester.getRect(find.byKey(const ValueKey('status_strip')));
+    // 无安全区时底边 932-13=919；有 24 手势条应抬到 895。
+    expect(
+      (status.bottom - (932 - 13 - 24)).abs(),
+      lessThanOrEqualTo(1),
+      reason: '状态条必须让开底部安全区，实际 bottom=${status.bottom}',
+    );
+  });
+
+  testWidgets('稿面 CSS 盒子逐条钉住：顶栏/检查器/导航球/浮层/状态条', (tester) async {
+    // 这些数字直接来自 interactive_prototype.html 的绝对定位值（宽屏 1600x1000）。
+    await _pumpShell(tester, size: const Size(1600, 1000));
+    await tester.tap(find.byKey(const ValueKey('rail_appearance')));
+    await tester.pumpAndSettle();
+
+    Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
+    final top = rect('top_bar');
+    expect(
+      (top.left - 24).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .topbar left:24',
+    );
+    expect(
+      (top.top - 22).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .topbar top:22',
+    );
+    expect(
+      (top.right - 1576).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 right:24',
+    );
+    expect(
+      (top.height - 66).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 height:66',
+    );
+
+    final panel = rect('inspector_panel');
+    expect(
+      (panel.width - 340).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .panel width:340',
+    );
+    expect(
+      (panel.top - 111).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .panel top:111',
+    );
+    expect(
+      (panel.bottom - 908).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .panel bottom:92',
+    );
+    expect(
+      (panel.right - 1576).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .panel right:24',
+    );
+
+    final gizmo = rect('axis_gizmo');
+    expect(
+      (gizmo.width - 102).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .axis 102x102',
+    );
+    expect(
+      (gizmo.right - 1203).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .axis right:397',
+    );
+    expect(
+      (gizmo.top - 128).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .axis top:128',
+    );
+
+    final fab = rect('viewport_fab');
+    expect(
+      (fab.right - 1209).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .viewport-fab right:391',
+    );
+    expect(
+      (fab.bottom - 896).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 bottom:104',
+    );
+    // 命中区下限 44 让浮层比稿宽 11px：这是无障碍优先于像素的**有意偏差**。
+    expect(fab.width, greaterThanOrEqualTo(137 + 8), reason: '44dp 命中区必然比稿宽');
+
+    final rail = rect('workspace_dock');
+    expect(
+      (rail.width - 62).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .rail width:62',
+    );
+    expect(
+      (rail.left - 24).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .rail left:24',
+    );
+    expect(
+      (rail.top - 115).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .rail top:115',
+    );
+
+    final card = rect('dataset_context_card');
+    expect(
+      (card.width - 252).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .context-card width:252',
+    );
+    expect((card.left - 111).abs(), lessThanOrEqualTo(1), reason: '稿 left:111');
+
+    final status = rect('status_strip');
+    expect(
+      (status.height - 53).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .status height:53',
+    );
+    expect(
+      (status.bottom - 978).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 bottom:22',
+    );
+    expect((status.left - 24).abs(), lessThanOrEqualTo(1));
+    // 浮层之间不许重叠（稿原型里 fab 与 axis 都会压到面板，实现必须让开）
+    expect(gizmo.right, lessThanOrEqualTo(panel.left + 0.5));
+    expect(fab.right, lessThanOrEqualTo(panel.left + 0.5));
+    expect(status.top, greaterThanOrEqualTo(fab.bottom));
+  });
+
+  testWidgets('窄档浮层盒子：不压顶栏、不压三域胶囊、不压状态条', (tester) async {
+    await _pumpShell(tester, size: const Size(860, 910));
+    await tester.tap(find.byKey(const ValueKey('nav_analysis')));
+    await tester.pumpAndSettle();
+
+    final sheet = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+    final top = tester.getRect(find.byKey(const ValueKey('top_bar')));
+    final nav = tester.getRect(find.byKey(const ValueKey('domain_nav')));
+    final status = tester.getRect(find.byKey(const ValueKey('status_strip')));
+    final fab = tester.getRect(find.byKey(const ValueKey('viewport_fab')));
+
+    expect(
+      (sheet.left - 15).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 .panel left:15',
+    );
+    expect(
+      (sheet.right - 845).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 right:15',
+    );
+    expect(
+      (sheet.height - 345).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 height:345',
+    );
+    expect(sheet.top, greaterThan(top.bottom), reason: '不许顶穿顶栏');
+    expect(sheet.bottom, lessThanOrEqualTo(nav.top), reason: '浮层与域切换胶囊不许重叠');
+    expect(nav.bottom, lessThanOrEqualTo(status.top), reason: '胶囊不压状态条');
+    expect(fab.bottom, lessThanOrEqualTo(sheet.top), reason: '视口浮层停在浮层之上');
+  });
+
+  testWidgets('手机档浮层盒子（稿 430x932：bottom 128 / height 320 / 球 80）', (
+    tester,
+  ) async {
+    await _pumpShell(
+      tester,
+      size: const Size(430, 932),
+      brightness: Brightness.light,
+    );
+    await tester.tap(find.byKey(const ValueKey('nav_analysis')));
+    await tester.pumpAndSettle();
+
+    final sheet = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+    expect(
+      (sheet.bottom - (932 - 128)).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 bottom:128',
+    );
+    expect(
+      (sheet.height - 320).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 @620 height:320',
+    );
+    final gizmo = tester.getRect(find.byKey(const ValueKey('axis_gizmo')));
+    expect(
+      (gizmo.width - 80).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿手机档 .axis 80',
+    );
+    expect(
+      (gizmo.right - (430 - 18)).abs(),
+      lessThanOrEqualTo(1),
+      reason: 'right:18',
+    );
+    expect((gizmo.top - 101).abs(), lessThanOrEqualTo(1), reason: 'top:101');
+    final status = tester.getRect(find.byKey(const ValueKey('status_strip')));
+    expect(
+      (status.height - 44).abs(),
+      lessThanOrEqualTo(1),
+      reason: '稿 @620 height:44',
+    );
+    expect(
+      (status.bottom - (932 - 13)).abs(),
+      lessThanOrEqualTo(1),
+      reason: 'bottom:13',
+    );
+  });
 }
 
 /// 渲染主壳并返回视口 finder，方便断言"开合浮层不改变视口尺寸"。

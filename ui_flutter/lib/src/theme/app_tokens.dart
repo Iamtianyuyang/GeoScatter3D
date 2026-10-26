@@ -70,11 +70,15 @@ class AppTokens extends ThemeExtension<AppTokens> {
     edgeInset: 24,
     edgeInsetCompact: 15,
     topInset: 22,
+    bottomInset: 22,
+    bottomInsetCompact: 16,
+    bottomInsetPhone: 13,
     topInsetCompact: 15,
     dockThickness: 62,
     railItemWidth: 48,
     railItemHeight: 58,
     railPadding: 7,
+    railPaddingY: 10,
     railGap: 7,
     railIconSize: 21,
     contextCardWidth: 252,
@@ -102,6 +106,12 @@ class AppTokens extends ThemeExtension<AppTokens> {
     cardGap: 25,
     sideGapWide: 33,
     sideGapNarrow: 27,
+    // 稿 @899 与 @620 的导航球/浮层比通用内缩再多让几 px（right:25/18 与 24/18）。
+    gizmoInsetExtraCompact: 10,
+    gizmoInsetExtraPhone: 3,
+    fabInsetExtraCompact: 9,
+    fabInsetExtraPhone: 3,
+    gizmoTopGapPhone: 29,
     fabBottomGap: 29,
     panelBottomGap: 17,
     mobileNavGap: 9,
@@ -802,11 +812,15 @@ class AppSizeTokens {
     required this.edgeInset,
     required this.edgeInsetCompact,
     required this.topInset,
+    required this.bottomInset,
+    required this.bottomInsetCompact,
+    required this.bottomInsetPhone,
     required this.topInsetCompact,
     required this.dockThickness,
     required this.railItemWidth,
     required this.railItemHeight,
     required this.railPadding,
+    required this.railPaddingY,
     required this.railGap,
     required this.railIconSize,
     required this.contextCardWidth,
@@ -834,6 +848,11 @@ class AppSizeTokens {
     required this.cardGap,
     required this.sideGapWide,
     required this.sideGapNarrow,
+    required this.gizmoInsetExtraCompact,
+    required this.gizmoInsetExtraPhone,
+    required this.fabInsetExtraCompact,
+    required this.fabInsetExtraPhone,
+    required this.gizmoTopGapPhone,
     required this.fabBottomGap,
     required this.panelBottomGap,
     required this.mobileNavGap,
@@ -892,11 +911,19 @@ class AppSizeTokens {
   final double edgeInset;
   final double edgeInsetCompact;
   final double topInset;
+
+  /// 底部内缩：稿 `.status` 是 bottom 22，与左右 24 不同源，不能共用。
+  final double bottomInset;
+  final double bottomInsetCompact;
+  final double bottomInsetPhone;
   final double topInsetCompact;
   final double dockThickness;
   final double railItemWidth;
   final double railItemHeight;
   final double railPadding;
+
+  /// 稿 `.rail` 的竖向内距是 10px（横向 7），两者不同值。
+  final double railPaddingY;
   final double railGap;
   final double railIconSize;
   final double contextCardWidth;
@@ -924,6 +951,11 @@ class AppSizeTokens {
   final double cardGap;
   final double sideGapWide;
   final double sideGapNarrow;
+  final double gizmoInsetExtraCompact;
+  final double gizmoInsetExtraPhone;
+  final double fabInsetExtraCompact;
+  final double fabInsetExtraPhone;
+  final double gizmoTopGapPhone;
   final double fabBottomGap;
   final double panelBottomGap;
   final double mobileNavGap;
@@ -990,11 +1022,15 @@ class AppSizeTokens {
       edgeInset: mix(a.edgeInset, b.edgeInset),
       edgeInsetCompact: mix(a.edgeInsetCompact, b.edgeInsetCompact),
       topInset: mix(a.topInset, b.topInset),
+      bottomInset: mix(a.bottomInset, b.bottomInset),
+      bottomInsetCompact: mix(a.bottomInsetCompact, b.bottomInsetCompact),
+      bottomInsetPhone: mix(a.bottomInsetPhone, b.bottomInsetPhone),
       topInsetCompact: mix(a.topInsetCompact, b.topInsetCompact),
       dockThickness: mix(a.dockThickness, b.dockThickness),
       railItemWidth: mix(a.railItemWidth, b.railItemWidth),
       railItemHeight: mix(a.railItemHeight, b.railItemHeight),
       railPadding: mix(a.railPadding, b.railPadding),
+      railPaddingY: mix(a.railPaddingY, b.railPaddingY),
       railGap: mix(a.railGap, b.railGap),
       railIconSize: mix(a.railIconSize, b.railIconSize),
       contextCardWidth: mix(a.contextCardWidth, b.contextCardWidth),
@@ -1015,6 +1051,11 @@ class AppSizeTokens {
       phoneBreakpoint: mix(a.phoneBreakpoint, b.phoneBreakpoint),
       narrowBreakpoint: mix(a.narrowBreakpoint, b.narrowBreakpoint),
       shortBreakpoint: mix(a.shortBreakpoint, b.shortBreakpoint),
+      gizmoInsetExtraCompact: mix(a.gizmoInsetExtraCompact, b.gizmoInsetExtraCompact),
+      gizmoInsetExtraPhone: mix(a.gizmoInsetExtraPhone, b.gizmoInsetExtraPhone),
+      fabInsetExtraCompact: mix(a.fabInsetExtraCompact, b.fabInsetExtraCompact),
+      fabInsetExtraPhone: mix(a.fabInsetExtraPhone, b.fabInsetExtraPhone),
+      gizmoTopGapPhone: mix(a.gizmoTopGapPhone, b.gizmoTopGapPhone),
       floatingGap: mix(a.floatingGap, b.floatingGap),
       railTopGap: mix(a.railTopGap, b.railTopGap),
       cardTopGap: mix(a.cardTopGap, b.cardTopGap),

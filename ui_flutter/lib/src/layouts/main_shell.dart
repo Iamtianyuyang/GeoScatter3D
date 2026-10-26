@@ -186,13 +186,12 @@ class _MainShellState extends State<MainShell> {
                   ),
                 ),
                 SafeArea(
-                  bottom: false,
                   child: Padding(
                     padding: EdgeInsets.only(
                       left: geometry.inset,
                       right: geometry.inset,
                       top: geometry.topInset,
-                      bottom: geometry.inset,
+                      bottom: geometry.bottomInset,
                     ),
                     child: _buildChrome(context, tokens, geometry),
                   ),
@@ -212,15 +211,21 @@ class _MainShellState extends State<MainShell> {
   ) {
     final inspectorOpen = _domain != null;
     final domain = _domain ?? WorkDomain.appearance;
-    // 检查器与导航球/视口浮层同侧：浮层让到检查器左边（稿 right:397 = 340+27+30）。
-    final sideReserve = inspectorOpen && !geometry.compact
-        ? geometry.panelWidth + tokens.sizes.sideGapWide
+    // 稿：导航球 right 397 = 24 + 340 + 33；浮层 right 391 = 24 + 340 + 27。
+    // 侧向留白只加一次 gap（上一版加了两次，两者一起偏左 33px）。
+    final panelReserve = inspectorOpen && !geometry.compact
+        ? geometry.panelWidth
         : 0.0;
+    // 稿的 sheet bottom 两档都是 128，但状态条/胶囊高度不同，于是胶囊上方
+    // 的余量不同：窄档 16（@899），手机档 24（@620 用 floatingGap）。
+    final navToSheet = geometry.phone
+        ? tokens.sizes.floatingGap
+        : tokens.spacing.lg;
     final sheetBottom =
         geometry.statusStripHeight +
         tokens.sizes.mobileNavGap +
         tokens.sizes.mobileNavHeight +
-        tokens.sizes.floatingGap;
+        navToSheet;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -375,13 +380,14 @@ class _MainShellState extends State<MainShell> {
 
             // ---- 六向导航球（右上，让开检查器）----
             Positioned(
+              // 稿 @899 导航球 right:25、@620 right:18，比通用内缩多让几 px
               right: geometry.compact
-                  ? 0
-                  : sideReserve + tokens.sizes.sideGapNarrow,
+                  ? geometry.gizmoInsetExtra
+                  : panelReserve + tokens.sizes.sideGapWide,
               top:
                   geometry.topBarHeight +
                   (geometry.compact
-                      ? tokens.sizes.floatingGap
+                      ? geometry.gizmoTopGap
                       : tokens.sizes.gizmoTopGap),
               child: ListenableBuilder(
                 listenable: _service,
@@ -397,9 +403,10 @@ class _MainShellState extends State<MainShell> {
 
             // ---- 视口浮层：复位 / 标准视角 / 诊断 ----
             Positioned(
+              // 稿 @899 浮层 right:24、@620 right:18
               right: geometry.compact
-                  ? 0
-                  : sideReserve + tokens.sizes.sideGapNarrow,
+                  ? geometry.fabInsetExtra
+                  : panelReserve + tokens.sizes.sideGapNarrow,
               bottom: fabBottom,
               child: ListenableBuilder(
                 listenable: _service,
@@ -474,6 +481,7 @@ class _ChromeGeometry {
     required this.phone,
     required this.inset,
     required this.topInset,
+    required this.bottomInset,
     required this.topBarHeight,
     required this.brandSize,
     required this.panelWidth,
@@ -483,6 +491,9 @@ class _ChromeGeometry {
     required this.statusStripCollapsed,
     required this.statusStripDefaultCollapsed,
     required this.showContextCard,
+    required this.gizmoInsetExtra,
+    required this.fabInsetExtra,
+    required this.gizmoTopGap,
     required this.baseStatusHeight,
     required this.collapsedStatusHeight,
   });
@@ -497,6 +508,11 @@ class _ChromeGeometry {
       compact: compact,
       phone: phone,
       inset: compact ? sizes.edgeInsetCompact : sizes.edgeInset,
+      bottomInset: phone
+          ? sizes.bottomInsetPhone
+          : compact
+          ? sizes.bottomInsetCompact
+          : sizes.bottomInset,
       topInset: compact ? sizes.topInsetCompact : sizes.topInset,
       topBarHeight: phone
           ? sizes.topBarHeightPhone
@@ -529,6 +545,13 @@ class _ChromeGeometry {
       statusStripCollapsed: short,
       statusStripDefaultCollapsed: short,
       showContextCard: !compact && width >= sizes.narrowBreakpoint,
+      gizmoInsetExtra: phone
+          ? sizes.gizmoInsetExtraPhone
+          : sizes.gizmoInsetExtraCompact,
+      fabInsetExtra: phone
+          ? sizes.fabInsetExtraPhone
+          : sizes.fabInsetExtraCompact,
+      gizmoTopGap: phone ? sizes.gizmoTopGapPhone : sizes.floatingGap,
     );
   }
 
@@ -536,6 +559,7 @@ class _ChromeGeometry {
   final bool phone;
   final double inset;
   final double topInset;
+  final double bottomInset;
   final double topBarHeight;
   final double brandSize;
   final double panelWidth;
@@ -551,6 +575,7 @@ class _ChromeGeometry {
       phone: phone,
       inset: inset,
       topInset: topInset,
+      bottomInset: bottomInset,
       topBarHeight: topBarHeight,
       brandSize: brandSize,
       panelWidth: panelWidth,
@@ -560,6 +585,9 @@ class _ChromeGeometry {
       statusStripCollapsed: !expanded,
       statusStripDefaultCollapsed: statusStripDefaultCollapsed,
       showContextCard: showContextCard,
+      gizmoInsetExtra: gizmoInsetExtra,
+      fabInsetExtra: fabInsetExtra,
+      gizmoTopGap: gizmoTopGap,
       baseStatusHeight: baseStatusHeight,
       collapsedStatusHeight: collapsedStatusHeight,
     );
@@ -570,6 +598,11 @@ class _ChromeGeometry {
   final bool statusStripCollapsed;
   final bool statusStripDefaultCollapsed;
   final bool showContextCard;
+
+  /// 窄档导航球/浮层相对通用内缩的额外让位（稿 @899 / @620 各自不同）。
+  final double gizmoInsetExtra;
+  final double fabInsetExtra;
+  final double gizmoTopGap;
 }
 
 /// 顶栏 / rail / 状态条的入场：淡入 + 轻微位移，减少动效时立即到位。

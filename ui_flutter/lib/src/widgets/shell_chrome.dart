@@ -393,7 +393,10 @@ class RailDock extends StatelessWidget {
 
     final surface = GlassSurface(
       borderRadius: tokens.radii.dockRadius,
-      padding: EdgeInsets.all(tokens.sizes.railPadding),
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.sizes.railPadding,
+        vertical: tokens.sizes.railPaddingY,
+      ),
       child: Flex(
         direction: axis,
         mainAxisSize: MainAxisSize.min,
