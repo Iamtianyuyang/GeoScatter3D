@@ -337,3 +337,66 @@ TEST_CASE("A second host with the same catalog reports the same action set", "[c
               thin_host.describe(thin_entry["name"])["params_schema"]);
     }
 }
+
+TEST_CASE("Unknown parameter keys are refused instead of silently ignored",
+          "[validation]") {
+    /*
+     * read_number 只认自己声明的字段名，未知键过去被整句忽略：调用方写错字段名时
+     * 动作会以「全零输入」执行成功并回报 applied:true。实测传 {"yaw":0.6} 给
+     * camera.input（真实字段 rotDx）就是这个结果——相机没动却说已生效。
+     * 现在 params_schema.properties 就是白名单，由注册表统一卡住。
+     */
+    ActionRegistry registry;
+    REQUIRE(registry.register_action(
+        make_spec("camera.input", ThreadAffinity::render), echo_handler
+    ));
+
+    // ① 声明过的键照常通过。
+    const ActionResult ok =
+        registry.invoke("camera.input", nlohmann::json{{"value", 2.5}});
+    CHECK(ok.ok);
+
+    // ② 未知键必须 invalid_params，且把写错的键与声明的键都说出来。
+    const ActionResult bad =
+        registry.invoke("camera.input", nlohmann::json{{"yaw", 0.6}});
+    CHECK_FALSE(bad.ok);
+    CHECK(bad.code == "invalid_params");
+    CHECK(bad.error.find("yaw") != std::string::npos);
+    CHECK(bad.error.find("value") != std::string::npos);
+    // 不能悄悄算成功：state 必须为空。
+    CHECK(bad.state.is_null());
+
+    // ③ 混合情形同样拒绝：部分正确不构成放行理由。
+    const ActionResult mixed = registry.invoke(
+        "camera.input", nlohmann::json{{"value", 1.0}, {"pitch", 0.2}}
+    );
+    CHECK_FALSE(mixed.ok);
+    CHECK(mixed.code == "invalid_params");
+
+    // ④ 无参数动作（没声明 properties）拒绝任何键，null/空对象照旧放行。
+    // 用专用空实现，不用 echo_handler：它依赖 params["value"]，缺字段会自己报错，
+    // 那样测不到注册表这一层。
+    const auto noop = [](const nlohmann::json&) {
+        ActionResult r;
+        r.ok = true;
+        r.code = "ok";
+        r.state = nlohmann::json{{"applied", true}};
+        return r;
+    };
+    ActionSpec no_params;
+    no_params.name = "cache.clear";
+    no_params.summary = "测试动作";
+    no_params.params_schema = nlohmann::json{{"type", "object"}};
+    REQUIRE(registry.register_action(no_params, noop));
+    CHECK(registry.invoke("cache.clear", nullptr).ok);
+    CHECK(registry.invoke("cache.clear", nlohmann::json::object()).ok);
+    const ActionResult extra =
+        registry.invoke("cache.clear", nlohmann::json{{"force", true}});
+    CHECK_FALSE(extra.ok);
+    CHECK(extra.code == "invalid_params");
+    CHECK(extra.error.find("force") != std::string::npos);
+
+    // ⑤ 不存在的动作仍报 unknown_action，不被新校验抢走错误码。
+    CHECK(registry.invoke("camera.nope", nlohmann::json{{"yaw", 1}}).code ==
+          "unknown_action");
+}

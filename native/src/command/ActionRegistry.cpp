@@ -105,10 +105,61 @@ nlohmann::json ActionRegistry::describe(std::string_view name) const {
     };
 }
 
+namespace {
+
+/*
+ * 参数键白名单校验（声明即契约）。
+ *
+ * 为什么集中在注册表、而不是每个 handler 各自写：read_number 只认自己那几个
+ * 字段名，未知键会被整句忽略。实测踩过：给 camera.input 传 {"yaw":0.6}（真实
+ * 字段是 rotDx）时五个输入全部归零，camera_input(0,0,0,0,0) 返回成功，动作回报
+ * applied:true —— 相机一点没动却告知调用方「已生效」。把「写错字段名」伪装成
+ * 「执行成功」比报错恶劣得多，调用方永远不会怀疑自己。
+ *
+ * 旧行为里只有 camera.input 声明了 additionalProperties:false，但声明了却没人执行；
+ * 声明与校验不一致等于没有声明。现在凡有 params_schema 的动作统一按白名单卡，
+ * 无参数动作拒绝任何键。params 为 null 或空对象照旧放行。
+ */
+bool reject_unknown_params(
+    const nlohmann::json& schema,
+    const nlohmann::json& params,
+    ActionResult& result
+) {
+    if (!params.is_object() || params.empty()) {
+        return true;
+    }
+    static const nlohmann::json no_props = nlohmann::json::object();
+    const bool has_props = schema.is_object() &&
+                           schema.contains("properties") &&
+                           schema["properties"].is_object();
+    const nlohmann::json& props = has_props ? schema["properties"] : no_props;
+
+    std::string unknown;
+    for (const auto& item : params.items()) {
+        if (props.contains(item.key())) continue;
+        if (!unknown.empty()) unknown += ", ";
+        unknown += item.key();
+    }
+    if (unknown.empty()) return true;
+
+    std::string declared;
+    for (auto it = props.begin(); it != props.end(); ++it) {
+        if (!declared.empty()) declared += ", ";
+        declared += it.key();
+    }
+    result.code = "invalid_params";
+    result.error = "unknown parameter(s): " + unknown + "; declared: " +
+                   (declared.empty() ? std::string("<none>") : declared);
+    return false;
+}
+
+}  // namespace
+
 ActionResult ActionRegistry::invoke(
     std::string_view name, const nlohmann::json& params
 ) {
     ActionHandler handler;
+    nlohmann::json params_schema;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         const auto it = entries_.find(name);
@@ -130,6 +181,15 @@ ActionResult ActionRegistry::invoke(
             return result;
         }
         handler = it->second.handler;
+        params_schema = it->second.spec.params_schema;
+    }
+    // 声明的字段名就是白名单：未知参数先拒绝，再交给 handler。
+    {
+        ActionResult check;
+        if (!reject_unknown_params(params_schema, params, check)) {
+            check.ok = false;
+            return check;
+        }
     }
     // 句柄在锁外调用：动作内部可能再访问注册表，避免自锁。
     return handler(params);
