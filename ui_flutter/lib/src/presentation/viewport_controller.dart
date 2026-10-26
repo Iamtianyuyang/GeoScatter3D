@@ -86,6 +86,12 @@ abstract class ViewportController implements Listenable {
   void pickAt(ui.Offset logicalPosition, {required double pixelRatio});
 
   /// 清掉拾取读数（关面板/换数据集时用）。
+  /// 最近一次**命中**的屏幕位置（Flutter 逻辑像素），用于视口上的命中标记。
+  ///
+  /// 服务同时握着"引擎像素"与"逻辑像素"两套值，标记画在逻辑层：让 widget
+  /// 自己再除一次 dpr 就会出现"150% 缩放下标记偏了"。null = 没有可显示的命中。
+  ui.Offset? get pickMarker;
+
   void clearPick();
 
   /// 世界 XY 矩形统计 -> `measure.region_stats`。

@@ -319,36 +319,59 @@ class _MainShellState extends State<MainShell> {
               ),
 
             // ---- 检查器：宽档右侧悬浮（L2 真模糊），窄档底部浮层 ----
-            if (inspectorOpen)
-              Positioned(
-                left: geometry.compact ? 0 : null,
-                right: geometry.compact ? 0 : 0,
-                top: geometry.compact
-                    ? null
-                    : geometry.topBarHeight + tokens.sizes.floatingGap,
-                bottom: geometry.compact
-                    ? sheetBottom
-                    : geometry.statusStripHeight + tokens.sizes.panelBottomGap,
-                width: geometry.compact ? null : geometry.panelWidth,
-                height: geometry.compact ? geometry.sheetHeight : null,
-                child: _PanelEntrance(
-                  child: InspectorPanel(
-                    key: ValueKey('inspector_${domain.keyName}'),
-                    eyebrow: domain.eyebrow,
-                    title: domain.title,
-                    subtitle: domain.subtitle,
-                    sheet: geometry.compact,
-                    onClose: () => _toggleDomain(_domain),
-                    child: switch (domain) {
-                      WorkDomain.data => DataPanel(service: _service),
-                      WorkDomain.appearance => AppearancePanel(
-                        service: _service,
-                      ),
-                      WorkDomain.analysis => AnalysisPanel(service: _service),
-                    },
+            Positioned(
+              left: geometry.compact ? 0 : null,
+              right: geometry.compact ? 0 : 0,
+              top: geometry.compact
+                  ? null
+                  : geometry.topBarHeight + tokens.sizes.floatingGap,
+              bottom: geometry.compact
+                  ? sheetBottom
+                  : geometry.statusStripHeight + tokens.sizes.panelBottomGap,
+              width: geometry.compact ? null : geometry.panelWidth,
+              height: geometry.compact ? geometry.sheetHeight : null,
+              // 抽屉开合：220-280ms，允许中途反向。离场与入场共存而不是
+              // 直接从树上掉下去，快速连点不会闪一下或卡在半开。
+              child: AnimatedSwitcher(
+                duration: resolveMotion(context, tokens.motion.base),
+                switchInCurve: tokens.motion.damped,
+                switchOutCurve: tokens.motion.standard,
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[...previous, ?current],
+                ),
+                transitionBuilder: (content, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: Offset(0, tokens.motion.panelSlide.dy / 400),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: content,
                   ),
                 ),
+                child: inspectorOpen
+                    ? InspectorPanel(
+                        key: const ValueKey('inspector_open'),
+                        contentKey: domain.keyName,
+                        eyebrow: domain.eyebrow,
+                        title: domain.title,
+                        subtitle: domain.subtitle,
+                        sheet: geometry.compact,
+                        onClose: () => _toggleDomain(_domain),
+                        child: switch (domain) {
+                          WorkDomain.data => DataPanel(service: _service),
+                          WorkDomain.appearance => AppearancePanel(
+                            service: _service,
+                          ),
+                          WorkDomain.analysis => AnalysisPanel(
+                            service: _service,
+                          ),
+                        },
+                      )
+                    : const SizedBox.shrink(key: ValueKey('inspector_closed')),
               ),
+            ),
 
             // ---- 六向导航球（右上，让开检查器）----
             Positioned(
@@ -496,14 +519,14 @@ class _ChromeGeometry {
           ? sizes.statusStripHeightCompact
           : sizes.statusStripHeight,
       collapsedStatusHeight: sizes.statusStripCollapsedHeight,
-      statusStripHeight: phone
+      statusStripHeight: short
+          ? sizes.statusStripCollapsedHeight
+          : phone
           ? sizes.statusStripHeightPhone
           : compact
           ? sizes.statusStripHeightCompact
           : sizes.statusStripHeight,
-      statusStripCollapsed:
-          // 手机档状态条只留身份 + 一个读数，等同折叠态（稿 .stat:nth-child(n+3) display:none）。
-          phone || (compact && height < sizes.shortBreakpoint),
+      statusStripCollapsed: short,
       statusStripDefaultCollapsed: short,
       showContextCard: !compact && width >= sizes.narrowBreakpoint,
     );
@@ -569,32 +592,6 @@ class _ChromeEntrance extends StatelessWidget {
         child: Transform.translate(
           offset: Offset(0, (1 - value) * offset),
           child: surface,
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-/// 检查器入场：淡入 + 上浮；稿 §4 抽屉时长 220-280ms、允许中断反向。
-class _PanelEntrance extends StatelessWidget {
-  const _PanelEntrance({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: resolveMotion(context, tokens.motion.base),
-      curve: tokens.motion.damped,
-      builder: (context, value, panel) => Opacity(
-        opacity: value.clamp(0.0, 1.0),
-        child: Transform.translate(
-          offset: Offset(0, (1 - value) * tokens.motion.panelSlide.dy),
-          child: panel,
         ),
       ),
       child: child,

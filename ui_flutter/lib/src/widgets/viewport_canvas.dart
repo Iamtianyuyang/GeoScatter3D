@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import '../presentation/viewport_controller.dart';
 import '../presentation/viewport_debug_config.dart';
+import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'glass_surface.dart';
 import 'shell_chrome.dart';
@@ -183,6 +184,8 @@ class _ViewportCanvasState extends State<ViewportCanvas>
             ),
 
             _buildViewportControls(context),
+            // 命中标记：只跟随命中，位置用服务给的逻辑坐标（widget 侧不再算 dpr）。
+            _PickMarker(service: _service),
           ],
         );
       },
@@ -325,4 +328,63 @@ class _OwnedFrameState extends State<_OwnedFrame> {
     image: _image,
     fit: BoxFit.fill,
   );
+}
+
+/// 拾取命中标记（稿 §4「点拾取命中：视口局部点标记短暂显现」150-220ms）。
+///
+/// 它只是 [ViewportController.pickMarker] 的投影：没有命中就没有任何东西，
+/// 面板里的坐标与这里永远是同一次查询的结果。
+class _PickMarker extends StatelessWidget {
+  const _PickMarker({required this.service});
+
+  final ViewportController service;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final marker = service.pickMarker;
+    if (marker == null) return const SizedBox.shrink();
+    final diameter = tokens.sizes.controlButtonSize * 0.6;
+
+    return IgnorePointer(
+      child: Stack(
+        children: <Widget>[
+          Positioned(
+            left: marker.dx - diameter / 2,
+            top: marker.dy - diameter / 2,
+            child: RepaintBoundary(
+              child: TweenAnimationBuilder<double>(
+                // 每次命中都重放一遍（key 跟着位置变）。
+                key: ValueKey(
+                  'pick_marker_${marker.dx.round()}_${marker.dy.round()}',
+                ),
+                tween: Tween<double>(begin: 0, end: 1),
+                duration: resolveMotion(context, tokens.motion.flash),
+                curve: tokens.motion.standard,
+                builder: (context, value, child) => Opacity(
+                  opacity: value.clamp(0.0, 1.0),
+                  child: Transform.scale(
+                    scale: 1.6 - 0.6 * value,
+                    child: child,
+                  ),
+                ),
+                child: Container(
+                  width: diameter,
+                  height: diameter,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: tokens.colors.accent,
+                      width: tokens.sizes.hairline * 2,
+                    ),
+                    boxShadow: tokens.glass.elevation.control,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

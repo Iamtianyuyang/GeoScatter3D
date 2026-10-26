@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'glass_surface.dart';
 
@@ -17,12 +18,19 @@ class InspectorPanel extends StatelessWidget {
     required this.child,
     required this.onClose,
     this.sheet = false,
+    this.contentKey,
   });
+
+  /// crossfade 的键：域 id。没给就退回标题。
+  String? get keyName => contentKey ?? title;
 
   final String eyebrow;
   final String title;
   final String subtitle;
   final Widget child;
+
+  /// 内容身份（域切换时用它做 crossfade 的 key；null 用标题）。
+  final String? contentKey;
   final VoidCallback onClose;
 
   /// 紧凑档：顶部加抓取条、内距收窄（稿 `@media(max-width:899px)`）。
@@ -115,7 +123,19 @@ class InspectorPanel extends StatelessWidget {
           Flexible(
             child: SingleChildScrollView(
               key: const ValueKey('inspector_scroll'),
-              child: child,
+              // 域切换：容器不动，只有内容交叉淡入（稿 §4「保持容器几何，
+              // 仅内容 crossfade 140-180ms」）。整个面板重建会让标题、位置
+              // 与入场动画重来一次，读起来像界面在跳。
+              child: AnimatedSwitcher(
+                duration: resolveMotion(context, tokens.motion.crossfade),
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.topLeft,
+                  children: <Widget>[...previous, ?current],
+                ),
+                transitionBuilder: (content, animation) =>
+                    FadeTransition(opacity: animation, child: content),
+                child: KeyedSubtree(key: ValueKey(keyName), child: child),
+              ),
             ),
           ),
         ],

@@ -90,6 +90,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   bool _bootLoadedSample = false;
   ui.Size? _viewportLogical;
   PointPick? _pickedPoint;
+  ui.Offset? _pickMarker;
   RegionStats? _regionStats;
   final FrameTelemetry _telemetry = FrameTelemetry(
     presentRefreshTicks: kPresentTelemetryTicks,
@@ -140,6 +141,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   void pickAt(ui.Offset logicalPosition, {required double pixelRatio}) {
     if (!ready) {
       _pickedPoint = null;
+      _pickMarker = null;
       notifyListeners();
       return;
     }
@@ -153,10 +155,14 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     setStateLike(() {
       if (outcome == null) {
         _pickedPoint = null;
+        _pickMarker = null;
       } else if (outcome.ok) {
         // 未命中是正常结果：hit=false、point=null，不能当错误显示。
         _pickedPoint = PointPick.fromState(outcome.state);
+        // 标记只跟随命中；位置保持逻辑像素，widget 侧不再换算。
+        _pickMarker = _pickedPoint!.hit ? logicalPosition : null;
       } else {
+        _pickMarker = null;
         _pickedPoint = PointPick.failed(
           outcome.message ?? outcome.code ?? '拾取失败',
         );
@@ -165,7 +171,13 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   }
 
   @override
-  void clearPick() => setStateLike(() => _pickedPoint = null);
+  void clearPick() => setStateLike(() {
+    _pickedPoint = null;
+    _pickMarker = null;
+  });
+
+  @override
+  ui.Offset? get pickMarker => _pickMarker;
 
   @override
   void measureRegion({

@@ -8,6 +8,7 @@ import 'package:ui_flutter/src/widgets/axis_gizmo.dart';
 import 'package:ui_flutter/src/widgets/glass_surface.dart';
 import 'package:ui_flutter/src/widgets/shell_chrome.dart';
 import 'support/fake_viewport.dart';
+import 'support/native_like.dart';
 
 void main() {
   testWidgets('宽屏深色：三域 rail、导航球、视口浮层、状态条都在位', (tester) async {
@@ -329,6 +330,256 @@ void main() {
 
     await _pumpShell(tester, size: const Size(1280, 900));
     expect(find.byKey(const ValueKey('dataset_context_card')), findsOneWidget);
+  });
+
+  testWidgets('短屏默认折叠状态条（高度断点）', (tester) async {
+    await _pumpShell(tester, size: const Size(1668, 560));
+    expect(
+      find.byKey(const ValueKey('status_strip_collapsed')),
+      findsOneWidget,
+      reason: '高度低于 shortBreakpoint 时默认折叠，把画面还给视口',
+    );
+    expect(find.textContaining('FPS'), findsOneWidget, reason: '折叠不丢读数');
+
+    await _pumpShell(tester, size: const Size(1668, 944));
+    expect(find.byKey(const ValueKey('status_strip')), findsOneWidget);
+  });
+
+  testWidgets('域切换只换内容：容器几何不动，走 crossfade', (tester) async {
+    await _pumpShell(tester, size: const Size(1668, 944));
+    await tester.tap(find.byKey(const ValueKey('rail_data')));
+    await tester.pumpAndSettle();
+    final first = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+
+    await tester.tap(find.byKey(const ValueKey('rail_analysis')));
+    await tester.pump(const Duration(milliseconds: 60));
+    final mid = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+    await tester.pumpAndSettle();
+    final last = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+
+    expect(mid.top, first.top);
+    expect(mid.left, first.left);
+    expect(mid.size, first.size, reason: '换域不许让面板跳位或改尺寸');
+    expect(last.size, first.size);
+    expect(_inspectorText('拾取与区域统计'), findsOneWidget);
+    expect(_inspectorText('当前数据'), findsNothing);
+  });
+
+  testWidgets('抽屉开合可中断：半途反向不留半开面板', (tester) async {
+    await _pumpShell(tester, size: const Size(1668, 944));
+    await tester.tap(find.byKey(const ValueKey('rail_appearance')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byKey(const ValueKey('rail_appearance')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byKey(const ValueKey('rail_appearance')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('inspector_panel')), findsOneWidget);
+    final fades = tester.widgetList<FadeTransition>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('inspector_panel')),
+        matching: find.byType(FadeTransition),
+      ),
+    );
+    expect(
+      fades.every((transition) => transition.opacity.value > 0.99),
+      isTrue,
+      reason: '收敛后不许停在半透明',
+    );
+  });
+
+  // 减少动效与正常档各占一个 test：同一个 test 里连续 pumpWidget 会让
+  // 上一档的动画状态残留，测出来的"是否还在淡入"不可信。
+  Future<void> pumpReduced(WidgetTester tester, {required bool reduce}) async {
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = AppThemeController(mode: ThemeMode.dark);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      AppThemeScope(
+        controller: controller,
+        child: MaterialApp(
+          darkTheme: buildAppTheme(AppTokens.dark, Brightness.dark),
+          themeMode: ThemeMode.dark,
+          // 必须挂在 MaterialApp **内部**：外层 MediaQuery 会被框架按视图尺寸
+          // 重建的那一份覆盖掉，disableAnimations 传不进组件。
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+              child: MainShell(
+                service: FakeViewport(),
+                viewport: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 只看我自己那层入场透明度（Material 内部也有 Opacity，全树扫会误判）。
+  double entranceOpacity(WidgetTester tester, String key) {
+    final layers = tester
+        .widgetList<Opacity>(
+          find.ancestor(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .map((widget) => widget.opacity)
+        .toList();
+    final fades = tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .map((widget) => widget.opacity.value)
+        .toList();
+    final values = <double>[...layers, ...fades];
+    expect(values, isNotEmpty, reason: '$key 外面没有入场层，测的是空气');
+    return values.reduce((a, b) => a < b ? a : b);
+  }
+
+  testWidgets('减少动效：一帧就到位，读数一条不少', (tester) async {
+    await pumpReduced(tester, reduce: true);
+    await tester.pump();
+    expect(
+      entranceOpacity(tester, 'top_bar'),
+      1.0,
+      reason: '降级必须是静态替换，不是"很快的动画"',
+    );
+    expect(find.text('GeoScatter 3D'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('rail_data')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('inspector_panel')), findsOneWidget);
+    expect(entranceOpacity(tester, 'inspector_panel'), 1.0);
+    for (final probe in ['当前数据', 'ACTIVE DATASET', '源点数', 'terrain.gs3d']) {
+      expect(
+        find.textContaining(probe),
+        findsWidgets,
+        reason: '$probe 在减少动效档缺失',
+      );
+    }
+  });
+
+  testWidgets('正常档：入场途中确实半透明（证明上面那条降级有效）', (tester) async {
+    await pumpReduced(tester, reduce: false);
+    // 推进 16ms 而不是 pump()：不动时钟的话动画还停在起点，测不出"途中"。
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      entranceOpacity(tester, 'top_bar'),
+      lessThan(1.0),
+      reason: '正常档入场途中顶栏应仍半透明',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('rail_data')));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(
+      entranceOpacity(tester, 'inspector_panel'),
+      lessThan(1.0),
+      reason: '面板入场也应从 0 开始',
+    );
+    await tester.pumpAndSettle();
+    expect(entranceOpacity(tester, 'inspector_panel'), 1.0);
+    expect(find.text('当前数据'), findsWidgets);
+  });
+
+  testWidgets('手势优先级：视口拖=转场景，面板拖=滚内容；点视口=拾取', (tester) async {
+    // 这里必须用真 ViewportCanvas（主壳不注入 viewport 就是它）。它带 Ticker，
+    // 所以不能用 pumpAndSettle，改成固定推帧。
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // 带原生语义的替身：pick.point 要真的回 hit/point，否则测不到命中标记。
+    final service = FakeViewport(handler: nativeLike);
+    final controller = AppThemeController(mode: ThemeMode.dark);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      AppThemeScope(
+        controller: controller,
+        child: MaterialApp(
+          darkTheme: buildAppTheme(AppTokens.dark, Brightness.dark),
+          themeMode: ThemeMode.dark,
+          home: MainShell(service: service),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    // 1) 在视口空白处拖 = 旋转，不该被当成点选
+    final rotate = await tester.startGesture(const Offset(830, 500));
+    await rotate.moveBy(const Offset(30, 10));
+    await rotate.moveBy(const Offset(30, 10));
+    await rotate.up();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(
+      service.calls.map((c) => c.action),
+      contains('camera.input'),
+      reason: '视口拖拽必须转场景',
+    );
+    expect(
+      service.calls.where((c) => c.action == 'pick.point'),
+      isEmpty,
+      reason: '拖拽不算点选',
+    );
+
+    // 2) 点一下视口 = 拾取，且下发的是逻辑像素（换算在服务层做）
+    final before = service.calls.length;
+    await tester.tapAt(const Offset(900, 400));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final picks = service.calls
+        .skip(before)
+        .where((c) => c.action == 'pick.point')
+        .toList();
+    expect(picks, hasLength(1));
+    expect(picks.single.params['x'], 900);
+    expect(picks.single.params['y'], 400);
+    // 命中后视口上要有标记，位置是逻辑像素（服务负责换算，widget 不再乘 dpr）。
+    expect(
+      find.byKey(const ValueKey('pick_marker_900_400')),
+      findsOneWidget,
+      reason: '稿 §4：命中 → 视口局部标记短暂显现（flash 150-220ms）',
+    );
+
+    // 3) 打开检查器后在面板里拖 = 滚内容，不许顺手把场景也转了
+    service.calls.clear();
+    await tester.tap(find.byKey(const ValueKey('rail_appearance')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    service.calls.clear();
+    final panel = tester.getRect(find.byKey(const ValueKey('inspector_panel')));
+    final scroll = await tester.startGesture(
+      Offset(panel.centerLeft.dx + 40, panel.center.dy),
+    );
+    await scroll.moveBy(const Offset(0, -60));
+    await scroll.moveBy(const Offset(0, -60));
+    await scroll.up();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(
+      service.calls.where((c) => c.action == 'camera.input'),
+      isEmpty,
+      reason: '在检查器里滚内容不该旋转场景',
+    );
+    expect(
+      service.calls.where((c) => c.action == 'pick.point'),
+      isEmpty,
+      reason: '在检查器里拖动也不该被当成点视口',
+    );
+    // 面板里的滑标仍可用（说明手势没被视口抢走）
+    expect(find.byKey(const ValueKey('slider_点大小')), findsOneWidget);
   });
 }
 
