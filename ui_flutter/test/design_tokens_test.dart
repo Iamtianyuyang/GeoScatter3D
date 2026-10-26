@@ -19,6 +19,7 @@ void main() {
           'textSecondary': colors.textSecondary,
           'textMuted': colors.textMuted,
           'accent': colors.accent,
+          'accentWarm': colors.accentWarm,
         }.entries) {
           final ratio = _contrast(entry.value, bg);
           expect(
@@ -116,6 +117,61 @@ void main() {
           greaterThan(2.5),
           reason: '上缘高光与下缘暗边必须分得开，否则玻璃只画出一半厚度',
         );
+      }
+    });
+  });
+
+  group('构图预算（上一轮"丑"的根因）', () {
+    test('浮层之间必须有呼吸间隙，不许贴死', () {
+      for (final tokens in [AppTokens.dark, AppTokens.light]) {
+        expect(
+          tokens.sizes.floatingGap,
+          greaterThanOrEqualTo(tokens.spacing.sm),
+          reason: 'dock 与面板之间的间隙至少 sm(8)，实测取 12',
+        );
+      }
+    });
+
+    test('rail 厚度由命中区推出，不是独立拍数字', () {
+      for (final tokens in [AppTokens.dark, AppTokens.light]) {
+        expect(
+          tokens.sizes.dockThickness,
+          tokens.sizes.tapTarget + tokens.spacing.xs * 2,
+          reason: 'dock 让位距离与 rail 实际宽度必须一致，否则 floatingGap 是假的',
+        );
+      }
+    });
+
+    test('形状要有层级：rail/顶栏用胶囊，面板用大圆角，卡片用小圆角', () {
+      for (final tokens in [AppTokens.dark, AppTokens.light]) {
+        expect(tokens.radii.pill, greaterThanOrEqualTo(999));
+        expect(tokens.radii.dock, lessThan(tokens.radii.pill));
+        expect(tokens.radii.panel, greaterThan(tokens.radii.control));
+      }
+    });
+
+    test('强调色必须有冷暖两个角色，深色主题不许只有一种蓝', () {
+      for (final theme in _themes) {
+        final c = theme.tokens.colors;
+        // 色相方向必须真的相反（一冷一暖），不是同色系两个亮度。
+        final accentHue = HSLColor.fromColor(c.accent).hue;
+        final warmHue = HSLColor.fromColor(c.accentWarm).hue;
+        expect((accentHue - warmHue).abs(), greaterThan(60));
+        // 冷色用于渲染帧率、暖色用于引擎侧：两者的饱和度都要够，否则读成灰块。
+        expect(HSLColor.fromColor(c.accent).saturation, greaterThan(0.45));
+        expect(HSLColor.fromColor(c.accentWarm).saturation, greaterThan(0.55));
+      }
+    });
+
+    test('指标要有跳跃：hero 至少是普通数字的 2 倍', () {
+      for (final tokens in [AppTokens.dark, AppTokens.light]) {
+        final t = tokens.typography;
+        expect(
+          t.metricHero.fontSize! / t.value.fontSize!,
+          greaterThanOrEqualTo(2.0),
+          reason: '"small & beautiful" 靠一处大 + 其余克制，而不是全小',
+        );
+        expect(t.micro.letterSpacing!, greaterThanOrEqualTo(0.6));
       }
     });
   });

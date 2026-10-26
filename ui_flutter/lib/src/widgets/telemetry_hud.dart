@@ -198,6 +198,19 @@ class TelemetryStatusBar extends StatelessWidget {
                 ],
               ),
             ),
+            // 左身份 / 右仪表：数字统一靠右成组，中间交给 LOD，读起来才有节奏。
+            const Spacer(),
+            if (!dense && lodSummary.isNotEmpty)
+              Flexible(
+                child: Text(
+                  lodSummary,
+                  key: const ValueKey('status_lod'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: typography.meta.copyWith(color: colors.textMuted),
+                ),
+              ),
             SizedBox(width: tokens.spacing.lg),
             if (dense)
               Expanded(
@@ -215,33 +228,23 @@ class TelemetryStatusBar extends StatelessWidget {
               _InlineTelemetryMetric(
                 label: 'FPS',
                 value: fps.toStringAsFixed(1),
-                accent: true,
+                emphasis: _MetricEmphasis.cool,
               ),
-              _TelemetryDivider(),
+              SizedBox(width: tokens.spacing.xl),
               _InlineTelemetryMetric(
                 label: '帧耗时',
                 value: '${frameTimeMs.toStringAsFixed(2)} ms',
               ),
-              _TelemetryDivider(),
+              SizedBox(width: tokens.spacing.xl),
               _InlineTelemetryMetric(label: '可见点', value: points),
-              _TelemetryDivider(),
+              SizedBox(width: tokens.spacing.xl),
               _InlineTelemetryMetric(
                 label: '引擎',
                 value: renderTimeMs > 0
                     ? '${renderTimeMs.toStringAsFixed(2)} ms'
                     : '--',
+                emphasis: _MetricEmphasis.warm,
               ),
-              if (lodSummary.isNotEmpty) ...[
-                SizedBox(width: tokens.spacing.lg),
-                Flexible(
-                  child: Text(
-                    lodSummary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.meta.copyWith(color: colors.textMuted),
-                  ),
-                ),
-              ],
             ],
           ],
         );
@@ -283,60 +286,56 @@ class _StatusLabel extends StatelessWidget {
   }
 }
 
+/// 仪表数字的强调级别：冷色=渲染帧率，暖色=引擎侧耗时，其余为中性。
+class _MetricEmphasis {
+  const _MetricEmphasis(this.name);
+
+  static const cool = _MetricEmphasis('cool');
+  static const warm = _MetricEmphasis('warm');
+  static const plain = _MetricEmphasis('plain');
+
+  final String name;
+}
+
 class _InlineTelemetryMetric extends StatelessWidget {
   const _InlineTelemetryMetric({
     required this.label,
     required this.value,
-    this.accent = false,
+    this.emphasis = _MetricEmphasis.plain,
   });
 
   final String label;
   final String value;
-  final bool accent;
+  final _MetricEmphasis emphasis;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final colors = tokens.colors;
+    final foreground = switch (emphasis.name) {
+      'cool' => colors.accent,
+      'warm' => colors.accentWarm,
+      _ => colors.textPrimary,
+    };
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: tokens.spacing.sm),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tokens.typography.value.copyWith(
-              color: accent ? colors.accent : colors.textPrimary,
-            ),
-          ),
-          SizedBox(height: tokens.spacing.xs),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tokens.typography.meta.copyWith(color: colors.textMuted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TelemetryDivider extends StatelessWidget {
-  const _TelemetryDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-
-    return SizedBox(
-      width: tokens.sizes.hairline,
-      height: tokens.sizes.controlDividerHeight,
-      child: ColoredBox(color: tokens.colors.divider),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: tokens.typography.value.copyWith(color: foreground),
+        ),
+        SizedBox(height: tokens.spacing.xs),
+        Text(
+          label.toUpperCase(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: tokens.typography.micro.copyWith(color: colors.textMuted),
+        ),
+      ],
     );
   }
 }

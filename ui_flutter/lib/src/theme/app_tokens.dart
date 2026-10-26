@@ -31,6 +31,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       textMuted: Color(0xFF93A3B6),
       accent: Color(0xFF57C2F5),
       accentSoft: Color(0x3357C2F5),
+      accentWarm: Color(0xFFE8A33D),
       skeleton: Color(0xFF354454),
       pillSurface: Color(0xFF596C82),
       pillBorder: Color(0x66FFFFFF),
@@ -63,7 +64,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       metricDividerHeight: 40,
       metricStackScaleThreshold: 1.3,
       topBarHeight: 48,
-      dockThickness: 48,
+      dockThickness: 52,
       statusStripHeight: 40,
       statusStripCollapsedHeight: 32,
       panelMaxWidth: 312,
@@ -71,8 +72,17 @@ class AppTokens extends ThemeExtension<AppTokens> {
       placeholderBarHeight: 10,
       compactBreakpoint: 900,
       shortBreakpoint: 620,
+      floatingGap: 12,
     ),
     typography: AppTypographyTokens(
+      micro: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        height: 1.2,
+        letterSpacing: 0.8,
+      ),
       brand: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
@@ -84,7 +94,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       metricHero: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 30,
+        fontSize: 36,
         fontWeight: FontWeight.w800,
         height: 0.9,
       ),
@@ -238,6 +248,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       textMuted: Color(0xFF5E6E7E),
       accent: Color(0xFF076CA6),
       accentSoft: Color(0x240A7CBB),
+      accentWarm: Color(0xFF8F510C),
       skeleton: Color(0xFFC9D7E4),
       pillSurface: Color(0xFFE7EDF4),
       pillBorder: Color(0xFF9DB2C7),
@@ -270,7 +281,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       metricDividerHeight: 40,
       metricStackScaleThreshold: 1.3,
       topBarHeight: 48,
-      dockThickness: 48,
+      dockThickness: 52,
       statusStripHeight: 40,
       statusStripCollapsedHeight: 32,
       panelMaxWidth: 312,
@@ -278,8 +289,17 @@ class AppTokens extends ThemeExtension<AppTokens> {
       placeholderBarHeight: 10,
       compactBreakpoint: 900,
       shortBreakpoint: 620,
+      floatingGap: 12,
     ),
     typography: AppTypographyTokens(
+      micro: TextStyle(
+        fontFamily: 'GeoSans',
+        fontFamilyFallback: <String>['NotoSansCJKsc'],
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        height: 1.2,
+        letterSpacing: 0.8,
+      ),
       brand: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
@@ -291,7 +311,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
       metricHero: TextStyle(
         fontFamily: 'GeoSans',
         fontFamilyFallback: <String>['NotoSansCJKsc'],
-        fontSize: 30,
+        fontSize: 36,
         fontWeight: FontWeight.w800,
         height: 0.9,
       ),
@@ -495,6 +515,7 @@ class AppColorTokens {
     required this.textMuted,
     required this.accent,
     required this.accentSoft,
+    required this.accentWarm,
     required this.skeleton,
     required this.pillSurface,
     required this.pillBorder,
@@ -517,6 +538,9 @@ class AppColorTokens {
   final Color textMuted;
   final Color accent;
   final Color accentSoft;
+
+  /// 第二个强调色（暖）：只给「引擎侧」数字与次强调，避免全屏单蓝发闷。
+  final Color accentWarm;
 
   /// 骨架条专用：玻璃底上要能看见"这里将有内容"。
   final Color skeleton;
@@ -541,6 +565,7 @@ class AppColorTokens {
       textMuted: mix(a.textMuted, b.textMuted),
       accent: mix(a.accent, b.accent),
       accentSoft: mix(a.accentSoft, b.accentSoft),
+      accentWarm: mix(a.accentWarm, b.accentWarm),
       skeleton: mix(a.skeleton, b.skeleton),
       pillSurface: mix(a.pillSurface, b.pillSurface),
       pillBorder: mix(a.pillBorder, b.pillBorder),
@@ -652,6 +677,7 @@ class AppSizeTokens {
     required this.placeholderBarHeight,
     required this.compactBreakpoint,
     required this.shortBreakpoint,
+    required this.floatingGap,
   });
 
   final double hudMaxWidth;
@@ -679,6 +705,10 @@ class AppSizeTokens {
   final double topBarHeight;
 
   /// 浮动 dock 的厚度（垂直于排布方向）。
+  ///
+  /// 必须等于 `tapTarget + 2 * spacing.xs`：rail 的宽度由命中区与内距推出来，
+  /// 不是独立拍一个数——否则面板让开的距离和 rail 实际宽度不一致，"12 的呼吸
+  /// 间隙"会渲染成 4。由 design_tokens_test 守这条等式。
   final double dockThickness;
   final double statusStripHeight;
   final double statusStripCollapsedHeight;
@@ -693,6 +723,9 @@ class AppSizeTokens {
 
   /// 高度断点：低于此值状态条默认折叠。
   final double shortBreakpoint;
+
+  /// 浮层与浮层之间的呼吸间隙：两块玻璃不许贴死。
+  final double floatingGap;
 
   static AppSizeTokens lerp(AppSizeTokens a, AppSizeTokens b, double t) {
     double mix(double from, double to) => from + (to - from) * t;
@@ -725,6 +758,7 @@ class AppSizeTokens {
       placeholderBarHeight: mix(a.placeholderBarHeight, b.placeholderBarHeight),
       compactBreakpoint: mix(a.compactBreakpoint, b.compactBreakpoint),
       shortBreakpoint: mix(a.shortBreakpoint, b.shortBreakpoint),
+      floatingGap: mix(a.floatingGap, b.floatingGap),
     );
   }
 }
@@ -732,6 +766,7 @@ class AppSizeTokens {
 @immutable
 class AppTypographyTokens {
   const AppTypographyTokens({
+    required this.micro,
     required this.brand,
     required this.metricHero,
     required this.metric,
@@ -745,6 +780,7 @@ class AppTypographyTokens {
     required this.navLabel,
   });
 
+  final TextStyle micro;
   final TextStyle brand;
   final TextStyle metricHero;
   final TextStyle metric;
@@ -763,6 +799,7 @@ class AppTypographyTokens {
     double t,
   ) {
     return AppTypographyTokens(
+      micro: TextStyle.lerp(a.micro, b.micro, t)!,
       brand: TextStyle.lerp(a.brand, b.brand, t)!,
       metricHero: TextStyle.lerp(a.metricHero, b.metricHero, t)!,
       metric: TextStyle.lerp(a.metric, b.metric, t)!,

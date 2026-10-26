@@ -158,7 +158,7 @@ class _MainShellState extends State<MainShell> {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final height = constraints.maxHeight;
-        final panelTop = tokens.sizes.topBarHeight + tokens.spacing.sm;
+        final panelTop = tokens.sizes.topBarHeight + tokens.sizes.floatingGap;
         final dockReserve = compact
             ? tokens.sizes.dockThickness + tokens.spacing.sm
             : 0.0;
@@ -199,19 +199,27 @@ class _MainShellState extends State<MainShell> {
             // ---- 面板：宽屏贴在 dock 内侧，紧凑档升为底部浮层 ----
             if (workspaceOpen)
               Positioned(
-                left: compact ? 0 : tokens.sizes.dockThickness,
+                left: compact
+                    ? 0
+                    : tokens.sizes.dockThickness + tokens.sizes.floatingGap,
                 right: compact ? 0 : null,
                 top: compact ? null : panelTop,
                 bottom: compact ? 0 : null,
                 width: compact ? null : panelWidth,
                 height: panelHeight,
                 child: _PanelEntrance(
-                  child: _GlassPanel(
-                    key: const ValueKey('left_project_drawer'),
-                    title: _workspaceSections[_workspaceIndex!].title,
-                    onClose: () => setState(() => _workspaceIndex = null),
-                    child: _WorkspaceDrawerContent(
-                      section: _workspaceSections[_workspaceIndex!],
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: panelHeight),
+                      child: _GlassPanel(
+                        key: const ValueKey('left_project_drawer'),
+                        title: _workspaceSections[_workspaceIndex!].title,
+                        onClose: () => setState(() => _workspaceIndex = null),
+                        child: _WorkspaceDrawerContent(
+                          section: _workspaceSections[_workspaceIndex!],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -219,31 +227,53 @@ class _MainShellState extends State<MainShell> {
             if (toolOpen)
               Positioned(
                 left: compact ? 0 : null,
-                right: compact ? 0 : tokens.sizes.dockThickness,
+                right: compact
+                    ? 0
+                    : tokens.sizes.dockThickness + tokens.sizes.floatingGap,
                 top: compact ? null : panelTop,
                 bottom: compact ? 0 : null,
                 width: compact ? null : panelWidth,
                 height: panelHeight,
                 child: _PanelEntrance(
-                  child: _GlassPanel(
-                    key: const ValueKey('right_property_drawer'),
-                    title: _rightTools[_toolIndex!].title,
-                    onClose: () => setState(() => _toolIndex = null),
-                    child: const _PropertySkeleton(),
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: panelHeight),
+                      child: _GlassPanel(
+                        key: const ValueKey('right_property_drawer'),
+                        title: _rightTools[_toolIndex!].title,
+                        onClose: () => setState(() => _toolIndex = null),
+                        child: const _PropertySkeleton(),
+                      ),
+                    ),
                   ),
                 ),
               ),
 
-            // ---- 顶栏 ----
+            // ---- 顶栏：左品牌胶囊 + 右动作胶囊，中间让给点云 ----
             Positioned(
               left: 0,
+              top: 0,
+              height: tokens.sizes.topBarHeight,
+              child: _ChromeEntrance(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _TopBar(
+                    key: const ValueKey('top_bar'),
+                    title: _activeSectionTitle,
+                    maxWidth: width * 0.52,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
               right: 0,
               top: 0,
               height: tokens.sizes.topBarHeight,
               child: _ChromeEntrance(
-                child: _TopBar(
-                  key: const ValueKey('top_bar'),
-                  title: _activeSectionTitle,
+                child: const Align(
+                  alignment: Alignment.centerRight,
+                  child: _TopActions(key: ValueKey('top_actions')),
                 ),
               ),
             ),
@@ -255,7 +285,7 @@ class _MainShellState extends State<MainShell> {
                 top: panelTop,
                 bottom: contentBottom,
                 child: Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: Alignment.topLeft,
                   child: _Dock(
                     key: const ValueKey('workspace_dock'),
                     axis: Axis.vertical,
@@ -283,7 +313,7 @@ class _MainShellState extends State<MainShell> {
                 top: panelTop,
                 bottom: contentBottom,
                 child: Align(
-                  alignment: Alignment.centerRight,
+                  alignment: Alignment.topRight,
                   child: _Dock(
                     key: const ValueKey('property_dock'),
                     axis: Axis.vertical,
@@ -404,47 +434,77 @@ class _MainShellState extends State<MainShell> {
 
 /// 顶栏：品牌 + 当前面板标题 + 主题切换。
 class _TopBar extends StatelessWidget {
-  const _TopBar({super.key, required this.title});
+  const _TopBar({super.key, required this.title, required this.maxWidth});
 
-  final String title;
+  /// 当前分区名；null 表示紧凑档，只显示品牌。
+  final String? title;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return GlassSurface(
-      borderRadius: tokens.radii.dockRadius,
-      padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
-      child: Row(
-        children: <Widget>[
-          Text(
-            'GeoScatter 3D',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tokens.typography.shellBrand.copyWith(
-              color: tokens.colors.textPrimary,
-            ),
-          ),
-          SizedBox(width: tokens.spacing.md),
-          Container(
-            width: tokens.sizes.hairline,
-            height: tokens.sizes.controlDividerHeight,
-            color: tokens.colors.divider,
-          ),
-          SizedBox(width: tokens.spacing.md),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.typography.navLabel.copyWith(
-                color: tokens.colors.textSecondary,
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: GlassSurface(
+        borderRadius: tokens.radii.pillRadius,
+        padding: EdgeInsets.symmetric(horizontal: tokens.spacing.lg),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Flexible(
+              child: Text(
+                'GeoScatter 3D',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tokens.typography.shellBrand.copyWith(
+                  color: tokens.colors.textPrimary,
+                ),
               ),
             ),
-          ),
-          SizedBox(width: tokens.spacing.sm),
-          const _ThemeToggleButton(),
-        ],
+            if (title != null) ...<Widget>[
+              SizedBox(width: tokens.spacing.md),
+              Container(
+                width: tokens.sizes.hairline,
+                height: tokens.sizes.controlDividerHeight,
+                color: tokens.colors.divider,
+              ),
+              SizedBox(width: tokens.spacing.md),
+              Flexible(
+                child: Text(
+                  title!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.typography.navLabel.copyWith(
+                    color: tokens.colors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶栏右侧动作胶囊：主题切换单独成组，不再贴在通宽条的尽头。
+class _TopActions extends StatelessWidget {
+  const _TopActions({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // 没有 AppThemeScope（组件被单独挂载、或将来关掉主题切换）时整枚胶囊
+    // 不出现——留一颗空玻璃泡比没有胶囊更难看。
+    if (AppThemeScope.maybeOf(context) == null) return const SizedBox.shrink();
+    final tokens = context.tokens;
+
+    return GlassSurface(
+      borderRadius: tokens.radii.pillRadius,
+      padding: EdgeInsets.all(tokens.spacing.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: const <Widget>[_ThemeToggleButton()],
       ),
     );
   }
@@ -456,8 +516,7 @@ class _ThemeToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppThemeScope.maybeOf(context);
-    if (controller == null) return const SizedBox.shrink();
+    final controller = AppThemeScope.maybeOf(context)!;
     final tokens = context.tokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -519,7 +578,13 @@ class _Dock extends StatelessWidget {
       ),
     );
 
-    if (slideIn == null) return surface;
+    // rail 的厚度必须等于 sizes.dockThickness：面板让位距离和状态条预留高度都按
+    // 这个值算，交给子项固有尺寸（IconButton 最小 48）会让"呼吸间隙"少掉 4px。
+    final sized = axis == Axis.vertical
+        ? SizedBox(width: tokens.sizes.dockThickness, child: surface)
+        : SizedBox(height: tokens.sizes.dockThickness, child: surface);
+
+    if (slideIn == null) return sized;
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: 1),
       duration: resolveMotion(context, tokens.motion.fast),
@@ -528,7 +593,7 @@ class _Dock extends StatelessWidget {
         opacity: value,
         child: Transform.translate(offset: slideIn! * (1 - value), child: dock),
       ),
-      child: surface,
+      child: sized,
     );
   }
 }
@@ -738,6 +803,7 @@ class _GlassPanel extends StatelessWidget {
     return GlassSurface(
       padding: EdgeInsets.all(tokens.spacing.lg),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
@@ -778,7 +844,8 @@ class _GlassPanel extends StatelessWidget {
             color: tokens.colors.divider,
           ),
           SizedBox(height: tokens.spacing.md),
-          Expanded(child: child),
+          // 短内容就短面板；超过 maxHeight 才滚（Expanded 会把面板撑成空洞）。
+          Flexible(child: child),
         ],
       ),
     );
@@ -795,6 +862,9 @@ class _WorkspaceDrawerContent extends StatelessWidget {
     final tokens = context.tokens;
 
     return ListView(
+      // shrinkWrap 让面板跟着内容走，不预留一整屏空白。
+      shrinkWrap: true,
+      physics: const ClampingScrollPhysics(),
       children: <Widget>[
         Text(
           section.description,
@@ -822,10 +892,14 @@ class _PropertySkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
-    return Column(
+    // 卡片按内容排列并可滚动：矮窗口里 3 张卡片摊不平会直接溢出，
+    // 而 Expanded 平铺会把面板拉出一整块空洞。
+    return ListView(
+      shrinkWrap: true,
+      physics: const ClampingScrollPhysics(),
       children: <Widget>[
         for (var index = 0; index < 3; index++) ...<Widget>[
-          const Expanded(child: _PropertyCard()),
+          const SizedBox(height: 76, child: _PropertyCard()),
           if (index != 2) SizedBox(height: tokens.spacing.md),
         ],
       ],

@@ -202,6 +202,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('every surface stays overflow-free across sizes and themes', (
+    tester,
+  ) async {
+    // 逐档把每个浮层都开一遍：上一轮就是在这里漏了 800×600 的属性面板
+    // （Expanded 平铺 3 张卡片摊不平）与 390 宽的顶栏胶囊（Positioned 只给
+    // left 时宽度无界，Flexible 之前品牌文字撑爆 Row）。
+    for (final size in const <Size>[
+      Size(1668, 944),
+      Size(1024, 768),
+      Size(800, 600),
+      Size(412, 915),
+      Size(360, 640),
+    ]) {
+      for (final brightness in <Brightness>[
+        Brightness.dark,
+        Brightness.light,
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final label = '$size ${brightness.name}';
+
+        await tester.pumpWidget(
+          _testApp(
+            const MainShell(viewport: SizedBox.expand()),
+            brightness: brightness,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$label 初始');
+
+        await tester.tap(find.byKey(const ValueKey('dock_project')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$label 工作区面板');
+        await tester.tap(find.byTooltip('关闭面板'));
+        await tester.pumpAndSettle();
+
+        final property = find.byKey(const ValueKey('dock_properties'));
+        if (property.evaluate().isEmpty) {
+          // 紧凑档：右侧工具收在溢出面板里。
+          await tester.tap(find.byKey(const ValueKey('dock_more')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('compact_tool_sheet')),
+            findsOneWidget,
+            reason: '$label 紧凑档应出现溢出面板',
+          );
+          await tester.tap(find.byKey(const ValueKey('sheet_properties')));
+          await tester.pumpAndSettle();
+        } else {
+          await tester.tap(property);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.byKey(const ValueKey('right_property_drawer')),
+          findsOneWidget,
+          reason: '$label 属性面板应打开',
+        );
+        expect(tester.takeException(), isNull, reason: '$label 属性面板');
+
+        await tester.tap(find.byKey(const ValueKey('toggle_status_strip')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$label 状态条切换');
+        await tester.tap(find.byKey(const ValueKey('toggle_status_strip')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$label 状态条还原');
+      }
+    }
+  });
+
   testWidgets('theme toggle flips dark and light token sets', (tester) async {
     tester.view.physicalSize = const Size(1668, 944);
     tester.view.devicePixelRatio = 1;
@@ -221,6 +291,72 @@ void main() {
     expect(
       tester.element(find.byType(MainShell)).tokens,
       same(AppTokens.light),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('top actions pill disappears instead of rendering empty', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    // 没有 AppThemeScope：整枚胶囊不该画出来（空玻璃泡比没有更难看）。
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(AppTokens.dark, Brightness.dark),
+        home: const MainShell(viewport: SizedBox.expand()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('top_actions')),
+        matching: find.byType(GlassSurface),
+      ),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('theme_mode_toggle')), findsNothing);
+
+    // 有中枢时胶囊和按钮都回来。
+    await tester.pumpWidget(
+      _testApp(const MainShell(viewport: SizedBox.expand())),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('top_actions')),
+        matching: find.byType(GlassSurface),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('theme_mode_toggle')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rail top aligns with the panel it owns', (tester) async {
+    tester.view.physicalSize = const Size(1668, 944);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_testApp(_shell()));
+    await tester.tap(find.byKey(const ValueKey('dock_project')));
+    await tester.pumpAndSettle();
+
+    // 顶栏、rail、面板必须共享一条顶部基线，而不是各自漂在中间。
+    final top = tester.getRect(find.byKey(const ValueKey('top_bar')));
+    final rail = tester.getRect(find.byKey(const ValueKey('workspace_dock')));
+    final panel = tester.getRect(
+      find.byKey(const ValueKey('left_project_drawer')),
+    );
+    // rail 与它所属的面板共享一条顶部基线（顶栏之下的同一条横线）。
+    expect(panel.top, rail.top);
+    expect(rail.top, greaterThan(top.bottom));
+    // dock 与面板之间留呼吸间隙，不许贴死。
+    expect(
+      panel.left - rail.right,
+      greaterThanOrEqualTo(AppTokens.light.sizes.floatingGap - 0.5),
     );
     expect(tester.takeException(), isNull);
   });
@@ -257,8 +393,16 @@ Finder _panelText(String panelKey, String text) => find.descendant(
   matching: find.text(text),
 );
 
-Widget _testApp(Widget home, {AppThemeController? controller}) {
-  final scope = controller ?? AppThemeController(mode: ThemeMode.dark);
+Widget _testApp(
+  Widget home, {
+  AppThemeController? controller,
+  Brightness brightness = Brightness.dark,
+}) {
+  final scope =
+      controller ??
+      AppThemeController(
+        mode: brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+      );
   final app = ListenableBuilder(
     listenable: scope,
     builder: (context, child) => MaterialApp(

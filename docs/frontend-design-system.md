@@ -93,6 +93,29 @@
 `render.set_background` 决定）；测试里同样以它作为最坏情况背景。
 
 
+### 2.3 构图缺陷（第二轮：材质修对了还是丑，问题在布局）
+
+把材质缺陷修完之后整屏仍然难看。按「颜色 / 间距 / 字体 / 圆角 / 阴影 / 对齐」六类
+逐条对照参考级玻璃 UI 复看，问题全部出在**构图**，而且都不是对比度能测出来的：
+
+| # | 缺陷 | 为什么丑 | 现在 |
+|---|---|---|---|
+| C1 | 顶栏是一条 **1652px 通宽带**，只装 2 行字 + 1 个按钮 | 视口顶部被永久遮掉一条，重心全散，读成"网页页眉"而不是浮在云上的仪器 | 拆成**左右两枚按内容收缩的胶囊**（品牌 / 动作），中间整片让给点云 |
+| C2 | 面板 `left = dockThickness`，与 dock **贴死** | 两块玻璃看着像一块被切开的板，层级消失 | 新增 `sizes.floatingGap`(12)，面板让开 `dockThickness + gap` |
+| C3 | 顶栏 / dock / 面板 / 状态条**全是 20–24 大圆角矩形** | 形状无层级，所有面同一个"语气" | dock 与顶栏改**胶囊**（`radii.pill`），面板留 24，卡片 12——不读文字也能分出三类面 |
+| C4 | 深色 chrome 与视口同色系，全屏**只有一种蓝** | 发闷、发糊，没有仪器的指针感 | 引入暖色 `colors.accentWarm`（引擎侧数字），与冷色 `accent`（帧率）形成一冷一暖 |
+| C5 | 指标 15px、标签 11px、还夹三条竖线 | 像 debug 文本流，不像仪表 | 主指标 `metricHero` 30→**36**；标签降到 `micro`(10 / w700 / 字距 0.8) 并大写；**去掉竖线**，改用 `spacing.xl` 成组 |
+| C6 | dock 垂直居中漂在边上，与面板无对齐关系 | "随手放的"，画面没有骨架 | dock 顶端 = `topBarHeight + floatingGap`，与所属面板**共享一条基线**；左身份 / 右仪表 |
+
+`design_tokens_test.dart` 现在也守这几条：`floatingGap >= spacing.sm`、
+`dockThickness == tapTarget + 2 × spacing.xs`（这条是实测抓出来的——原来 token 写 48、
+rail 实际宽 56，"12 的间隙"渲染出来只剩 4）、胶囊/面板/卡片三级圆角、
+`accent` 与 `accentWarm` 色相差 > 60 且饱和度足够、`metricHero / value >= 2`。
+另有两个真实溢出被 `main_shell_test` 的跨尺寸×双主题遍历抓住：顶栏品牌在 390 宽
+撑爆 `Row`（`Positioned` 只给 `left` 时宽度无界），以及属性面板用 `Expanded`
+平铺 3 张卡片在 800×600 摊不平——现在面板内容一律可滚动。
+
+
 ---
 
 ## 3. 材质与层级
@@ -148,6 +171,7 @@ ClipRRect(radius)
 | `colors.textMuted` | `0xFF93A3B6` | `0xFF5E6E7E` | 元信息、禁用 |
 | `colors.accent` | `0xFF57C2F5` | `0xFF076CA6` | 选中态、主指标、进度 |
 | `colors.accentSoft` | `0x3357C2F5` | `0x240A7CBB` | 选中底色、涟漪 |
+| `colors.accentWarm` | `0xFFE8A33D` | `0xFF8F510C` | **第二强调色（暖）**：只给引擎侧数字（`引擎 xx ms`）与次强调 |
 | `colors.skeleton` | `0xFF354454` | `0xFFC9D7E4` | 骨架条（专用，见 §2.2） |
 | `colors.pillSurface` | `0xFF596C82` | `0xFFE7EDF4` | 非就绪状态胶囊底 |
 | `colors.pillBorder` | `0x66FFFFFF` | `0xFF9DB2C7` | 非就绪状态胶囊边（浅色靠边撑出容器） |
@@ -201,7 +225,8 @@ dock 内边距 `xs`，成组元素间隙 `md`，分组之间 `xl`。
 | `statusDot` | 7 | 状态圆点 |
 | `errorIcon` | 44 | 引擎错误态图标 |
 | `topBarHeight` | 48 | 顶栏高度 |
-| `dockThickness` | 48 | dock 厚度（垂直于排布方向） |
+| `dockThickness` | 52 | dock 厚度：**必须等于 `tapTarget + 2 × spacing.xs`**；rail 用 `SizedBox` 钉死这个宽度，面板让位距离与状态条预留高度都按它算 |
+| `floatingGap` | 12 | 浮层与浮层之间的呼吸间隙（顶栏↔rail↔面板共用一条基线） |
 | `statusStripHeight` / `statusStripCollapsedHeight` | 40 / 32 | 状态条展开/折叠 |
 | `panelMaxWidth` | 312 | 面板宽度上限 |
 | `panelMaxHeightFactor` | 0.52 | 面板最大高度占可用高度比（深浅同值，宽屏与紧凑档共用） |
@@ -219,13 +244,14 @@ dock 内边距 `xs`，成组元素间隙 `md`，分组之间 `xl`。
 | `shellBrand` | 17 / w800 / 1.1（字距 -0.2） | 顶栏产品名 |
 | `sectionTitle` | 15 / w700 / 1.2 | 面板标题 |
 | `navLabel` | 13 / w500 / 1.2 | 顶栏副标题、溢出菜单行 |
-| `metricHero` | 30 / w800 / 0.9 | HUD 的 FPS |
+| `metricHero` | 36 / w800 / 0.9 | HUD 的 FPS（主指标） |
 | `metric` | 20 / w700 / 1.1 | HUD 的帧耗时 |
 | `metricUnit` | 12 / w600 / 1.1 | 单位 `FPS` / `ms` |
 | `value` | 15 / w700 / 1.15 | 数值 |
 | `label` | 12 / w500 / 1.2 | 指标名 |
 | `status` | 12 / w600 / 1.1 | 状态文本 |
 | `meta` | 11 / w500 / 1.25 | 通路、GPU 名、说明 |
+| `micro` | 10 / w700 / 1.2（字距 0.8） | 仪表标签（`FPS`、`帧耗时`），与数字拉开两级 |
 | `brand` | 11 / w800 / 1（字距 1.2） | HUD 的 `GEOSCATTER 3D` 字标 |
 
 ### 动效（`motion`，深浅同值）
@@ -249,11 +275,12 @@ dock 内边距 `xs`，成组元素间隙 `md`，分组之间 `xl`。
 
 | 组件 | 令牌档位 | 材质 | 关键令牌 | 契约 |
 |---|---|---|---|---|
-| 顶栏 `top_bar` | chrome | `GlassSurface` | `topBarHeight` / `radii.dock` / `elevation.dock` / `motion.fast` | 品牌名 + 当前面板标题 + 主题切换；高度固定 |
-| 工作区 dock `dock_*` | chrome | `GlassSurface` | `dockThickness` / `radii.dock` / `spacing.xs` / `tapTarget` | 图标按钮组；选中态 = `accent` 前景 + `accentSoft` 底 |
+| 顶栏品牌胶囊 `top_bar` | chrome | `GlassSurface` | `topBarHeight` / **`radii.pill`** / `elevation.dock` / `motion.fast` / `sizes.floatingGap` | **按内容收缩**，不再通宽；`宽 = 视口宽 × 上限`，标题过长用 ellipsis |
+| 顶栏动作胶囊 `top_actions` | chrome | `GlassSurface` | 同上 | 只放主题切换；**没有 `AppThemeScope` 时整枚胶囊不渲染**（空玻璃泡比没有更难看）|
+| 工作区 dock `dock_*` | chrome | `GlassSurface` | `dockThickness` / **`radii.pill`** / `spacing.xs` / `tapTarget` | **顶端与所属面板对齐**（`panelTop = topBarHeight + floatingGap`），不再垂直居中；选中态 = `accent` 前景 + `accentSoft` 底 |
 | 溢出入口 `dock_more` | chrome | 同上 | — | 仅紧凑档出现，开合 `compact_tool_sheet` |
-| 浮动面板 `left_project_drawer` / `right_property_drawer` | chrome | `GlassSurface` + `GlassSurface(strong)` 卡片 | `panelMaxWidth` / `panelMaxHeightFactor` / `radii.panel` / `elevation.panel` / `motion.base` | 可关闭；开合**不改变视口尺寸**；同一时刻最多一个；顶部对齐且高度封顶，不做通高栏 |
-| 底部状态条 `status_strip(_collapsed)` | chrome | `GlassSurface` | `statusStripHeight` / `statusStripCollapsedHeight` | 折叠只切密度，遥测字段不丢 |
+| 浮动面板 `left_project_drawer` / `right_property_drawer` | chrome | `GlassSurface` + `GlassSurface(strong)` 卡片 | `panelMaxWidth` / `panelMaxHeightFactor` / `radii.panel` / `elevation.panel` / `motion.base` / `floatingGap` | 与 dock 之间空出 `floatingGap`，**不许贴死**；可关闭；开合不改变视口尺寸；同一时刻最多一个；内容一律可滚动（卡片不许用 `Expanded` 平铺，矮窗口会摊不平而溢出）|
+| 底部状态条 `status_strip(_collapsed)` | chrome | `GlassSurface` | `statusStripHeight` / `statusStripCollapsedHeight` / `spacing.xl` | **左身份 / 右仪表**：状态与通路靠左，LOD 居中，数字组靠右成组；折叠只切密度，遥测字段不丢 |
 | 遥测 HUD `telemetry_hud` | lens | `GlassSurface(tier: lens)` | `hudMaxWidth` / `radii.panel` / `lensSigma` / `elevation.lens` | 全部指标在窄容器下改堆叠（`metricStackScaleThreshold`） |
 | 视口控制条 | lens | `GlassSurface(tier: lens)` + 圆形 `GlassSurface(strong)` | `controlBarMaxWidth` / `lensSigma` / `elevation.control` | `controlInsets` 由 MainShell 下发，避免压在 dock 上 |
 | 状态胶囊 / 状态标签 | — | `DecoratedBox` | 就绪 `statusReady*`；非就绪 `pillSurface` / `pillBorder`；`radii.pill` / `statusDot` | 颜色只表达状态，不表达品牌 |
@@ -270,7 +297,7 @@ dock 内边距 `xs`，成组元素间隙 `md`，分组之间 `xl`。
 | 水位 | 判据 | 行为 |
 |---|---|---|
 | 宽屏（Windows 桌面） | 宽度 ≥ `sizes.compactBreakpoint`(900) | 顶栏 + 左右垂直 dock + 底部状态条；面板贴 dock 内侧 |
-| 窄窗口 / 平板 | 宽度 < 900 | 左右 dock 合并为底部单条水平 dock，右侧工具进 `compact_tool_sheet`；面板改底部浮层，高度同样封顶为可用高度 × `panelMaxHeightFactor`(0.52) |
+| 窄窗口 / 平板 | 宽度 < 900 | 左右 dock 合并为底部单条水平 dock，右侧工具进 `compact_tool_sheet`；面板改底部浮层，高度封顶为可用高度 × `panelMaxHeightFactor`(0.52)；**顶栏只显示品牌**（分区名交给面板标题，通宽横幅在竖屏是噪声）|
 | 矮窗 | 高度 < `sizes.shortBreakpoint`(620) | 状态条默认折叠（用户仍可展开） |
 | 手机竖屏（Android arm64） | 宽度 < 900 且高度 >> 宽度 | 同「窄窗口」；`SafeArea` 让开刘海与手势条，`AnnotatedRegion<SystemUiOverlayStyle>` 按主题给系统栏配色 |
 | 大字体 | `textScaler` > 1.3 | 指标改堆叠；面板内容用 `ListView` 滚动而非压缩 |
@@ -294,8 +321,12 @@ grep -rn "tokens\.effects\|hudSurface\|chromeSurface\|chromeText\|panelShadow\|s
 # 3) 静态 chrome 不许挂实时模糊
 flutter test test/main_shell_test.dart --plain-name "static chrome"
 
-# 3b) 可读性/材质/尺度预算（对比度、穿透、骨架、描边两头、栅格、动效量级）
+# 3b) 可读性/材质/尺度/构图预算（对比度、穿透、骨架、描边两头、栅格、动效量级、
+#     floatingGap、dockThickness 推导、冷暖双强调、hero 跳跃）
 flutter test test/design_tokens_test.dart
+
+# 3c) 跨尺寸 × 双主题遍历：每个浮层都开一遍，任何 RenderFlex 溢出都会红
+flutter test test/main_shell_test.dart --plain-name "overflow-free across sizes"
 
 # 4) 全量门禁
 flutter test && dart analyze
