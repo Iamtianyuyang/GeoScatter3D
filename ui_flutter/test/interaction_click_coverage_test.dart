@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/click_driver.dart';
 import 'support/fake_viewport.dart';
 import 'support/interaction_enumerator.dart';
 import 'support/native_like.dart';
@@ -63,11 +64,11 @@ void main() {
       final hit = match.first.value;
 
       final before = fake.calls.length;
-      final sigBefore = _uiSignature(tester);
+      final sigBefore = uiSignature(tester);
       String how;
       String? error;
       try {
-        how = await _drive(tester, hit, kind);
+        how = await driveHit(tester, hit);
       } catch (e) {
         how = 'failed';
         error = '$e';
@@ -79,7 +80,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pump(const Duration(milliseconds: 400));
       final newCalls = fake.calls.skip(before).toList();
-      final sigAfter = _uiSignature(tester);
+      final sigAfter = uiSignature(tester);
       final uiChanged = sigAfter != sigBefore;
       final okWithState = newCalls.any(
           (c) => (c.outcome?.ok ?? false) && (c.outcome?.state.isNotEmpty ?? false));
@@ -174,120 +175,9 @@ void main() {
   });
 }
 
-/// 这批调用是否全是相机动作（效果只存在于原生画面）。
+/// 这批调用是否全是相机动作（效果只存在于原生画面，widget 层看不见才是正确的）。
 bool _allCamera(List<ActionCall> calls) =>
     calls.isNotEmpty && calls.every((c) => c.action.startsWith('camera.'));
-
-/// 点击 / 输入 / 拖拽 / 滚动的分派：按 `kind`（该怎么驱动）决定。
-Future<String> _drive(WidgetTester tester, InteractiveHit hit, String kind) async {
-  final box = hit.element?.renderObject;
-  if (box is! RenderBox || !box.attached || !box.hasSize || box.size.isEmpty) {
-    throw '元素已脱离树或尺寸为 0';
-  }
-  try {
-    // 面板内容常常超出窗口高度，不先滚进可视区会把"我没滚到位"误判成"按钮坏了"。
-    await Scrollable.ensureVisible(hit.element!, duration: Duration.zero);
-    await tester.pump(const Duration(milliseconds: 120));
-  } catch (_) {
-    // 不在滚动容器里（顶栏等），保持原位。
-  }
-  final center = box.localToGlobal(Offset.zero) + box.size.center(Offset.zero);
-  if (!_reaches(tester, center, box)) {
-    throw '中心点 $center 的命中测试打不到该控件（被遮挡或在视口外）';
-  }
-  switch (kind) {
-    case 'field':
-      await tester.tapAt(center);
-      await tester.pumpAndSettle();
-      final edit = find
-          .descendant(
-            of: find.byWidget(hit.element!.widget),
-            matching: find.byType(EditableText),
-          )
-          .first;
-      final probe = _probeValue(hit.label);
-      await tester.enterText(edit, probe);
-      await tester.pump();
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      return 'type:$probe';
-    case 'gesture-surface':
-      await tester.dragFrom(center, const Offset(46, -18), touchSlopY: 0);
-      await tester.pumpAndSettle();
-      return 'drag';
-    case 'scroll-listener':
-      await tester.dragFrom(center, const Offset(0, -40));
-      await tester.pumpAndSettle();
-      return 'scroll-drag';
-    default:
-      await tester.tapAt(center);
-      await tester.pumpAndSettle();
-      return 'tap';
-  }
-}
-
-String _probeValue(String label) {
-  if (label.contains('路径') || label.contains('.gs3d') || label.contains('path')) {
-    return 'C:/Users/tianyy/code/GeoScatter3D/tmp/click-audit/probe.gs3d';
-  }
-  if (label.contains('预算') || label.contains('budget')) {
-    return '120000';
-  }
-  return '1.5';
-}
-
-bool _reaches(WidgetTester tester, Offset at, RenderBox box) {
-  final result = tester.hitTestOnBinding(at);
-  for (final entry in result.path) {
-    final target = entry.target;
-    RenderObject? node = target is RenderObject ? target : null;
-    while (node != null) {
-      if (node == box) {
-        return true;
-      }
-      node = node.parent;
-    }
-  }
-  return false;
-}
-
-/// UI 指纹：可见文本 + 开关/滑杆/输入框值 + 图标。用于判定"界面真的变了"。
-String _uiSignature(WidgetTester tester) {
-  final parts = <String>[];
-  for (final el in tester.allElements) {
-    final w = el.widget;
-    if (w is Text && (w.data?.isNotEmpty ?? false)) {
-      parts.add('T:${w.data}');
-    } else if (w is Switch) {
-      parts.add('S:${w.value}');
-    } else if (w is Slider) {
-      parts.add('L:${w.value}');
-    } else if (w is TextField) {
-      parts.add('F:${w.controller?.value.text}');
-    } else if (w is Icon) {
-      parts.add('I:${w.icon?.codePoint}');
-    } else if (w is Semantics) {
-      // 选中/勾选/可用这些状态在自绘制控件上常常**只体现在语义与描边颜色**，
-      // 不进指纹就会把"界面其实变了"误报成"点了没反应"。
-      final props = w.properties;
-      if (props.selected == true || props.checked == true || props.button == true) {
-        parts.add(
-          'M:${w.child.runtimeType}|sel=${props.selected}|chk=${props.checked}'
-          '|lbl=${props.label}',
-        );
-      }
-    }
-  }
-  // 滚动位置：面板内容滚动也算"界面变了"，不记就会把滚动条判成死控件。
-  for (final st in tester.stateList<ScrollableState>(find.byType(Scrollable))) {
-    parts.add('O:${st.position.pixels.round()}');
-  }
-  if (parts.length > 900) {
-    parts.removeRange(900, parts.length);
-  }
-  parts.sort();
-  return parts.join('|');
-}
 
 Map<String, Object?> _rec(
   String id,
