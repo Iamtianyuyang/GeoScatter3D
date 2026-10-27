@@ -46,6 +46,8 @@
 | 优化 | commit | 机器判据（会失败） | 负例怎么验的 |
 |---|---|---|---|
 | LOD 抽稀扁平开放寻址表 | `a656176` | `LodBuilderTests`「lod chain output fingerprint is fixed」绝对指纹 + 「decimate_voxel keeps a flat hash table」静态形状守卫（剥注释后禁 `unordered_map/set`，必须有 `slot_index`/`slot_of(`） | 回退实现 → 守卫 4 条断言红 3 条；把 `kMinReadBandwidthGBPerSec` 抬到 40 → 吞吐用例 FAILED |
+| ~~引擎静止跳帧（scene epoch, B2）~~ | `ae89c4d` → **已回滚 `88d5e8b`** | 见 §3.2：真机把画面冻在第一帧 | 回滚后改钉的不变量见下 |
+| 外部改动必须产生新帧（回滚后的硬不变量） | `88d5e8b` | `RenderThroughputTests`「state changes always produce a new frame」：数据集/相机/点大小/背景四类变更每次都必须推进 frames_rendered | — |
 | 引擎静止跳帧（scene epoch） | `ae89c4d` | `RenderThroughputTests`「idle frame skip engages… disarms on change」（画完无变更→可跳；再要帧→帧数不前进；数据集/相机/参数/背景四类变更→立即解除且真出新帧）+ `check_engineering_guardrails.py` 的 `check_scene_epoch_guard`（每个公开可变方法必须 `touch_scene();` 或进带理由的豁免表，双向检查） | 删掉某个 mutator 的 touch → VIOLATION；新增一个未表态的公开可变方法 → VIOLATION |
 | 静止停掉 Dart vsync 帧泵 | `7c9445c` | `ui_flutter/test/idle_pump_test.dart`：出帧期必须 `hasScheduledFrame`，停发新帧后必须**不再调度**，停表期间外部新帧要在心跳内被拉回 | `_idleTicksToPause = 9999`（永不停表）→ 按预期原因变红 |
 | ~~帧发布 / 状态变更分两条通知通道（F3）~~ | `ae9aa7d` → **已回滚 `1a0a928`** | 回滚后保留的是正确性判据 `action_state_notify_test.dart`（见下） | 见 §3.1 |
@@ -83,6 +85,31 @@ F3 曾把每帧 `notifyListeners()` 拆成帧通道 + 节流状态通道，第�
    一旦某个优化的收益在补上正确性后蒸发，说明它原本就是在拿正确性换数字。
 2. **不依赖隐式副作用刷新界面**：状态变了就通知，连发用微任务合并（既有正确性，又不退回逐次重建）。
 3. 端到端判定一律 **≥8 轮配对交错**；本轮 n=3 曾给出假阳性 +18.8%（同一批数据加到 8 轮后是 +12.2%，修正确性后 +3.6%）。
+
+
+### 3.2 渲染时序类改动：单测通过不算数，必须真机端到端复验（本轮最贵的一课）
+
+B2「无变化就不重画」在引擎侧单测里完全自洽（无变化可跳、四类变更各自解除），
+ctest 35/35 也绿，部署版 App 上却把画面**冻在第一帧**：控制面动作全部 `ok=True`、
+`state` 回读正确，但 `frames_rendered` 永不前进、PNG 采集恒为同一张。
+把停表(B2b)关掉复测现象不变，才定位到 B2 的门控。用户看到的就是"窗口卡死/点了没反应"。
+
+单测为什么拦不住：它自己按自己的节奏 `request_frame()`，
+没有复现 App 的真实帧泵（Ticker + 心跳 + `frameSequence` 消费 + 控制面线程并发下发）。
+**渲染时序类改动的正确性只存在于交互处，隔离测试天然看不见。**
+
+因此规则：
+1. 任何改变"何时出帧/是否出帧"的改动，必须在**部署版 AOT Runner** 上做端到端复验，
+   复验内容是"每类变更都产生新帧且画面真的变"（用 `frame.capture_png` 哈希比对），
+   而不是只看 `ok`/`state`。
+2. 保留的不变量测试是「state changes always produce a new frame (no frozen viewport)」：
+   一旦将来再引入跳帧，这条必须仍然为绿。
+3. 已知未结：回滚后静止成本比本轮开工基线更差（`idle_cpu 151%` vs 基线 `92.9%`，
+   `idle_fps 131` vs `119.9`），原因未查明；仪表会打 WARNING 禁止把这组数字
+   当作任何前后对比结论。冻结的根因也未定位，
+   待验假设：控制面动作与 App 渲染所用 kernel/host 可能不是同一实例
+   （若成立，则与 E-001「load_synthetic 后 export 导出旧样例」、
+   MCP 改相机不可见同族）。
 
 
 ## 4. 当前基线（本机：RTX 4070 / Windows / Release AOT，round4 复现值）
