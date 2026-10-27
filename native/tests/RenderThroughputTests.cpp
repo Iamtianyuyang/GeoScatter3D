@@ -317,7 +317,18 @@ TEST_CASE("headless readback path keeps host memory bandwidth and frame cost bou
  * 这里挑三类代表：数据集、相机、渲染参数；完整覆盖由
  * EngineHostTests 的静态守卫（每个公开可变方法必须 touch_scene 或显式豁免）兜底。
  */
-TEST_CASE("idle frame skip engages when nothing changes and disarms on change") {
+TEST_CASE("state changes always produce a new frame (no frozen viewport)") {
+    /*
+     * 必须永远成立的不变量：改了场景（数据集、相机、渲染参数、背景）之后，
+     * 下一次请求一定产出新帧。
+     *
+     * 这条测试存在的原因是 B2（静止跳帧）在真机上把画面冻住了：
+     * 引擎侧单测证明"无变化可跳、有变化即解除"逻辑自洽，但部署版 App 里
+     * 第一帧之后 frames_rendered 永远是 1，控制面动作全部 ok=True、state 回读也对，
+     * 窗口就是不再更新。单测之所以没抓到，是它自己 request_frame 的节奏与 App
+     * 里"帧泵 + 心跳 + 回读消费"的组合不同。**用户可感知的正确性优先于空闲收益**，
+     * 因此门控已移除，这里钉住的是恢复后的行为。
+     */
     gs3d::ffi::EngineHost host;
     gs3d::ffi::HeadlessRenderKernel::Config config;
     config.width = 320;
@@ -331,19 +342,6 @@ TEST_CASE("idle frame skip engages when nothing changes and disarms on change") 
              << host.last_error());
         return;
     }
-
-    const auto frames_rendered = [&host] {
-        return host.invoke([&](gs3d::ffi::HeadlessRenderKernel& kernel) {
-            return static_cast<int>(kernel.viewport_state().frames_rendered);
-        });
-    };
-    const auto can_skip = [&host] {
-        return host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
-                   return kernel.can_skip_frame() ? 1 : 0;
-               }) == 1;
-    };
-
-    // 明确关掉强制出帧：本用例测的就是门控本身。
     REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
                 kernel.set_always_render(false);
                 return 0;
@@ -352,48 +350,53 @@ TEST_CASE("idle frame skip engages when nothing changes and disarms on change") 
                 return kernel.load_synthetic(2000);
             }) == 0);
 
-    REQUIRE(host.request_frame() == 0);
-    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
-    const int after_first = frames_rendered();
-    CHECK(after_first >= 1);
-    CHECK(can_skip());  // 画完且无变更 → 允许跳过
+    const auto frames_rendered = [&host] {
+        return host.invoke([&](gs3d::ffi::HeadlessRenderKernel& kernel) {
+            return static_cast<int>(kernel.viewport_state().frames_rendered);
+        });
+    };
+    const auto pump_one_frame = [&host] {
+        REQUIRE(host.request_frame() == 0);
+        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
+    };
 
-    // 再要一帧：应当被跳过，帧计数不前进。
-    REQUIRE(host.request_frame() == 0);
-    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
-    CHECK(frames_rendered() == after_first);
+    pump_one_frame();
+    const int first = frames_rendered();
+    REQUIRE(first >= 1);
 
     /*
-     * 三类变更各自都必须立刻取消"可以不画"。
-     * 这里刻意不共用一个循环：漏掉任何一类的失效原因都不同
-     * （数据集=换内容，相机=换视点，渲染参数=换外观），报错时要能分辨。
+     * 四类变更各来一次：每次都必须能看到帧数前进。
+     * 分开写而不是循环，是因为一旦某类失效，报错要能直接指出是哪一类。
      */
-    SECTION("dataset change disarms skip") {
-        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
-                    return kernel.load_synthetic(4000);
+    struct Case {
+        const char* what;
+        int (*apply)(gs3d::ffi::HeadlessRenderKernel&);
+    };
+    const Case cases[] = {
+        {"dataset", [](gs3d::ffi::HeadlessRenderKernel& k) {
+             return k.load_synthetic(4000);
+         }},
+        {"camera", [](gs3d::ffi::HeadlessRenderKernel& k) {
+             return k.camera_input(4.0f, 1.0f, 0.0f, 0.0f, 0.0f);
+         }},
+        {"point_size", [](gs3d::ffi::HeadlessRenderKernel& k) {
+             k.set_point_size(3.5f);
+             return 0;
+         }},
+        {"background", [](gs3d::ffi::HeadlessRenderKernel& k) {
+             k.set_background(0.2f, 0.35f, 0.5f, 1.0f);
+             return 0;
+         }},
+    };
+    int before = first;
+    for (const auto& c : cases) {
+        INFO(c.what);
+        REQUIRE(host.invoke([&c](gs3d::ffi::HeadlessRenderKernel& k) {
+                    return c.apply(k);
                 }) == 0);
+        pump_one_frame();
+        const int now = frames_rendered();
+        CHECK(now > before);
+        before = now;
     }
-    SECTION("camera change disarms skip") {
-        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
-                    return kernel.camera_input(3.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-                }) == 0);
-    }
-    SECTION("render parameter change disarms skip") {
-        host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
-            kernel.set_point_size(3.0f);
-            return 0;
-        });
-    }
-    SECTION("background change disarms skip") {
-        host.invoke([](gs3d::ffi::HeadlessRenderKernel& kernel) {
-            kernel.set_background(0.2f, 0.3f, 0.4f, 1.0f);
-            return 0;
-        });
-    }
-    CHECK_FALSE(can_skip());
-
-    // 而且"不可跳过"必须真的变成新帧，不只是标志位。
-    REQUIRE(host.request_frame() == 0);
-    REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel&) { return 0; }) == 0);
-    CHECK(frames_rendered() > after_first);
 }
