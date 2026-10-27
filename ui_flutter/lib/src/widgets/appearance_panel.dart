@@ -321,6 +321,15 @@ class _AppearancePanelState extends State<AppearancePanel> {
                                 setState(() => _error = '数值裁切失败：上下界必须是有限数字');
                                 return;
                               }
+                              // D-108：倒置区间必须在前端拦住，标准与区域统计一致
+                              // （见 analysis_panel 的同款注释：原生不校验方向，
+                              // 会静默接受并给出统计结果，见 test/engine_test.dart
+                              // 【已知原生缺陷 3】）。此前只有区域有这道守卫，
+                              // 裁切没有 → 同一个 App 两套校验标准。
+                              if (min >= max) {
+                                setState(() => _error = '下界必须小于上界');
+                                return;
+                              }
                               _submit('render.set_value_clip', {
                                 'enabled': true,
                                 'min': min,

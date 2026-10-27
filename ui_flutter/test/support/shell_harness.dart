@@ -303,3 +303,29 @@ bool panelVisible(WidgetTester tester, [String key = 'inspector_panel']) {
   final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
   return rect.overlaps(Offset.zero & screen) && rect.shortestSide > 1;
 }
+/// 往某个 key 的输入框里写值并提交（模拟真人敲回车）。
+/// 返回 false 表示字段不存在或打不进去（调用方必须据此判定，不许默默跳过）。
+Future<bool> typeByKey(WidgetTester tester, String key, String value) async {
+  final f = find.byKey(ValueKey<String>(key));
+  if (f.evaluate().isEmpty) {
+    return false;
+  }
+  try {
+    await Scrollable.ensureVisible(tester.element(f), duration: Duration.zero);
+    await tester.pump(const Duration(milliseconds: 60));
+  } catch (_) {
+    // 不在滚动容器里
+  }
+  final edit = find
+      .descendant(of: f, matching: find.byType(EditableText))
+      .evaluate()
+      .isNotEmpty
+      ? find.descendant(of: f, matching: find.byType(EditableText)).first
+      : f;
+  await tester.enterText(edit, value);
+  await tester.pump(const Duration(milliseconds: 60));
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await tester.pump(const Duration(milliseconds: 120));
+  await tester.pump(const Duration(milliseconds: 300));
+  return true;
+}

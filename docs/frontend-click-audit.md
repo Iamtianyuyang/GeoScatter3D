@@ -43,6 +43,24 @@ exception / ok-action-no-ui` 必须全空。
 发出 `camera.reset`，第二次 pump 后同控件同坐标 0 调用）。共享现场测出来的
 "点击无反应"是假的——会把仪表问题报成产品缺陷。
 
+### 2.1 表单提交的正常路径（`interaction_form_flow_test.dart`）
+
+覆盖账目里 6 个提交按钮判成 `ok-ui-only`，原因是**字段空着被本地校验拦下**——这是正确
+行为，但"填了合法值 → 真的发出动作、而且发的是我填的那个值"这条路就没被走过。补了 8 条
+场景（每场景一个独立用例，现场一律取清单里该元素首次出现的状态回放，不另写一套展开逻辑）：
+
+| 按钮 | 填什么 | 断言 |
+|---|---|---|
+| `btn_导出 PLY` / `btn_导出 CSV` | `path_field` | 发出 `dataset.export`，且 `path` **以我填的文件名结尾** |
+| `btn_打开数据` | `path_field` | 发出 `dataset.load` 且路径透传（此前我误以为它只是定位） |
+| `btn_应用预算` | `budget_field=250000` | 发出 `dataset.set_point_budget`，`max_points == 250000` |
+| `btn_应用` | 裁切下界 10 / 上界 90 | 发出 `render.set_value_clip`，`min==10 && max==90`（顺序不反） |
+| `btn_统计该区域` | 区域四界 | `min_x/max_x/min_y/max_y` **逐一等于我填的值** |
+| 反例守卫 | 下界 90 > 上界 10 / 区域四界倒置 | **不许发出请求**，且必须留下可读的校验文案 |
+
+负例：拆掉裁切的 `min >= max` 守卫 → 守卫测试按预期变红
+（`Expected: empty  Actual: [ActionCall]`）。
+
 ## 3. 真引擎动作往返
 
 `tmp/click-audit/engine_roundtrip.py`（收口前产出 `engine-roundtrip.md`）：
@@ -59,6 +77,13 @@ exception / ok-action-no-ui` 必须全空。
 
 ### 4.1 已修（全部在表现层，零像素改动）
 
+| 提交 | 覆盖 |
+|---|---|
+| `0ad0860` | D-101 / D-102 / D-103 + 枚举器与四条自检 |
+| `f9aa305` | D-104 / D-105 / D-106 + 逐控件覆盖账目与三条负例 |
+| `ad7b48d` | 压力与 6 组矩阵 + I-14 + 判据可证伪化 |
+| 本次 | D-108 + 表单正常路径 8 条 |
+
 | ID | 位置 | 现象 | 根因 | 判据 / 负例 |
 |---|---|---|---|---|
 | D-101 | `inspector_kit.dart` `AdvancedToggle` | `region_toggle` 整条从清单消失；`find.byKey('advanced_toggle')` 同时命中两实例 | build 内部硬编码 `key`，遮蔽调用方实例 key | 清单"必存在入口"+"地址歧义=0"；负例：放回硬编码 → `Expected: ['gizmo_axis_4'] Actual: []` 类红 |
@@ -67,6 +92,9 @@ exception / ok-action-no-ui` 必须全空。
 | D-104 | 执行器首版 | 10 个 `missing-after-replay` + 6 个 `drive-error` | 同一用例内重复 pumpWidget | 覆盖闭合断言（现在 0/0） |
 | D-105 | `main_shell.dart` `_resetCamera` | 复位成功后导航球仍声称停在上一次那根轴 | 未清 `_lastAxis`；`letterFor(4)==letterFor(null)=='Z'` 使谎报在像素上不可见 | `gizmo_axis_state_test`「相机复位后不再声称停在某一根轴」；负例：删该行 → `Expected: null Actual: 'gizmo_axis_4'` |
 | D-106 | `axis_gizmo.dart` `_GizmoPole` | 当前轴在语义层完全不可见（连 `active` 参数都没有） | 状态只体现在自绘制 | `_GizmoPole.active` + `Semantics.selected`；负例：摘掉 `selected` → `Expected: ['gizmo_axis_4'] Actual: []` |
+
+| D-108 | `appearance_panel.dart` 裁切「应用」 | 下界 90 > 上界 10 照样把 `render.set_value_clip` 发给引擎 | 原生不校验方向（区域表单的注释早就写明这点并做了前端拦截），但**裁切没有做** → 同一个 App 两套校验标准 | 补 `min >= max` 本地拦住 + 与区域同款文案；守卫测试两条 |
+| D-107（**未修，需批准**） | `shell_chrome.dart` `toggle_status_strip` | 三个可见性开关里只有两个把开合状态暴露到语义层 | 该按钮没传 `selected`，而 `selected` 会影响图标颜艃 → 补上会动已验收像素 | 测试侧用显式名单 `exposing={toggle_diagnostics,toggle_inspector}` 当变更探测器：谁丢语义会抓，谁新增语义会要求更新名单 |
 
 ### 4.2 越界待决（需改原生/动作表或已验收视觉契约，未动）
 

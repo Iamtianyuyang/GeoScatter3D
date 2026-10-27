@@ -180,3 +180,7 @@ List<String> selectedAddresses(WidgetTester tester) {
   }
   return out..sort();
 }
+
+/// 当前被语义标记为选中的**地址集合**（只含 key 形式，供前置判断用）。
+Set<String> selectedAddressKeys(WidgetTester tester) =>
+    selectedAddresses(tester).where((s) => !s.startsWith('label:')).toSet();
