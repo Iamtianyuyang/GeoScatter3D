@@ -254,6 +254,7 @@ class _AppearancePanelState extends State<AppearancePanel> {
             ],
           ),
           AdvancedToggle(
+            key: const ValueKey('advanced_toggle'),
             open: _advanced,
             onTap: () => setState(() => _advanced = !_advanced),
           ),

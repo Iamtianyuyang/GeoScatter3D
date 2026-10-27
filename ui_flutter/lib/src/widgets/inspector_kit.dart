@@ -551,6 +551,9 @@ class ColorSwatchBar extends StatelessWidget {
         ),
         SizedBox(height: tokens.spacing.md),
         InkWell(
+          // 与色带是同一功能的两个入口（命中区更大）；没有 key 会让
+          // 交互清单无法寻址，而寻址是“真的点到了它”的前提。
+          key: const ValueKey('swatch_meta'),
           onTap: () => _showPicker(context),
           borderRadius: tokens.radii.chipRadius,
           child: Padding(
@@ -958,8 +961,10 @@ class AdvancedToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
 
+    // key 必须由调用方按实例传入：写在这里会让所有 AdvancedToggle
+    // 共用同一个地址，`find.byKey` 命中多个元素、枚举清单也会互相遮蔽
+    // （实测：区域统计的 region_toggle 被记成了 advanced_toggle，整条丢失）。
     return InkWell(
-      key: const ValueKey('advanced_toggle'),
       onTap: onTap,
       borderRadius: tokens.radii.controlRadius,
       child: Padding(

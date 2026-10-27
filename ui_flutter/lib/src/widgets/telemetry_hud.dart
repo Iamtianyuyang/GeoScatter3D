@@ -75,6 +75,9 @@ class TelemetryHud extends StatelessWidget {
                     ),
                     SizedBox(width: tokens.spacing.md),
                     StatusPill(
+                      // key 必须在调用点按实例给：写在 StatusPill 内部会让
+                      // 两处读数共用一个地址（实测 viewport_status 命中 2 个元素）。
+                      key: const ValueKey('hud_status'),
                       label: service.status,
                       isReady: _isReady(service),
                     ),
@@ -370,6 +373,7 @@ class TelemetryStatusBar extends StatelessWidget {
         return Row(
           children: <Widget>[
             StatusPill(
+              key: const ValueKey('status_bar_pill'),
               label: status,
               isReady: !status.contains('失败') && status.contains('就绪'),
             ),
@@ -511,7 +515,6 @@ class StatusPill extends StatelessWidget {
         : (label.contains('失败') ? colors.error : colors.textMuted);
 
     return Container(
-      key: const ValueKey('viewport_status'),
       padding: EdgeInsets.symmetric(
         horizontal: tokens.spacing.md,
         vertical: tokens.spacing.sm,
