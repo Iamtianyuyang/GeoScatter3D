@@ -30,7 +30,7 @@
 | [`docs/config-reference.md`](docs/config-reference.md) | 164 | **当前有效** | viewer.toml 键参考；自注"仅 workbench 有视觉效果"，键仍被 AppConfig 解析 |
 | [`docs/flutter-integration-audit.md`](docs/flutter-integration-audit.md) | 121 | **当前有效** | 接入记录，首行即声明当前权威路径为单进程 FFI、双进程 Viewer 桥已删除 |
 | [`docs/donors/render-readback-and-present.md`](donors/render-readback-and-present.md) | — | **当前有效** | 呈现/回读通路的外部方案调研与瓶颈记录：两个已修瓶颈的实测证据、候选判决（VMA/Tracy/vkgs 可用或暂缓；GPL/LGPL/AGPL 因许可不兼容排除）、桌面零拷贝被 Flutter embedder 类型集合卡住的事实、剩余排序与复现命令 |
-| [`docs/performance-criteria.md`](docs/performance-criteria.md) | 166 | **当前有效** | 性能优化唯一判据页：保留门槛（交错 ≥3 次、运行时中位 ≥5%、内存/包体/构建 ≥3%、达不到即 revert）、仪表与重建方法（GS3D_BENCH 字段与采样旋钮、GS3D_LOD_TRACE、控制面真机量法）、每条保留优化的机器判据映射与负例、当前基线表、已被实测否证/按红线不动的路径、待决原生事实 E-001~E-003 |
+| [`docs/performance-criteria.md`](docs/performance-criteria.md) | 180 | **当前有效** | 性能优化唯一判据页：保留门槛（交错 ≥3 次、运行时中位 ≥5%、内存/包体/构建 ≥3%、达不到即 revert）、仪表与重建方法（GS3D_BENCH 字段与采样旋钮、GS3D_LOD_TRACE、控制面真机量法）、每条保留优化的机器判据映射与负例、当前基线表、已被实测否证/按红线不动的路径、待决原生事实 E-001~E-003 |
 | [`docs/operations.md`](docs/operations.md) | 548 | **当前有效** | 构建/运行/控制面/MCP/进程善后；§3 加"哪个宿主是活的"横幅、§5 重写、§6 出处改指现状 |
 | [`docs/spec/gs3d-format.md`](docs/spec/gs3d-format.md) | 272 | **当前有效** | GS3D / LOD / Tile 二进制格式规范，被格式测试与多处文档交叉引用 |
 | [`docs/spec/vulkan-core.md`](docs/spec/vulkan-core.md) | 162 | **当前有效** | Vulkan 核心分层规范；"窗口呈现层"段已改为该类已删除、边界规则继续有效 |
