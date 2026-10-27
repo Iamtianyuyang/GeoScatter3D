@@ -52,12 +52,27 @@
 | 导出共享行写入器 + 并行分块 | `26cbc71` `4187cf8` | `Gs3dExporterTests`：①导出文本绝对指纹 ②「beats the ostream reference」**同机对照**（200k 点逐字节相同 + ≤参考 70%，该用例天然走并行分支）③「FixedSix rows byte identical to the kernel reference」+ `General ≠ FixedSix` | 实现整体退回 `operator<<` → 比值断言红（字节断言仍绿，因为等价改写本该如此）；把 `%.6f` 偷改成 `%.*g` → 2 条字节断言红 |
 | 删除零调用点 `MetricCard` | `77158c7` | `readout_card_single_source_test.dart`（重解析源码：禁 `hint ?? label` 互斥写法、读数卡只一份、`metric_*` 键契约仍在） | 塞回互斥写法 + 一个重复类 → 红 |
 
+### 4.1 读数诚实性（性能优化不得污染语义）
+
+- **"多久没出帧"是读数的时效依据，不是把 0 重载成两种意思。**
+  静止跳帧（B2）之后画面不动时引擎**根本不出帧**，而 fps 估计只在出帧时更新——
+  照原样读就会在"一帧都没画"的时候显示"39 fps"（真机实测：帧计数停在 83，
+  `fps` 冻结 38.97 达 8 秒）。规则：
+  - 引擎 `HeadlessRenderKernel::report_fps(estimated, last_tick, now, window=500ms)`：
+    超过一个窗口没有新帧 → 报 **0**；从没出过帧 → 报 **0**。
+  - `FrameTelemetry` 记"最近一次确实出帧的证据时刻"：回读通路 = `onFramePublished`，
+    零拷贝通路 = **`frame_sequence` 是否推进**；超过两倍窗口 → 报 0。
+  - `diagnostics.fps == 0` 在 present 通路**仍表示"本次没给数据"**（既有契约：
+    一次空读数不许把 HUD 打回 0）。静止由"证据过期"判定，不由 0 判定。
+- 判据与负例见 `EngineHostTests`「reported fps decays to zero…」与
+  `frame_telemetry_test`「静止后 fps 必须报 0…」「present 通路用 frame_sequence 判静止…」。
+
 ## 4. 当前基线（本机：RTX 4070 / Windows / Release AOT，round4 复现值）
 
 | 指标 | 值 | 极差 |
 |---|---|---|
 | 引擎无头每帧（1280×720，200 帧） | `median_total_ms 0.439`、`min_total_ms 0.411`、`read_gbps 19.95` | 1.37% |
-| 静止态 | `idle_fps 0`、`idle_readback 0 MB/s`、`idle_cpu_core_pct 0.7%` | — |
+| 静止态（round-5 最终 HEAD） | `idle_fps 0`、`idle_readback 0 MB/s`、`idle_cpu_core_pct 0.0%`，且 `fps` 读数归 0 不冻结 | — |
 | 启动 | `Popen→Dart main 1014ms` + `main→首帧 133ms`；`t_first_frame 1110ms` | 4.23% |
 | 载入 | `dataset.load_synthetic(1M) 110ms`；`dataset.load` 10M 纯文件 797ms、**bundle 目录 281ms** | 13.6% |
 | 导出 1M 点 | ply `110 → 78ms`、csv `125 → 94ms`（同机对照 ratio **0.12**） | <15% |
