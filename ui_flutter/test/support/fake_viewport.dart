@@ -5,10 +5,16 @@ import 'package:ui_flutter/src/presentation/viewport_controller.dart';
 
 /// 一次 invoke 的记录（动作名 + 原样下发的参数）。
 class ActionCall {
-  ActionCall(this.action, this.params);
+  ActionCall(this.action, this.params, [this.outcome]);
 
   final String action;
   final Map<String, Object?> params;
+
+  /// 该次调用的返回信封。
+  ///
+  /// 只记动作名/参数无法证明"真有效果"：必须同时看到 ok 与回读 state，
+  /// 否则 `ok=true` 会被当成生效证据（本轮契约明令禁止的那种自欺）。
+  final ActionOutcome? outcome;
 }
 
 /// [ViewportController] 的内存替身：widget 测试用它观察动作与回读，
@@ -40,14 +46,17 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
     String action, [
     Map<String, Object?> params = const {},
   ]) {
-    calls.add(ActionCall(action, Map<String, Object?>.of(params)));
-    final injected = handler?.call(action, params);
-    if (injected != null) return injected;
-    if (action == 'diagnostics.get') {
-      // 真引擎的这个动作返回整份诊断快照，替身必须一致，否则面板测不到真路径。
-      return ActionOutcome(ok: true, state: diagnostics);
+    var result = handler?.call(action, params);
+    if (result == null) {
+      if (action == 'diagnostics.get') {
+        // 真引擎的这个动作返回整份诊断快照，替身必须一致，否则面板测不到真路径。
+        result = ActionOutcome(ok: true, state: diagnostics);
+      } else {
+        result = failure ?? const ActionOutcome(ok: true, state: {'applied': true});
+      }
     }
-    return failure ?? const ActionOutcome(ok: true, state: {'applied': true});
+    calls.add(ActionCall(action, Map<String, Object?>.of(params), result));
+    return result;
   }
 
   @override

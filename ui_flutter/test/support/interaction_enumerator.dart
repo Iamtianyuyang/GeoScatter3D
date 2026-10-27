@@ -23,6 +23,7 @@ class InteractiveHit {
     required this.screenRect,
     this.selfKey,
     this.ancestorKey,
+    this.element,
     this.enabled = true,
     this.iconCodePoint,
     this.textValue,
@@ -32,7 +33,12 @@ class InteractiveHit {
   final String type;
 
   /// 该元素上真正挂了的回调名（`tap`/`drag`/`typing`/`onPressed`/...）。
-  final List<String> callbacks;
+  ///
+  /// 去重吞掉其他层时必须把那些层的回调**并进来**：
+  /// `GlassIconButton` 的 `onTap` 挂在内层 `InkWell` 上、外层 `GestureDetector`
+  /// 只有按下/抬起反馈，不并就会把按钮误判成"手势面"，
+  /// 执行器于是对着按钮拖拽而不是点击，产出一堆假的 no-effect。
+  List<String> callbacks;
 
   /// 语义标签：Tooltip > 内部 Text > key，用于人读与定位。
   final String label;
@@ -71,29 +77,40 @@ class InteractiveHit {
 
   /// 元素类别：按钮 / 输入框 / 手势面 / 滚动监听。
   ///
-  /// 分母必须分类才诚实：把"面板滚动容器上的 pointer 监听"算成按钮，
-  /// 等于宣称我点了一个根本不存在的按钮。
+  /// 分类依据是**该怎么驱动它**，而不是"我恰好看到了哪个回调名"：
+  /// 外层容器只挂按下/抬起反馈、真正 `onTap` 在内层的情况很常见
+  /// （`GlassIconButton` 就是），按回调名分类会把按钮误判成"手势面"，
+  /// 执行器于是对着按钮拖拽，产出一堆假的"点击无反应"。
   String get kind {
     if (callbacks.contains('typing')) {
       return 'field';
     }
-    final onlyPointer =
-        callbacks.every((c) => c == 'pointer' || c == 'drag' || c == 'scroll');
-    if (onlyPointer) {
-      final surface = ownerChain.any(
-        (o) => o.contains('Viewport') || o.contains('Gizmo'),
-      );
-      if (surface) {
-        return 'gesture-surface';
-      }
-      return type == 'Listener' ? 'scroll-listener' : 'gesture-surface';
+    if (type == 'Listener') {
+      // 纯指针信号面（面板滚动容器）：不是按钮，用滚动驱动。
+      return 'scroll-listener';
+    }
+    final onCanvas = ownerChain.any((o) => o == 'ViewportCanvas');
+    if (onCanvas && !callbacks.contains('tap')) {
+      // 视口本体：旋转/缩放靠拖拽，不能用 tap 驱动。
+      return 'gesture-surface';
     }
     return 'button';
   }
 
+  /// 运行时元素引用（仅同一次测试内使用，不序列化）。
+  /// 执行器用它做「中心点命中测试确实打到这里」的真实点击，
+  /// 而不是按 key 盲点——key 常常挂在外层容器上。
+  Element? element;
+
   /// 被本元素吞掉的其他层类型（去重可逆，信息不丢）。
   List<String> wrapped = const <String>[];
   void markWrapped(List<String> w) => wrapped = w;
+
+  /// 合并被吞层的回调名（保持顺序稳定，便于清单可重复）。
+  void mergeCallbacks(List<String> extra) {
+    final set = <String>{...callbacks, ...extra};
+    callbacks = set.toList()..sort();
+  }
 
   /// 中心点（屏幕坐标），执行器直接用它做真实 tap。
   Offset get center => screenRect.center;
@@ -374,6 +391,7 @@ int _clickRank(InteractiveHit h) {
 List<InteractiveHit> _dedupeWrappers(List<InteractiveHit> ordered) {
   final kept = <InteractiveHit>[];
   final absorbed = <InteractiveHit, List<String>>{};
+  final merged = <InteractiveHit, List<String>>{};
   for (final h in ordered) {
     final clash = kept.indexWhere((k) => (k.center - h.center).distance < 1.5);
     if (clash < 0) {
@@ -383,12 +401,19 @@ List<InteractiveHit> _dedupeWrappers(List<InteractiveHit> ordered) {
     final incumbent = kept[clash];
     if (_clickRank(h) > _clickRank(incumbent)) {
       absorbed[h] = [incumbent.type, ...?absorbed[incumbent]];
+      merged[h] = [...h.callbacks, ...incumbent.callbacks, ...?merged[incumbent]];
       kept[clash] = h;
     } else {
       absorbed[incumbent] = [h.type, ...?absorbed[incumbent]];
+      merged[incumbent] = [
+        ...incumbent.callbacks,
+        ...h.callbacks,
+        ...?merged[h],
+      ];
     }
   }
   absorbed.forEach((h, w) => h.markWrapped(w));
+  merged.forEach((h, c) => h.mergeCallbacks(c));
   return kept;
 }
 
@@ -461,6 +486,7 @@ List<InteractiveHit> enumerateInteractive(WidgetTester tester) {
         selfKey:
             w.key is ValueKey<String> ? (w.key! as ValueKey<String>).value : null,
         ancestorKey: _nearestKey(el),
+        element: el,
         enabled: _enabledAt(el),
         iconCodePoint: desc.icon,
         textValue: desc.text,
@@ -471,6 +497,12 @@ List<InteractiveHit> enumerateInteractive(WidgetTester tester) {
 }
 
 /// 给 hits 分配稳定 id（同单元格内重复签名按出现顺序编号）。
+///
+/// **同一地址被多条命中声称时必须合并**：`GlassIconButton` 的外层
+/// `GestureDetector`（只有按下/抬起反馈）和内层 `InkWell`（真正挂 `onTap`）
+/// 中心差超过去重阈值，却共享祖先 key；先到先得会让"只有 pointer、
+/// 矩形还是外层容器"的那条胜出，执行器就照着容器中心去点一个按钮。
+/// 合并规则：回调取并集，命中面取面积更小的（更精确）。
 Map<String, InteractiveHit> assignIds(
   String cell,
   List<InteractiveHit> hits,
@@ -482,7 +514,19 @@ Map<String, InteractiveHit> assignIds(
         '${h.panel ?? '-'}|${h.type}|${h.label.isEmpty ? '-' : h.label}';
     final n = (counts[base] ??= 0);
     counts[base] = n + 1;
-    out[h.idFor(cell, n)] = h;
+    final id = h.idFor(cell, n);
+    final prev = out[id];
+    if (prev == null) {
+      out[id] = h;
+      continue;
+    }
+    final keep = h.rect.height * h.rect.width <= prev.rect.height * prev.rect.width
+        ? h
+        : prev;
+    final drop = identical(keep, h) ? prev : h;
+    keep.mergeCallbacks(drop.callbacks);
+    keep.markWrapped([...keep.wrapped, drop.type, ...drop.wrapped]);
+    out[id] = keep;
   }
   return out;
 }

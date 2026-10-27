@@ -94,11 +94,16 @@ Future<List<String>> openEverything(
   WidgetTester tester, {
   void Function(String state)? onState,
   List<String>? misses,
+  String? stopAfter,
 }) async {
   final visited = <String>[];
+  var stopRequested = false;
   Future<void> step(String name) async {
     visited.add(name);
     onState?.call(name);
+    if (stopAfter != null && name == stopAfter) {
+      stopRequested = true;
+    }
   }
 
   Future<bool> tap(String key) async {
@@ -124,6 +129,7 @@ Future<List<String>> openEverything(
     if (await tap(k)) {
       await step(k);
     }
+    if (stopRequested) return visited;
   }
 
   // 当前可见域里的折叠项必须当场展开：否则停在最后一个域时，
@@ -137,11 +143,13 @@ Future<List<String>> openEverything(
     ]) {
       if (await tap(k)) {
         await step('$k@$where');
+        if (stopRequested) return;
       }
     }
     for (final row in keysWithPrefix(tester, 'row_')) {
       if (await tap(row)) {
         await step('$row@$where');
+        if (stopRequested) return;
       }
     }
     // 弹层/面板里的 ListView 是惰性构建的：不在可视窗口的子项不在树上。
@@ -158,20 +166,25 @@ Future<List<String>> openEverything(
   }
 
   for (final nav in keysWithPrefix(tester, 'nav_')) {
+    if (stopRequested) return visited;
     if (await tap(nav)) {
       await step(nav);
+      if (stopRequested) return visited;
       await expandCurrent(nav);
     }
   }
   // 宽屏下侧栏停靠项就是唯一的域导航，同样逐个切过去展开。
   for (final rail in keysWithPrefix(tester, 'rail_')) {
+    if (stopRequested) return visited;
     if (await tap(rail)) {
       await step(rail);
+      if (stopRequested) return visited;
       await expandCurrent(rail);
     }
   }
   // 全局可见性开关（诊断 HUD / 状态栏）。
   for (final k in <String>['toggle_diagnostics', 'toggle_status_strip']) {
+    if (stopRequested) return visited;
     if (await tap(k)) {
       await step(k);
     }

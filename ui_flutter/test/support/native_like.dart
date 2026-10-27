@@ -132,6 +132,41 @@ ActionOutcome? nativeLike(String action, Map<String, Object?> params) {
           },
         },
       );
+
+    // ── 其余变更类动作：按原生真实回读键名返回 ──
+    // 键名取自 native/src/ffi/EngineActions.cpp 的 result.state
+    // （exported / cleared / captured / budget / view_scale / width），
+    // 不是我编的。替身不演这一段，面板就拿不到回读、界面不变，
+    // 测试会把「替身不忠实」误报成「产品点击无反应」。
+    case 'dataset.export':
+      return ActionOutcome(
+        ok: true,
+        state: <String, Object?>{
+          'applied': true,
+          'exported': true,
+          'path': params['path'] ?? '',
+        },
+      );
+    case 'cache.clear':
+      return const ActionOutcome(
+        ok: true,
+        state: {'applied': true, 'cleared': true},
+      );
+    case 'frame.capture_png':
+      return const ActionOutcome(
+        ok: true,
+        state: {'applied': true, 'captured': true},
+      );
+    case 'render.set_view_scale':
+      return ActionOutcome(
+        ok: true,
+        state: <String, Object?>{'applied': true, 'view_scale': params['scale']},
+      );
+    case 'viewport.resize':
+      return ActionOutcome(
+        ok: true,
+        state: <String, Object?>{'applied': true, 'width': params['width']},
+      );
   }
   return null;
 }

@@ -89,6 +89,11 @@ class AxisGizmo extends StatelessWidget {
                   key: ValueKey('gizmo_axis_${pole.$2}'),
                   label: pole.$1,
                   enabled: enabled,
+                  // 当前轴必须能被语义层看到：中心字母把 6 个轴压成 3 个字母
+                  // （letterFor：±X→X、±Y→Y、±Z→Z，未点击也是 Z），
+                  // 光靠字母无法判断"现在在哪根轴"，屏幕阅读器和自动化都测不到。
+                  // 这里只加语义状态，不动任何像素。
+                  active: pole.$2 == activeAxis,
                   onTap: () => onAxis(pole.$2),
                 ),
               ),
@@ -105,11 +110,15 @@ class _GizmoPole extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
+    this.active = false,
   });
 
   final String label;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// 是否当前生效的轴（只体现在语义上）。
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +127,7 @@ class _GizmoPole extends StatelessWidget {
     // 命中区不小于 32（稿的标签本身只有 ~14px），并用 Semantics 暴露轴名。
     return Semantics(
       button: true,
+      selected: active,
       enabled: enabled,
       label: '视角 $label',
       child: GestureDetector(

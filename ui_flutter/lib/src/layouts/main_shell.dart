@@ -142,7 +142,14 @@ class _MainShellState extends State<MainShell> {
 
   void _resetCamera() {
     final outcome = _service.invoke('camera.reset');
-    if (!outcome.ok) _report(outcome, '复位相机');
+    if (!outcome.ok) {
+      _report(outcome, '复位相机');
+      return;
+    }
+    // D-105：复位后必须取消"当前轴"标记。中心字母看不出来
+    // （letterFor(4) 与 letterFor(null) 都是 'Z'，所以这条修复零像素），
+    // 但语义层如果继续声称停在某一根轴，就是在向用户和自动化谎报状态。
+    setState(() => _lastAxis = null);
   }
 
   void _report(ActionOutcome outcome, String what) {
