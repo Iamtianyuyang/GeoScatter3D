@@ -1,0 +1,106 @@
+# 性能判据与基线（唯一真相）
+
+> 本页只回答三件事：**什么算优化成功**、**每条保留的优化由哪个测试长期拦住回归**、
+> **哪些路径已被实测否证或属功能语义不可动**。
+> 红线（R1–R5）、四道质量门禁与新增控制面动作的做法以 [`AGENTS.md`](../AGENTS.md) 为准；
+> 视觉与像素契约以 [`frontend-design-system.md`](frontend-design-system.md) 为准；
+> 呈现/回读通路的外部方案调研见 [`donors/render-readback-and-present.md`](donors/render-readback-and-present.md)。
+> 本页不重复上述任何规则文本。
+
+## 1. 保留门槛（先说清"值得留下"是什么意思）
+
+- 同一环境、**交错**重复 **≥3 次**，取中位数与极差
+  （`spread% = (max−min)/median ×100`）。交错的意思是 A/B/A/B，
+  不是"上午测 before、下午测 after"。
+- 门槛：运行时中位改善 **≥5%**；内存 / 包体 / 构建时间 **≥3%**。达不到就 `git revert`，
+  并把数字写进「不留清单」。**门槛是开工前定的，不是看到结果后调的。**
+- 每个保留项必须在仓库里落一条**会失败的**机器判据（基准阈值/结构守卫），
+  并先做负例证明它在退化时变红。**只有 tmp 脚本的证据不算判据**（临时产物会被删除）。
+- 禁止：为了让阈值通过而放宽断言、删断言、或把 `flutter test`(JIT) 的绝对耗时
+  当作发布版(AOT)数字（JIT 下字形还是 1em 方块，宽度类判断一律失真）。
+
+## 2. 仪表：怎么把基线重跑出来（脚本本身是临时产物，方法在这里）
+
+| 量 | 数据源 | 怎么跑 |
+|---|---|---|
+| 引擎每帧分解 | `GeoScatter3D.RenderThroughput` 打印的 `GS3D_BENCH` 行 | `ctest -R RenderThroughput -V`。行内含 `median_*/min_*`、`start_ms`、`load_ms`、`first_frame_ms`、`skip_eligible`；采样规模用环境变量旋钮：`GS3D_BENCH_WARMUP / FRAMES / POINTS / BUDGET`（**不设时与历史行为逐字一致**） |
+| LOD 建链内部拆分 | `GS3D_LOD_TRACE=1` 时打印 `[LOD-TRACE] levels/attempts/decimate_ms/dedupe_ms` | 默认关闭，只多两个 `steady_clock` 读数 |
+| 真机启动/载入/RSS | 部署版 Runner + 控制面（`GS3D_CONTROL_PORT=auto`） | 动作参数形状是 `{"action": …, "params": {…}}`；`dataset.load` **要求绝对路径** |
+| 静止态浪费 | 同上 | 看 `idle_fps` / `idle_cpu_core_pct` / `idle_readback_mb_s` |
+| 构建耗时 | `cmake --build` 墙钟 | 与**基线提交配对交错**，每组 n≥5：本机该指标噪声极差有 50–66%，<3% 的差异不可测 |
+
+三条反复踩到的坑（写在这里，别让下一位重犯）：
+
+1. **`flutter build windows` 会用 `tmp/flutter-native/` 的暂存副本覆盖 Runner 里的
+   `gs3d_ffi.dll`**。改过 native 之后必须先重编、构建后**再**拷贝，并核对两份 DLL 的
+   md5 一致；否则 A/B 量的其实是旧引擎（本轮两次因此得到假结论）。
+2. **`Runner` 不实现 `--input/--bundle`**（那行参数表属于已删除的原生 viewer）。
+   真路径只有控制面 `dataset.load {path}` / `dataset.load_synthetic {point_count}`。
+   曾用 `--input` 载入百万点文件，回读却是默认 1 万点样例，整组数字是假口径。
+3. **静止跳帧会让"没画"伪装成"画得快"**：`EngineHost` 跳过渲染时不刷新
+   `last_render_ms`，帧耗时读数保留上一帧的正数。因此基准显式 `set_always_render(true)`
+   并断言 `skip_eligible == 0`。
+
+## 3. 判据映射（每条保留的优化由谁长期拦回归）
+
+| 优化 | commit | 机器判据（会失败） | 负例怎么验的 |
+|---|---|---|---|
+| LOD 抽稀扁平开放寻址表 | `a656176` | `LodBuilderTests`「lod chain output fingerprint is fixed」绝对指纹 + 「decimate_voxel keeps a flat hash table」静态形状守卫（剥注释后禁 `unordered_map/set`，必须有 `slot_index`/`slot_of(`） | 回退实现 → 守卫 4 条断言红 3 条；把 `kMinReadBandwidthGBPerSec` 抬到 40 → 吞吐用例 FAILED |
+| 引擎静止跳帧（scene epoch） | `ae89c4d` | `RenderThroughputTests`「idle frame skip engages… disarms on change」（画完无变更→可跳；再要帧→帧数不前进；数据集/相机/参数/背景四类变更→立即解除且真出新帧）+ `check_engineering_guardrails.py` 的 `check_scene_epoch_guard`（每个公开可变方法必须 `touch_scene();` 或进带理由的豁免表，双向检查） | 删掉某个 mutator 的 touch → VIOLATION；新增一个未表态的公开可变方法 → VIOLATION |
+| 静止停掉 Dart vsync 帧泵 | `7c9445c` | `ui_flutter/test/idle_pump_test.dart`：出帧期必须 `hasScheduledFrame`，停发新帧后必须**不再调度**，停表期间外部新帧要在心跳内被拉回 | `_idleTicksToPause = 9999`（永不停表）→ 按预期原因变红 |
+| 帧发布 / 状态变更分两条通知通道 | `ae9aa7d` | `frame_notify_scoping_test.dart`：60 帧 → `frameTick ≥60` 且状态通知 `≤6`；`setStateLike` 后立即通知 | `_stateNotifyEveryFrames = 1` → 红，报"60 次状态通知对应 60 帧" |
+| 导出共享行写入器 + 并行分块 | `26cbc71` `4187cf8` | `Gs3dExporterTests`：①导出文本绝对指纹 ②「beats the ostream reference」**同机对照**（200k 点逐字节相同 + ≤参考 70%，该用例天然走并行分支）③「FixedSix rows byte identical to the kernel reference」+ `General ≠ FixedSix` | 实现整体退回 `operator<<` → 比值断言红（字节断言仍绿，因为等价改写本该如此）；把 `%.6f` 偷改成 `%.*g` → 2 条字节断言红 |
+| 删除零调用点 `MetricCard` | `77158c7` | `readout_card_single_source_test.dart`（重解析源码：禁 `hint ?? label` 互斥写法、读数卡只一份、`metric_*` 键契约仍在） | 塞回互斥写法 + 一个重复类 → 红 |
+
+## 4. 当前基线（本机：RTX 4070 / Windows / Release AOT，round4 复现值）
+
+| 指标 | 值 | 极差 |
+|---|---|---|
+| 引擎无头每帧（1280×720，200 帧） | `median_total_ms 0.439`、`min_total_ms 0.411`、`read_gbps 19.95` | 1.37% |
+| 静止态 | `idle_fps 0`、`idle_readback 0 MB/s`、`idle_cpu_core_pct 0.7%` | — |
+| 启动 | `Popen→Dart main 1014ms` + `main→首帧 133ms`；`t_first_frame 1110ms` | 4.23% |
+| 载入 | `dataset.load_synthetic(1M) 110ms`；`dataset.load` 10M 纯文件 797ms、**bundle 目录 281ms** | 13.6% |
+| 导出 1M 点 | ply `110 → 78ms`、csv `125 → 94ms`（同机对照 ratio **0.12**） | <15% |
+| 导出 10M 点（真机，376.5MiB） | **1.58–2.33s**（约 190 MiB/s） | — |
+| 峰值 RSS | 1M 点 243.6MB；10M 文件 673.5MB | 0.12–0.57% |
+| 包体 | `gs3d_ffi.dll` 1.28MB；Runner 目录 62.6MiB | — |
+| 增量构建 | 空构建 5.3s；touch 3 个高频 TU 12.9s | 8% / 50–66% |
+
+## 5. 已被实测否证或按红线不动的路径（防止重复劳动）
+
+- **顶点/绘制通路**：`choose_lod_index` 按屏幕投影密度选层，1280×720 下 `drawn` 恒
+  ~162k；把预算抬到 4,000,000 仍不变 → 该分辨率下没有可测收益。
+- **"每帧成本随源点数上升"**：10M 的 `median_total_ms` 0.438 < 200k 的 0.461 → 噪声。
+- **`cache.clear` 773ms**：实现就是 `rebuild_lod_locked()`，语义即"清掉并重建"。
+- **`measure.region_stats` 282ms / `decimate_voxel` 并行 / `dedupe_min_distance` 预分桶**：
+  并行会改变浮点结合顺序或贪心保留集合 → 改变读数末位或抽稀结果 = **改功能语义**，不做。
+  （`dedupe` 尤其注意：同一个半径 r 格内两点欧氏距离可达 r√3 > r，预分桶只留一点是错的。）
+- **`pick.point` 47–63ms**：优化前后持平，属拾取通路自身的 GPU 往返。
+- **启动 1014ms（Popen→Dart main）**：OS 加载器 + `flutter_windows.dll`(21MB) +
+  引擎/isolate 引导；`windows/runner` 是官方模板 + 一个 Job Object，我方可动区间只有 133ms。
+- **Windows 零拷贝 present**：`present_surface.dart` 用 `Platform.isAndroid` 门控，
+  桌面侧属**跨平台新功能**（无既有通路可测 before/after），不是优化任务。
+
+## 6. 待用户决定的原生事实（按 AGENTS §4 只登记不擅改）
+
+- **E-001 合成数据集不会成为导出对象**：`dataset.load_synthetic(1_000_000)` 后
+  `diagnostics.lod.source_points = 1,000,000`，但 `dataset.export` 产物头是
+  `element vertex 10000` —— 内核 `dataset_` 在合成路径未更新，导出的是启动默认样例。
+  影响面：Agent/MCP 用合成数据做验证时，"导出的数据"与"看到的数据"不是同一份。
+- **E-002 同一个"导出"存在两种字节格式**：工具路径带 `comment Exported by GeoScatter3D`、
+  `%g` 9 位有效、text 模式 CRLF；内核路径无 comment、fixed 6 位小数、binary LF。
+  本轮只共享了行写入器（记法用 `Gs3dExportNotation` 显式建模），**没有统一格式**——
+  统一会改变导出字节，属产品决定。
+- **E-003 死工具说旧协议**：`native/tools/ui_acceptance.py` 调用
+  `ping/list_components/get_state/toggle`，而现行面是 `actions.list` / `actions.invoke`；
+  全仓库除它自己无人引用。删除属工具去留决定。
+
+## 7. 复现命令速查
+
+```powershell
+ctest --test-dir tmp/build-win -C Release -R "RenderThroughput|LodBuilder|Gs3dExporter" -V
+python scripts/check_engineering_guardrails.py            # 含 scene epoch 守卫
+cd ui_flutter
+dart test 2>$null; flutter test test/idle_pump_test.dart test/frame_notify_scoping_test.dart test/readout_card_single_source_test.dart
+GS3D_ENGINE_E2E=1 flutter test
+```
