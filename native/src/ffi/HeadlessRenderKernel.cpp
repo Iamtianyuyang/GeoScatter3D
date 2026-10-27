@@ -2,6 +2,7 @@
 
 #include "camera/CameraController.hpp"
 #include "camera/MouseRay.hpp"
+#include "data/Gs3dExporter.hpp"
 #include "data/PointDataAdapters.hpp"
 #include "data/TileDataAdapters.hpp"
 #include "util/Log.hpp"
@@ -1600,27 +1601,26 @@ int HeadlessRenderKernel::export_dataset(
         const std::size_t n = pts.size();
         if (csv) {
             out << "x,y,z,value\n";
-            out.setf(std::ios::fixed);
-            out.precision(6);
-            for (std::size_t i = 0; i < n; ++i) {
-                const auto& p = pts[i];
-                out << p.x << ',' << p.y << ',' << p.z << ',' << p.value
-                    << '\n';
-            }
         } else {
             // 简化 PLY（ascii）：与预处理导出字段对齐
             out << "ply\nformat ascii 1.0\n"
                 << "element vertex " << n << "\n"
                 << "property float x\nproperty float y\nproperty float z\n"
                 << "property float value\nend_header\n";
-            out.setf(std::ios::fixed);
-            out.precision(6);
-            for (std::size_t i = 0; i < n; ++i) {
-                const auto& p = pts[i];
-                out << p.x << ' ' << p.y << ' ' << p.z << ' ' << p.value
-                    << '\n';
-            }
         }
+        /*
+         * 行由 data 层的共享写入器写（B9）：以前这里也是一逐 float 的
+         * operator<< 循环，10M 点导出要 13.5–16s（产物才 200MB 量级），
+         * 而它与 Gs3dExporter 其实是同一件事的两份实现。
+         * FixedSix = 原来 `setf(fixed) + precision(6)` 的等价记法，
+         * 产物字节必须一字不差（由指纹对比而不是由我论证）。
+         */
+        gs3d::data::write_gs3d_point_rows(
+            out,
+            pts,
+            csv ? ',' : ' ',
+            gs3d::data::Gs3dExportNotation::FixedSix);
+        out.flush();
         return 0;
     } catch (const std::exception& ex) {
         set_error(ex.what());
