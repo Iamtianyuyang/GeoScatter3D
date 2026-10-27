@@ -48,8 +48,9 @@
 | LOD 抽稀扁平开放寻址表 | `a656176` | `LodBuilderTests`「lod chain output fingerprint is fixed」绝对指纹 + 「decimate_voxel keeps a flat hash table」静态形状守卫（剥注释后禁 `unordered_map/set`，必须有 `slot_index`/`slot_of(`） | 回退实现 → 守卫 4 条断言红 3 条；把 `kMinReadBandwidthGBPerSec` 抬到 40 → 吞吐用例 FAILED |
 | 引擎静止跳帧（scene epoch） | `ae89c4d` | `RenderThroughputTests`「idle frame skip engages… disarms on change」（画完无变更→可跳；再要帧→帧数不前进；数据集/相机/参数/背景四类变更→立即解除且真出新帧）+ `check_engineering_guardrails.py` 的 `check_scene_epoch_guard`（每个公开可变方法必须 `touch_scene();` 或进带理由的豁免表，双向检查） | 删掉某个 mutator 的 touch → VIOLATION；新增一个未表态的公开可变方法 → VIOLATION |
 | 静止停掉 Dart vsync 帧泵 | `7c9445c` | `ui_flutter/test/idle_pump_test.dart`：出帧期必须 `hasScheduledFrame`，停发新帧后必须**不再调度**，停表期间外部新帧要在心跳内被拉回 | `_idleTicksToPause = 9999`（永不停表）→ 按预期原因变红 |
-| 帧发布 / 状态变更分两条通知通道 | `ae9aa7d` | `frame_notify_scoping_test.dart`：60 帧 → `frameTick ≥60` 且状态通知 `≤6`；`setStateLike` 后立即通知 | `_stateNotifyEveryFrames = 1` → 红，报"60 次状态通知对应 60 帧" |
+| ~~帧发布 / 状态变更分两条通知通道（F3）~~ | `ae9aa7d` → **已回滚 `1a0a928`** | 回滚后保留的是正确性判据 `action_state_notify_test.dart`（见下） | 见 §3.1 |
 | 导出共享行写入器 + 并行分块 | `26cbc71` `4187cf8` | `Gs3dExporterTests`：①导出文本绝对指纹 ②「beats the ostream reference」**同机对照**（200k 点逐字节相同 + ≤参考 70%，该用例天然走并行分支）③「FixedSix rows byte identical to the kernel reference」+ `General ≠ FixedSix` | 实现整体退回 `operator<<` → 比值断言红（字节断言仍绿，因为等价改写本该如此）；把 `%.6f` 偷改成 `%.*g` → 2 条字节断言红 |
+| 动作必须刷新界面（F3 回滚后保留的正确性） | `18ef421` `1a0a928` | `action_state_notify_test.dart`：①引擎停发新帧时动作仍必须通知 ②8 次连发动作合并为 1 次通知 | 去掉 `invoke()` 里的 `_notifyStateChanged()` → 两条各按预期原因变红 |
 | 删除零调用点 `MetricCard` | `77158c7` | `readout_card_single_source_test.dart`（重解析源码：禁 `hint ?? label` 互斥写法、读数卡只一份、`metric_*` 键契约仍在） | 塞回互斥写法 + 一个重复类 → 红 |
 
 ### 4.1 读数诚实性（性能优化不得污染语义）
@@ -66,6 +67,23 @@
     一次空读数不许把 HUD 打回 0）。静止由"证据过期"判定，不由 0 判定。
 - 判据与负例见 `EngineHostTests`「reported fps decays to zero…」与
   `frame_telemetry_test`「静止后 fps 必须报 0…」「present 通路用 frame_sequence 判静止…」。
+
+### 3.1 反模式：把"少刷新"当性能优化（本轮真实发生的一次）
+
+F3 曾把每帧 `notifyListeners()` 拆成帧通道 + 节流状态通道，第一轮测得交互态
+`cpu/frame +12.2%` 并据此保留。用户随后反馈"界面逻辑非常混乱"——根因正是这次拆分：
+`invoke()` 从不通知，此前 UI 刷新**靠"动作必然产生新帧、帧通知顺带刷新"这条隐式依赖**；
+静止跳帧之后动作只产生 1 帧、又凑不满节流窗口 → 点了控件读数不动。
+
+补上"动作必须通知"之后重测（8 轮配对交错）：A 中位 17.41ms、B 16.78ms，
+**中位改善只有 +3.6%**（配对中位 +4.3%，95%CI 跨 0）→ 低于自定 5% 门槛，**已回滚**（`1a0a928`）。
+
+三条长期规则：
+1. **收益必须来自"少做必要的工作"，不能来自"少做必要的通知/正确性工作"。**
+   一旦某个优化的收益在补上正确性后蒸发，说明它原本就是在拿正确性换数字。
+2. **不依赖隐式副作用刷新界面**：状态变了就通知，连发用微任务合并（既有正确性，又不退回逐次重建）。
+3. 端到端判定一律 **≥8 轮配对交错**；本轮 n=3 曾给出假阳性 +18.8%（同一批数据加到 8 轮后是 +12.2%，修正确性后 +3.6%）。
+
 
 ## 4. 当前基线（本机：RTX 4070 / Windows / Release AOT，round4 复现值）
 
