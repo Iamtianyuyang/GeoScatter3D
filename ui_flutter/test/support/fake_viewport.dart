@@ -14,10 +14,6 @@ class ActionCall {
 /// [ViewportController] 的内存替身：widget 测试用它观察动作与回读，
 /// 不需要真的起 Vulkan 引擎。
 class FakeViewport extends ChangeNotifier implements ViewportController {
-  /// 帧节拍通道：本替身默认不自动出帧，由测试显式驱动。
-  @override
-  final Listenable frameTick = ChangeNotifier();
-
   FakeViewport({
     this.ready = true,
     this.diagnosticsSnapshot,

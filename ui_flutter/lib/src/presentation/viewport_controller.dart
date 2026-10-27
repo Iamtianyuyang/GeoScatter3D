@@ -20,19 +20,6 @@ import 'package:flutter/foundation.dart';
 ///   不引入第二套语义。
 /// - 生命周期由持有者负责：创建者调用 [dispose]。
 abstract class ViewportController implements Listenable {
-  /*
-   * 细粒度帧节拍：只在**发布了一帧新图像**时通知。
-   *
-   * 为什么与 [Listenable] 分开：本服务每出一帧就 notifyListeners()，
-   * 而数据/显示/分析三块面板、顶栏、状态条都挂在 service 上 ——
-   * 实测「发布 40 帧 = 通知 40 次」，等于每帧重建与帧内容毫无关系的面板。
-   * 交互态里这部分占进程 CPU 的绝大多数（引擎帧内耗时只占 ~5%）。
-   *
-   * 约定：只有真正每帧变化的投影（视口图像本身）监听 frameTick；
-   * 其余子树监听 service 本体，由状态变更与节流刷新驱动。
-   */
-  Listenable get frameTick;
-
   /// 引擎是否可接受命令（已就绪、未失败、未释放）。
   bool get ready;
 
