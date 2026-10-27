@@ -372,8 +372,14 @@ def check_scene_epoch_guard(root: pathlib.Path, violations: list[str]) -> None:
             continue
         if "{" in chunk or "class " in chunk:
             continue
+        head = chunk[:chunk.find("(")]
         tail = chunk[chunk.rindex(")"):]
         if "const" in tail:  # const 方法不可能改场景
+            continue
+        if "static " in head:
+            # 静态成员函数没有 this，改不了实例场景（report_fps 就是这类：
+            # 它只做读数换算）。不排掉的话守卫会把纯函数当成 mutator 拦红 ——
+            # 这次真的拦到了，说明 fail-closed 有效，但判定要按语义修正。
             continue
         head = chunk[:open_paren].strip().split()
         if not head:

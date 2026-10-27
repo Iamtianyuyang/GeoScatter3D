@@ -244,6 +244,24 @@ public:
     int clear_tile_cache();
 
     /*
+     * fps 读数：超过一个统计窗口没有出新帧，就报 0，而不是把最后一次的
+     * 滚动均值继续显示下去。
+     *
+     * 为什么必须这样做：静止跳帧（B2）之后画面不动时**根本不出帧**，
+     * 而 estimated_fps_ 只在出帧时更新 —— 直接读它就会在"一帧都没画"的时候
+     * 显示"39 fps"（实测冻结 8 秒不变）。那属于把陈旧值冒充当前事实，
+     * 违反读数诚实性；这条规则的存在也正是为了拦住我自己引入的这种缺陷。
+     *
+     * 抽成静态纯函数是为了能在**不需要 GPU** 的单测里确定性地验它。
+     */
+    [[nodiscard]] static float report_fps(
+        float estimated_fps,
+        std::int64_t last_frame_tick_ms,
+        std::int64_t now_ms,
+        std::int64_t idle_window_ms = 500
+    ) noexcept;
+
+    /*
      * 静止跳帧（B2）：画面自上一帧以来没有任何变化时返回 true，
      * EngineHost 据此跳过整帧重画 + 整帧回读 + 发布。
      *

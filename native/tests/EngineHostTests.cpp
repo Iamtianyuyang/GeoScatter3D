@@ -374,3 +374,31 @@ TEST_CASE("staging memory type prefers cached host-visible but never requires it
         CHECK(gs3d::ffi::choose_staging_memory_type(0b1u, props) == -1);
     }
 }
+
+/*
+ * fps 读数的诚实性（纯函数，CI 无 GPU 也能跑）。
+ *
+ * 静止跳帧之后引擎不再出帧，而 estimated_fps_ 只在出帧时更新：
+ * 直接读它会把"最后一次窗口的均值"继续当作当前帧率
+ * （真机实测：帧计数停在 83，fps 冻结在 38.97 达 8 秒）。
+ * report_fps 的规则是：超过一个窗口没有新帧就报 0。
+ */
+TEST_CASE("reported fps decays to zero when no frame is produced") {
+    using gs3d::ffi::HeadlessRenderKernel;
+
+    // 窗口内刚出过帧 → 照实报
+    CHECK(HeadlessRenderKernel::report_fps(60.0f, 1000, 1010) == 60.0f);
+    CHECK(HeadlessRenderKernel::report_fps(60.0f, 1000, 1500) == 60.0f);
+
+    // 超过默认 500ms 窗口没出帧 → 报 0，不是报 60
+    CHECK(HeadlessRenderKernel::report_fps(60.0f, 1000, 1501) == 0.0f);
+    CHECK(HeadlessRenderKernel::report_fps(38.97f, 1000, 9000) == 0.0f);
+
+    // 从没出过帧（tick 为 0）→ 报 0，不许凭空给一个数
+    CHECK(HeadlessRenderKernel::report_fps(0.0f, 0, 5000) == 0.0f);
+    CHECK(HeadlessRenderKernel::report_fps(60.0f, 0, 5000) == 0.0f);
+
+    // 窗口可注入，方便别的通路复用同一规则
+    CHECK(HeadlessRenderKernel::report_fps(24.0f, 1000, 1300, 200) == 0.0f);
+    CHECK(HeadlessRenderKernel::report_fps(24.0f, 1000, 1100, 200) == 24.0f);
+}

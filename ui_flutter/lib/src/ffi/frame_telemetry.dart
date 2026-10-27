@@ -35,12 +35,36 @@ class FrameTelemetry {
 
   int _windowFrames = 0;
   int _presentTicks = 0;
+  int _lastFrameSequence = -1;
   double _fps = 0;
   double _frameTimeMs = 0;
   double _renderTimeMs = 0;
 
-  /// 滚动窗口折算出的帧率。
-  double get fps => _fps;
+  /// 最近一次"确实出过帧"的证据时刻（相对 [_fpsClock]）；<0 = 从未出帧。
+  /// 两条通路都会更新它：回读通路在 [onFramePublished]，
+  /// 零拷贝通路在 [applyEngineDiagnostics]（那条路不逐帧回读，引擎诊断就是证据）。
+  int _lastEvidenceUs = -1;
+
+  /*
+   * 滚动窗口折算出的帧率。
+   *
+   * 超过一个窗口没有新帧就报 0：静止跳帧（B2/B2b）之后画面不动时**根本不出帧**，
+   * 而 `_fps` 只在出帧时更新 —— 原样读它就会在"一帧都没画"的时候继续显示
+   * "39 fps"（真机实测：帧计数停在 83，fps 冻结 8 秒不变）。
+   * 那不是"帧率很低"，是拿陈旧值冒充当前事实，违反读数诚实性。
+   */
+  double get fps {
+    if (_fps <= 0 || _lastEvidenceUs < 0) {
+      return 0;
+    }
+    // 两倍窗口：present 通路是每 N 个 tick 才读一次诊断（可能贴近一个窗口），
+    // 用一倍边界会在正常刷新节奏上抖出假 0。
+    if (_fpsClock.elapsedMicroseconds - _lastEvidenceUs >
+        fpsWindowMilliseconds * 2000) {
+      return 0;
+    }
+    return _fps;
+  }
 
   /// 本地量到的帧间隔（毫秒）；present 通路下由引擎诊断回填。
   double get frameTimeMs => _frameTimeMs;
@@ -66,6 +90,7 @@ class FrameTelemetry {
   /// fps 分母（1 帧 / 3s ≈ 0.3fps），HUD 会出现一个假低的帧率，直到下一个
   /// 窗口才恢复正常。
   void pause() {
+    _lastEvidenceUs = -1;
     _windowFrames = 0;
     _fpsClock.stop();
     _frameClock.stop();
@@ -75,6 +100,7 @@ class FrameTelemetry {
 
   /// 恢复：窗口从零重新计时，不沿用暂停前的任何读数。
   void resume() {
+    _lastEvidenceUs = -1; // 恢复后不许沿用暂停前的帧率读数
     _windowFrames = 0;
     _fpsClock.reset();
     _frameClock.reset();
@@ -95,6 +121,8 @@ class FrameTelemetry {
       _windowFrames = 0;
       _fpsClock.reset();
     }
+    // 必须在窗口折叠之后记录：比较的是同一个时钟基准。
+    _lastEvidenceUs = _fpsClock.elapsedMicroseconds;
   }
 
   /// 零拷贝通路：推进一个 tick，返回本 tick 是否该刷新遥测。
@@ -112,13 +140,32 @@ class FrameTelemetry {
   ///
   /// [nativeFrameTimeMs] 是内核报告的渲染耗时，落到 [renderTimeMs]；
   /// [fps] 存在时顺带折算出帧间隔，避免 HUD 两个数字互相矛盾。
-  void applyEngineDiagnostics({double? fps, double? nativeFrameTimeMs}) {
+  void applyEngineDiagnostics({
+    double? fps,
+    double? nativeFrameTimeMs,
+    int? frameSequence,
+  }) {
+    /*
+     * 这里**不**把 fps=0 当成"引擎说现在 0 帧"：0 在这条通路上历史含义是
+     * "本次没给数据"（现有用例钉着：不能让 HUD 因为一次空读数被打回 0）。
+     * 静止时该报 0 由 [fps] getter 用"出帧证据"判定，两条通路同一规则，
+     * 不把两种语义塞进同一个 0。
+     */
     if (fps != null && fps > 0) {
       _fps = fps;
       _frameTimeMs = 1000 / fps;
     }
     if (nativeFrameTimeMs != null && nativeFrameTimeMs > 0) {
       _renderTimeMs = nativeFrameTimeMs;
+    }
+    if (frameSequence != null) {
+      // 只有序号真的推进才算"刚出过一帧"。
+      if (frameSequence > _lastFrameSequence) {
+        _lastEvidenceUs = _fpsClock.elapsedMicroseconds;
+      }
+      _lastFrameSequence = frameSequence;
+    } else if (fps != null && fps > 0) {
+      _lastEvidenceUs = _fpsClock.elapsedMicroseconds;
     }
   }
 }

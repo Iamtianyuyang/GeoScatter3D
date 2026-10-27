@@ -2055,7 +2055,13 @@ HeadlessRenderKernel::ViewportState HeadlessRenderKernel::viewport_state() const
     st.width = config_.width;
     st.height = config_.height;
     st.frame_ready = has_frame_;
-    st.fps = estimated_fps_;
+    // 超过一个窗口没出新帧就报 0：静止跳帧后画面不动时不继续显示陈旧 fps。
+    st.fps = report_fps(
+        estimated_fps_,
+        last_frame_tick_,
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
     st.gpu_wait_ms = gpu_wait_ms_;
     st.copy_out_ms = copy_out_ms_;
     st.copy_read_ms = copy_read_ms_;
@@ -2148,6 +2154,22 @@ void HeadlessRenderKernel::track_frame_timing_locked() {
         }
     }
     last_frame_tick_ = ms;
+}
+
+float HeadlessRenderKernel::report_fps(
+    float estimated_fps,
+    std::int64_t last_frame_tick_ms,
+    std::int64_t now_ms,
+    std::int64_t idle_window_ms
+) noexcept {
+    if (last_frame_tick_ms <= 0 || estimated_fps <= 0.0f) {
+        return 0.0f;
+    }
+    // 窗口内没有新帧 → 报 0，而不是把最后一次的滚动均值继续当"现在的帧率"。
+    if (now_ms - last_frame_tick_ms > idle_window_ms) {
+        return 0.0f;
+    }
+    return estimated_fps;
 }
 
 }  // namespace gs3d::ffi

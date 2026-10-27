@@ -492,7 +492,13 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     }
     final fps = (diagnostics['fps'] as num?)?.toDouble() ?? 0;
     final frameMs = (diagnostics['frame_time_ms'] as num?)?.toDouble() ?? 0;
-    _telemetry.applyEngineDiagnostics(fps: fps, nativeFrameTimeMs: frameMs);
+    _telemetry.applyEngineDiagnostics(
+      fps: fps,
+      nativeFrameTimeMs: frameMs,
+      // 静止跳帧后引擎不再出帧，frame_sequence 就是"有没有真的出帧"的证据；
+      // 只靠 fps 字段无法区分"没数据"和"确实 0 帧"。
+      frameSequence: (diagnostics['frame_sequence'] as num?)?.toInt(),
+    );
   }
 
   void _applyLodSummary(Map diagnostics) {

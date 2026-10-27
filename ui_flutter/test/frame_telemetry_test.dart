@@ -162,4 +162,51 @@ void main() {
     // 读数保持最后一次发布的值，而不是被冻结前的推进继续放大。
     expect(telemetry.frameTimeMs, closeTo(16.0, 0.001));
   });
+
+  test('静止后 fps 必须报 0，而不是把最后一次窗口值当现状（B2 诚实性）', () {
+    // 回读通路：跨过 500ms 窗口（40×16ms=640ms）才会折叠出 fps 读数
+    for (var i = 0; i < 40; i++) {
+      frameClock.advance(16000);
+      fpsClock.advance(16000);
+      telemetry.onFramePublished(nativeRenderMs: 10);
+    }
+    expect(telemetry.fps, greaterThan(0), reason: '前置条件：出帧期要有读数');
+
+    // 之后引擎不再出帧（静止跳帧生效）：读数必须归 0
+    fpsClock.advance(500 * 1000 * 3);
+    expect(telemetry.fps, 0, reason: '没有新帧却继续显示旧 fps = 把陈旧值冒充当前事实');
+
+    // 恢复出帧后读数必须回来
+    for (var i = 0; i < 10; i++) {
+      frameClock.advance(16000);
+      fpsClock.advance(16000);
+      telemetry.onFramePublished(nativeRenderMs: 10);
+    }
+    expect(telemetry.fps, greaterThan(0), reason: '重新出帧必须重新有帧率');
+  });
+
+  test('present 通路用 frame_sequence 判静止：fps=0 仍表示"本次没数据"', () {
+    // 原语义保留：非正值 = 该字段本次缺失，不许把 HUD 打回 0
+    telemetry.applyEngineDiagnostics(
+      fps: 58.5,
+      nativeFrameTimeMs: 14.0,
+      frameSequence: 10,
+    );
+    expect(telemetry.fps, 58.5);
+    telemetry.applyEngineDiagnostics(
+      fps: 0,
+      nativeFrameTimeMs: 0,
+      frameSequence: 11,
+    );
+    expect(telemetry.fps, 58.5, reason: '0 是"没给数据"，不是"引擎说现在 0 帧"');
+
+    // 序号不再推进（静止跳帧）→ 超过两倍窗口后必须报 0
+    fpsClock.advance(500 * 1000 * 3);
+    telemetry.applyEngineDiagnostics(
+      fps: 0,
+      nativeFrameTimeMs: 0,
+      frameSequence: 11,
+    );
+    expect(telemetry.fps, 0, reason: 'frame_sequence 没推进就是没出帧，不能继续显示 58.5');
+  });
 }
