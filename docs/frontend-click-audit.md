@@ -73,6 +73,30 @@ exception / ok-action-no-ui` 必须全空。
 采样证据链本身先被验真（`capture_truth.py`）：零动作连采 5 次哈希一致（PNG 稳定）、
 改背景色必变（正对照）——否则"哈希不变"毫无意义。
 
+## 3.1 三类失效的常驻测试（task-6）
+
+| 失效类 | 常驻测试 | 模式 |
+|---|---|---|
+| 点击无反应 | `interaction_click_coverage_test.dart` 的闭合硬断言（`no-effect`/`drive-error`/`missing-after-replay`/`exception`/`ok-action-no-ui` 必须全空） | 默认可跑 |
+| 状态不刷新 | `action_state_notify_test.dart`（动作后必须通知界面，微任务合并） | 默认可跑 |
+| 画面不更新 | `frame_freshness_test.dart`：12+ 类变更逐帧比对**必须不同**；3 类只读动作**必须逐字节相同**；`requestFrame()` 后 `frameSequence` 必须推进 | `GS3D_ENGINE_E2E=1`（跳过原因写在用例名里） |
+| 契约被删弱 | `render_timing_contract_test.dart`：文件存在性 + 双向性 + 覆盖面计数 + skip 原因留痕 + X-101 钉桩存在 | 默认可跑 |
+
+**为什么必须双向**：只断言"该变的必须变"，那么"每帧都重画"就能冒充正确，判据退化成永真——
+这轮已经反复遇到"绿得没有意义"的判据，所以这条写死。
+
+**为什么用计数而不是跨行字面量**：`dart format` 会把 `mustNotChange('x', …)` 拆成多行，
+字面量匹配假红（实测踩过）；只查动作名又会被 `_settle` 的 `diagnostics.get` 轮询误满足
+（负例就是这样暴露的漏判）。
+
+**已知缺陷钉桩**：`dataset.unload` 不进 `mustChange` 名单，而是单独钉住当前缺陷行为
+（卸载后 `renderFrame` 抛 `rc=-2 render prerequisites missing`）。原生修好后这条会失败，
+迫使回来把 unload 加回名单并关掉 X-101——既不静默吞缺陷，也不拿"测试是绿的"给错误行为背书。
+
+**负例注入纪律**（本轮血的教训）：注入回归做负例时**必须先备份**，
+且**绝不用带 `re.S` 的跨行贪婪正则**改源码——我用它"删掉几条断言"时把整个
+`frame_freshness_test.dart` 吞掉了（当时还没提交，只能重写）。
+
 ## 4. 缺陷账目
 
 ### 4.1 已修（全部在表现层，零像素改动）
@@ -106,6 +130,7 @@ exception / ok-action-no-ui` 必须全空。
 | **X-104** | 原生可诊断性 | `dataset.load` 载入不存在的路径 → `code=internal` 且 `message` 为空 | 排障时无法区分"引擎坏了"与"路径写错" | 改 `invalid_params`/`not_found` + 带路径信息 |
 | **X-105** | 原生功能 | `dataset.set_point_budget` 改到 20000，`lod.budget` 回读 20000，但 `drawn_points` 仍 62871，**连 `cache.clear` 重建也不变** | UI 的"点预算"输入框与 `dataset.set_point_budget` 动作是**假设置** | 让预算真正参与 LOD/瓦片选择，或显式回报"当前数据集不支持手动预算" |
 | **X-106** | 原生回读面 | `render.set_view_scale` 实测对画面与 `drawn_points` 无可测影响；且 `diagnostics.render` 不含 `view_scale/color_source/height_source` | 设置无效果、面板也无法回显当前值 | 要么落地效果，要么在 `diagnostics` 回读并让 UI 标注"仅影响后续重建" |
+| **X-108** | 原生一致性 | 旧 C-ABI setter `engine.setColormap()` 在首帧之后改色标**对画面无效**，而 `render.set_colormap_index` 动作有效（两者都返回成功） | 两条写入路径行为不一致：谁哪天改用 setter 就静默无效 | 要么让 setter 也标脏/生效，要么删掉 setter 只留动作路径 |
 | **X-107** | 视觉契约 | 导航球中心字母 `letterFor` 把 6 轴压成 3 字母，且**未点击时也显示 `Z`**（相机其实在 32°/18°） | 中心字母不能代表当前朝向；初始态读数即是错的 | 改字母会动到已验收像素基线，**需你批准**再改（建议初始/复位显示 `·`） |
 
 ## 5. 仪表反模式清单（这些错都会产出"假的产品缺陷"）
