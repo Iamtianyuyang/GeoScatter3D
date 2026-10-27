@@ -73,4 +73,35 @@ void main() {
       reason: '状态变更后的广播必须立即发生（节流只作用于帧节拍）',
     );
   });
+  testWidgets('静止时执行动作必须立刻通知界面（F3 引入的回归防线）', (tester) async {
+    /*
+     * 这条是被用户反馈逼出来的：F3 之前"每个动作都会产生新帧、帧通知顺带刷新 UI"，
+     * 所以 invoke() 自己不通知也没事。F3 把帧通知从状态通道摘掉之后，
+     * 静止画面（B2/B2b 的常态）下点一下控件 → 只出 1 帧、也不满足 15 帧节流 →
+     * 界面读数停在旧值。表现就是"点了没反应，过一会儿又自己跳"。
+     */
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder);
+    final picture = recorder.endRecording();
+    final source = picture.toImageSync(2, 2);
+    picture.dispose();
+
+    final engine = FakeEngine()..stallFrames = true;
+    engine.render = () async => source.clone();
+    final service = GeoScatter3dService(engine: engine);
+    addTearDown(() {
+      service.dispose();
+      source.dispose();
+    });
+    await service.initialize();
+    await tester.pump();
+
+    var notifies = 0;
+    service.addListener(() => notifies++);
+
+    service.executeAction('camera.input', {'rotDx': 3.0});
+    await tester.pump();
+
+    expect(notifies, greaterThan(0), reason: '动作改了引擎状态，静止时也必须刷新界面');
+  });
 }

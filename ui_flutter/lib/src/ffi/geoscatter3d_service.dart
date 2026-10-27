@@ -771,7 +771,32 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     // 卸载后 has_dataset 变 false，[datasetLabel] 自然回到"未加载"。
     final path = outcome.state['path'];
     if (outcome.ok && path is String && path.isNotEmpty) _datasetPath = path;
+    // 动作可能改了引擎状态（点大小、色表、数据集、相机、瓦片缓存…），界面必须刷新。
+    //
+    // 为什么不能"等下一帧顺带刷新"：静止跳帧（B2/B2b）之后画面不动时**不再出帧**，
+    // 而 F3 也把帧通知从状态通道摘掉了 —— 于是"点一下没反应，过一会儿才跳"，
+    // 这就是用户说的界面逻辑混乱。帧节流只管**帧派生读数**（fps/帧耗时/绘制点数），
+    // 不管动作驱动的状态。
+    //
+    // 也不按动作名分支（R2：动作语义只有一份真相，且在 C++）：任何 invoke 都通知，
+    // 只读动作多通知一次的代价由合并兜住。
+    _notifyStateChanged();
     return outcome;
+  }
+
+  bool _stateNotifyScheduled = false;
+
+  /// 把同一个事件循环内的多次动作合并成一次通知。
+  ///
+  /// 拖拽/滚轮会连发多次 `camera.input`；逐次通知等于把 F3 省掉的面板重建还回来。
+  /// 合并后上限是"每一帧一次"，且只在真的有动作时发生。
+  void _notifyStateChanged() {
+    if (_disposed || _stateNotifyScheduled) return;
+    _stateNotifyScheduled = true;
+    scheduleMicrotask(() {
+      _stateNotifyScheduled = false;
+      if (!_disposed) notifyListeners();
+    });
   }
 
   /// [invoke] 的抛异常便捷壳：手势/滚轮这类不消费回包的调用用它。
