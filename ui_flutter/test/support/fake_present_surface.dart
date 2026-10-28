@@ -32,20 +32,26 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
   /// 清单第 1 项要的就是这条通道：合成器丢弃/重建 Surface 时 Dart 必须知道，
   /// 否则会继续按已失效的纹理 id 请求帧（黑屏或停在旧画面）。
   /// 每个替身实例一个控制器：多个用例并发时不会互相注入事件。
-  final StreamController<PresentSurfaceSignal> _events =
-      StreamController<PresentSurfaceSignal>.broadcast();
+  final StreamController<PresentSurfaceEvent> _events =
+      StreamController<PresentSurfaceEvent>.broadcast();
 
   @override
-  Stream<PresentSurfaceSignal> get surfaceEvents => _events.stream;
+  Stream<PresentSurfaceEvent> get surfaceEvents => _events.stream;
 
   void emitSurfaceLost() {
     callLog.add('surface-lost');
-    _events.add(PresentSurfaceSignal.lost);
+    _events.add(const PresentSurfaceEvent(PresentSurfaceSignal.lost));
   }
 
-  void emitSurfaceRestored() {
-    callLog.add('surface-restored');
-    _events.add(PresentSurfaceSignal.restored);
+  /// [textureId] 为空 = 模拟旧 Kotlin / 平台不报 id，Dart 应退回自己重挂；
+  /// 带了 id = 平台已把引擎重挂到同一个 producer，Dart 应直接认领。
+  void emitSurfaceRestored({int? textureId}) {
+    callLog.add(
+      textureId == null ? 'surface-restored' : 'surface-restored($textureId)',
+    );
+    _events.add(
+      PresentSurfaceEvent(PresentSurfaceSignal.restored, textureId: textureId),
+    );
   }
 
   int attachCount = 0;

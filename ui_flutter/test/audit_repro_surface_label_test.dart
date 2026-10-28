@@ -273,6 +273,33 @@ void main() {
       );
     });
 
+    test('restored 带纹理 id 时必须**认领**而不是再 attach 一次（真机实测暴露）', () async {
+      // 设备现场：Kotlin 的 onSurfaceCreated 已经自己把引擎重挂到同一个 producer，
+      // Dart 又发一次 attach → 3 次前后台切换产生 6 次 native attach、
+      // 纹理 id 一路变（2→3→4）。带 id 的 restored 应该直接认领。
+      final engine = FakeEngine();
+      final binder = FakePresentSurfaceBinder(textureId: 7);
+      final service = await boot(engine, binder);
+      expect(service.zeroCopyPresent, isTrue);
+      expect(binder.attachCount, 1);
+
+      binder.emitSurfaceLost();
+      await Future<void>.delayed(Duration.zero);
+      expect(service.zeroCopyPresent, isFalse, reason: '前置：已退回回读');
+
+      binder.emitSurfaceRestored(textureId: 42);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.zeroCopyPresent, isTrue, reason: '认领平台给的纹理就该恢复零拷贝');
+      expect(service.textureId, 42);
+      expect(
+        binder.attachCount,
+        1,
+        reason: '不得再建一个 producer——那正是实测出的双倍 attach',
+      );
+      expect(binder.detachCount, 0, reason: '认领路径不该释放任何东西');
+    });
+
     test('接管失败后收到 restored（没有前置 lost）也必须能救回来', () async {
       // 真机场景：冷启动时 Surface 条子还没就绪，attach 被平台拒了；
       // 稍后平台报 restored。此时 _presentAttemptedExtent 里已经记着那个尺寸，

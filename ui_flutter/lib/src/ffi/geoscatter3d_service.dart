@@ -83,7 +83,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   (int, int)? _presentAttemptedExtent;
 
   /// 平台 → Dart 的 Surface 失效/恢复订阅（清单第 1 项）。
-  StreamSubscription<PresentSurfaceSignal>? _surfaceEvents;
+  StreamSubscription<PresentSurfaceEvent>? _surfaceEvents;
 
   /// `attach` 已发出但还没返回（清单第 2 项）：此时 `shutdown` 不能提前释放引擎，
   /// 否则平台层继续用已释放的句柄，而新建出的纹理也没人解绑。
@@ -414,7 +414,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     if (_surfaceEvents != null) return;
     try {
       _surfaceEvents = _presentBinder.surfaceEvents.listen(
-        _onSurfaceSignal,
+        _onSurfaceEvent,
         onError: (Object error, StackTrace _) {
           debugPrint('[GS3D] Surface 事件流异常，退回升照通路: $error');
           final engine = _engine;
@@ -426,34 +426,50 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     }
   }
 
-  void _onSurfaceSignal(PresentSurfaceSignal signal) {
+  void _onSurfaceEvent(PresentSurfaceEvent event) {
     if (_disposed) return;
     final engine = _engine;
     if (engine == null) return;
-    switch (signal) {
+    switch (event.signal) {
       case PresentSurfaceSignal.lost:
         // 平台已经自己解绑了：这里只能本地失效，**不得**再调 binder.detach
         // （那会对一个已经不存在的纹理重复释放）。
         _dropTextureAfterPlatformLoss(engine);
         debugPrint('[GS3D] Surface 暂时失效，已退回 RGBA 回读');
       case PresentSurfaceSignal.restored:
-        // 新 Surface 就绪：允许重新接管（否则就永久停在回读路径上）。
-        _presentAttemptedExtent = null;
-        _resizeFailures = 0;
-        final logical = _viewportLogical;
-        if (logical != null && _textureId == null) {
-          final ratio = _lastPixelRatio;
-          unawaited(
-            _tryAttachPresent(
-              engine,
-              logical: _logicalExtentOf(logical),
-              physical: _physicalExtentOf(logical, ratio),
-              pixelRatio: ratio,
-            ),
-          );
-        }
+        _restoreSurface(engine, event.textureId);
     }
     notifyListeners();
+  }
+
+  /// Surface 重建后的接管。
+  ///
+  /// 平台带了纹理 id → **认领**它（平台已经把引擎重挂到同一个 producer 上了）；
+  /// 没带 id 才自己重新 attach。不这么做就会出现“一次恢复、两次 native attach、
+  /// 两个 SurfaceProducer”的真机行为（实测 3 次切换 = 6 次 attach）。
+  void _restoreSurface(Gs3dEngine engine, int? platformTextureId) {
+    _presentAttemptedExtent = null;
+    _resizeFailures = 0;
+    if (platformTextureId != null) {
+      if (_textureId == platformTextureId) return; // 已经是它，什么都不用做
+      _textureId = platformTextureId;
+      _telemetry.resetPresentTicks();
+      engine.requestFrame();
+      debugPrint('[GS3D] 认领平台重建后的纹理: texture=$platformTextureId');
+      return;
+    }
+    final logical = _viewportLogical;
+    if (logical != null && _textureId == null) {
+      final ratio = _lastPixelRatio;
+      unawaited(
+        _tryAttachPresent(
+          engine,
+          logical: _logicalExtentOf(logical),
+          physical: _physicalExtentOf(logical, ratio),
+          pixelRatio: ratio,
+        ),
+      );
+    }
   }
 
   /// 纹理在平台侧已经没了：本地一律当它不存在，并把引擎视口退回逻辑像素。

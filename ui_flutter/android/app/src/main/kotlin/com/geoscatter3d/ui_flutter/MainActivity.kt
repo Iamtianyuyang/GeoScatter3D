@@ -170,11 +170,19 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** 向 Dart 发单向 Surface 事件；通道还没建好（冷启动早期）时静默跳过。 */
-    private fun notifySurfaceEvent(method: String) {
+    /**
+     * 向 Dart 发单向 Surface 事件；通道还没建好（冷启动早期）时静默跳过。
+     *
+     * `restored` 必须带上当前的 `textureId`：平台已经自己把引擎重挂好了，
+     * Dart 再 attach 一次就是多建一个 SurfaceProducer（真机实测 3 次前后台
+     * 切换 → 6 次 native attach，纹理 id 一路变）。没带 id 时 Dart 退回
+     * 自己重挂的保守路径。
+     */
+    private fun notifySurfaceEvent(method: String, textureId: Long? = null) {
         val channel = surfaceChannel ?: return
+        val payload = if (textureId == null) null else mapOf("textureId" to textureId)
         try {
-            channel.invokeMethod(method, null)
+            channel.invokeMethod(method, payload)
         } catch (error: Throwable) {
             // 发不出去不能阻断合成器回调：Dart 侧最多停在旧通路，不能在这里抛穿 JNI。
             android.util.Log.w("GS3D", "surface event $method 发送失败: $error")
@@ -223,9 +231,18 @@ class MainActivity : FlutterActivity() {
                     // 守卫改成状态机的资格判据：旧写法靠 `presentProducer === producer`
                     // 而自己把 presentProducer 置空过 → 这个分支永远进不来。
                     if (surface.onSurfaceRestored()) {
-                        reattachCurrentSurface()
+                        // 只有真重挂成功才告诉 Dart「可以回来了」，并带上纹理 id；
+                        // 失败就保持失效态：Dart 继续走回读，比谎报恢复好。
+                        val textureId = reattachCurrentSurface()
+                        if (textureId != null) {
+                            notifySurfaceEvent("onSurfaceRestored", textureId)
+                        } else {
+                            android.util.Log.w(
+                                "GS3D",
+                                "Surface 重建后重挂失败，保持回读通路（不发 restored）",
+                            )
+                        }
                     }
-                    notifySurfaceEvent("onSurfaceRestored")
                 }
             })
             producer.setSize(width, height)
@@ -305,27 +322,33 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun reattachCurrentSurface() {
-        val producer = surface.producer ?: return
-        if (surface.engine == 0L) return
-        try {
-            val surfaceObj = producer.getSurface() ?: return
+    /**
+     * Surface 重建后把引擎重新挂到现有 producer 上。
+     *
+     * @return 成功时返回当前纹理 id（Dart 直接认领，不再新建 producer）；
+     *         失败返回 null，状态机保持失效态，下一次 created / resize 仍是机会。
+     */
+    private fun reattachCurrentSurface(): Long? {
+        val producer = surface.producer ?: return null
+        if (surface.engine == 0L) return null
+        return try {
+            val surfaceObj = producer.getSurface() ?: return null
             val attach = nativeAttachSurface(
                 surface.engine,
                 surfaceObj,
                 surface.width,
                 surface.height,
             )
-            if (attach == 0) {
-                // 只有真重挂成功才宣布 Surface 有效；否则保持失效态，
-                // 下一次 created / resize 仍是机会（不是“静默当成功”）。
-                surface.commitReattach()
+            if (attach == 0 && surface.commitReattach()) {
+                producer.id()
             } else {
                 android.util.Log.w("GS3D", "重挂 Surface 失败 rc=$attach，保持失效态等下次机会")
+                null
             }
         } catch (error: Throwable) {
             // 重新附加失败：保持失效状态，下一次 attach 会重试。
             android.util.Log.w("GS3D", "重挂 Surface 异常: $error")
+            null
         }
     }
 

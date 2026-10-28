@@ -50,6 +50,22 @@ enum PresentSurfaceSignal {
   restored,
 }
 
+/// 一次平台 Surface 事件：类型 + （恢复时）平台侧仍在用的纹理 id。
+///
+/// 为什么带 id：真机实测发现，平台 `onSurfaceCreated` 已经自己把引擎重挂到了
+/// **同一个** producer 上；Dart 再发一次 attach 会让平台先 `release` 旧 producer
+/// 再建一个新的——3 次前后台切换实测出 6 次 `surface attached`，纹理 id 一路
+/// 变（2→3→4）。带上 id 后 Dart 直接认领，一次恢复只对应一次 native attach。
+class PresentSurfaceEvent {
+  const PresentSurfaceEvent(this.signal, {this.textureId});
+
+  final PresentSurfaceSignal signal;
+
+  /// 仅 `restored` 事件携带；null = 平台没告诉我们（旧 Kotlin / 无法确定），
+  /// 此时 Dart 退回“自己重新 attach”的保守路径。
+  final int? textureId;
+}
+
 abstract class PresentSurfaceBinder {
   /// 建立纹理通路，返回 Flutter 纹理 id；null 表示当前平台/设备不支持。
   ///
@@ -80,7 +96,7 @@ abstract class PresentSurfaceBinder {
   ///
   /// 必须是 **broadcast** 流（多处订阅不会互相偷事件）；
   /// 没有这条通路的平台（桌面/测试）返回空流，订阅它应是无害的。
-  Stream<PresentSurfaceSignal> get surfaceEvents;
+  Stream<PresentSurfaceEvent> get surfaceEvents;
 }
 
 /// Android 实现：走 `com.geoscatter3d.ui_flutter/surface` 通道。
@@ -91,8 +107,8 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
     'com.geoscatter3d.ui_flutter/surface',
   );
 
-  static final StreamController<PresentSurfaceSignal> _events =
-      StreamController<PresentSurfaceSignal>.broadcast();
+  static final StreamController<PresentSurfaceEvent> _events =
+      StreamController<PresentSurfaceEvent>.broadcast();
 
   static bool _handlerInstalled = false;
 
@@ -104,9 +120,16 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'onSurfaceLost':
-          _events.add(PresentSurfaceSignal.lost);
+          _events.add(const PresentSurfaceEvent(PresentSurfaceSignal.lost));
         case 'onSurfaceRestored':
-          _events.add(PresentSurfaceSignal.restored);
+          final args = call.arguments;
+          final id = args is Map ? args['textureId'] : null;
+          _events.add(
+            PresentSurfaceEvent(
+              PresentSurfaceSignal.restored,
+              textureId: id is num ? id.toInt() : null,
+            ),
+          );
       }
       // 这些是单向通知，没有返回值；未知方法名直接忽略（不假装成功）。
       return null;
@@ -149,7 +172,7 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
   }
 
   @override
-  Stream<PresentSurfaceSignal> get surfaceEvents {
+  Stream<PresentSurfaceEvent> get surfaceEvents {
     _ensureHandler();
     return _events.stream;
   }
@@ -178,8 +201,8 @@ class UnsupportedPresentSurfaceBinder implements PresentSurfaceBinder {
 
   /// 桌面/测试没有 Surface 失效这回事：空流，订阅无害。
   @override
-  Stream<PresentSurfaceSignal> get surfaceEvents =>
-      const Stream<PresentSurfaceSignal>.empty();
+  Stream<PresentSurfaceEvent> get surfaceEvents =>
+      const Stream<PresentSurfaceEvent>.empty();
 }
 
 /// 按平台选择默认绑定。
