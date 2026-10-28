@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -35,6 +36,20 @@ double presentPixelRatioFor(double devicePixelRatio) {
   return devicePixelRatio;
 }
 
+/// 平台侧 Surface 的生命周期信号（Android 切后台 / 合成器重建）。
+///
+/// 清单第 1 项：Dart 必须知道纹理已经不能用了。今天它不知道：
+/// 平台层 `onSurfaceCleanup` 回收了 Surface，Dart 仍按旧 `textureId`
+/// 继续请求帧 → 黑屏或停在旧画面，而且永远转不回回读通路。
+enum PresentSurfaceSignal {
+  /// 暂时失效：合成器丢弃了 Surface（切后台）。纹理**不可再用**，
+  /// 但平台层已经自己解绑了，Dart 不得再调 [PresentSurfaceBinder.detach]。
+  lost,
+
+  /// 已恢复：新的 Surface 就绪，可以重新 attach。
+  restored,
+}
+
 abstract class PresentSurfaceBinder {
   /// 建立纹理通路，返回 Flutter 纹理 id；null 表示当前平台/设备不支持。
   ///
@@ -60,6 +75,12 @@ abstract class PresentSurfaceBinder {
 
   /// 释放纹理通路（引擎句柄必须仍然有效）。
   Future<void> detach({required int textureId});
+
+  /// 平台 → Dart 的 Surface 生命周期事件（见 [PresentSurfaceSignal]）。
+  ///
+  /// 必须是 **broadcast** 流（多处订阅不会互相偷事件）；
+  /// 没有这条通路的平台（桌面/测试）返回空流，订阅它应是无害的。
+  Stream<PresentSurfaceSignal> get surfaceEvents;
 }
 
 /// Android 实现：走 `com.geoscatter3d.ui_flutter/surface` 通道。
@@ -70,12 +91,35 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
     'com.geoscatter3d.ui_flutter/surface',
   );
 
+  static final StreamController<PresentSurfaceSignal> _events =
+      StreamController<PresentSurfaceSignal>.broadcast();
+
+  static bool _handlerInstalled = false;
+
+  /// 装一次就够：通道是全进程单例，重复安装会把前一个 handler 顶掉。
+  /// 必须在 attach 之前也装好——平台可能在 attach 刚完成就报失效。
+  static void _ensureHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'onSurfaceLost':
+          _events.add(PresentSurfaceSignal.lost);
+        case 'onSurfaceRestored':
+          _events.add(PresentSurfaceSignal.restored);
+      }
+      // 这些是单向通知，没有返回值；未知方法名直接忽略（不假装成功）。
+      return null;
+    });
+  }
+
   @override
   Future<int?> attach({
     required int engineHandle,
     required int width,
     required int height,
   }) async {
+    _ensureHandler();
     final result = await _channel.invokeMapMethod<Object?, Object?>('attach', {
       'engineHandle': engineHandle,
       'width': width,
@@ -103,6 +147,12 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
   Future<void> detach({required int textureId}) async {
     await _channel.invokeMethod<void>('detach', {'textureId': textureId});
   }
+
+  @override
+  Stream<PresentSurfaceSignal> get surfaceEvents {
+    _ensureHandler();
+    return _events.stream;
+  }
 }
 
 /// 桌面/测试等没有 Flutter Texture 通路的平台：始终不可用。
@@ -125,6 +175,11 @@ class UnsupportedPresentSurfaceBinder implements PresentSurfaceBinder {
 
   @override
   Future<void> detach({required int textureId}) async {}
+
+  /// 桌面/测试没有 Surface 失效这回事：空流，订阅无害。
+  @override
+  Stream<PresentSurfaceSignal> get surfaceEvents =>
+      const Stream<PresentSurfaceSignal>.empty();
 }
 
 /// 按平台选择默认绑定。

@@ -27,22 +27,25 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
   /// true 时 detach 抛异常（模拟平台层已先一步回收纹理）。
   bool failDetach = false;
 
-  /// 平台 → Dart 的 Surface 生命周期事件（false = 暂时失效，true = 恢复）。
+  /// 平台 → Dart 的 Surface 生命周期事件（实现 [PresentSurfaceBinder.surfaceEvents]）。
   ///
   /// 清单第 1 项要的就是这条通道：合成器丢弃/重建 Surface 时 Dart 必须知道，
   /// 否则会继续按已失效的纹理 id 请求帧（黑屏或停在旧画面）。
-  /// 今天服务还不订阅它 —— 复现测试就打在这里。
-  final StreamController<bool> surfaceEvents =
-      StreamController<bool>.broadcast();
+  /// 每个替身实例一个控制器：多个用例并发时不会互相注入事件。
+  final StreamController<PresentSurfaceSignal> _events =
+      StreamController<PresentSurfaceSignal>.broadcast();
+
+  @override
+  Stream<PresentSurfaceSignal> get surfaceEvents => _events.stream;
 
   void emitSurfaceLost() {
     callLog.add('surface-lost');
-    surfaceEvents.add(false);
+    _events.add(PresentSurfaceSignal.lost);
   }
 
   void emitSurfaceRestored() {
     callLog.add('surface-restored');
-    surfaceEvents.add(true);
+    _events.add(PresentSurfaceSignal.restored);
   }
 
   int attachCount = 0;

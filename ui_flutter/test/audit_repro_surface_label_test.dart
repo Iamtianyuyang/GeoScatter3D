@@ -273,6 +273,83 @@ void main() {
       );
     });
 
+    test('接管失败后收到 restored（没有前置 lost）也必须能救回来', () async {
+      // 真机场景：冷启动时 Surface 条子还没就绪，attach 被平台拒了；
+      // 稍后平台报 restored。此时 _presentAttemptedExtent 里已经记着那个尺寸，
+      // 不重置就会命中"同一尺寸只试一次"而永久停在回读通路。
+      final engine = FakeEngine();
+      final binder = FakePresentSurfaceBinder()..unsupported = true;
+      final service = await boot(engine, binder);
+      expect(service.zeroCopyPresent, isFalse, reason: '前置：接管被平台拒绝');
+      expect(binder.attachCount, 1);
+
+      // 平台现在支持了，并且直接报恢复（没有先报失效）。
+      binder.unsupported = false;
+      binder.emitSurfaceRestored();
+      await Future<void>.delayed(Duration.zero);
+      await service.renderNextFrame();
+
+      expect(
+        service.zeroCopyPresent,
+        isTrue,
+        reason: 'restored 必须重新给一次接管机会，不能因为"这个尺寸试过"而永久放弃',
+      );
+      expect(binder.attachCount, 2);
+    });
+
+    test('resize 连续失败到上限：必须明确退回回读，并正经解绑平台纹理', () async {
+      final engine = FakeEngine();
+      final binder = FakePresentSurfaceBinder()..failResize = true;
+      final service = await boot(engine, binder);
+      expect(service.zeroCopyPresent, isTrue);
+
+      // 同一个失败尺寸连推三轮（每轮 requestSize + 出帧）。
+      for (var attempt = 0; attempt < 3; attempt++) {
+        service.requestSize(const ui.Size(900, 600), pixelRatio: 1.5);
+        await service.renderNextFrame();
+      }
+      expect(binder.resizeCount, 3, reason: '每一轮都必须真的重试，不能失败一次就当完成');
+      expect(
+        service.zeroCopyPresent,
+        isFalse,
+        reason: '到上限必须退回 RGBA 回读，不能抱着坑的 Surface 继续声称零拷贝',
+      );
+      expect(
+        binder.detachCount,
+        1,
+        reason: '主动退回时纹理**还在**平台侧，必须 detach（它会顺手 nativeClearSurface）',
+      );
+    });
+
+    test('平台报失效时不得再调 detach：重复释放已回收的纹理是未定义行为', () async {
+      final engine = FakeEngine();
+      final binder = FakePresentSurfaceBinder();
+      final service = await boot(engine, binder);
+      expect(service.zeroCopyPresent, isTrue);
+
+      binder.emitSurfaceLost();
+      await Future<void>.delayed(Duration.zero);
+      expect(service.zeroCopyPresent, isFalse);
+      expect(
+        binder.detachCount,
+        0,
+        reason: 'lost 路径只能本地失效：平台已经自己解绑了，再 detach 就是重复释放',
+      );
+
+      // 恢复：必须重新接管，而且只重挂一次（不是每帧都挂）。
+      binder.emitSurfaceRestored();
+      await Future<void>.delayed(Duration.zero);
+      await service.renderNextFrame();
+      await service.renderNextFrame();
+      expect(service.zeroCopyPresent, isTrue);
+      expect(binder.attachCount, 2, reason: '恢复后只应重挂一次');
+
+      // 此时纹理是活的：关闭必须走 detach。
+      service.shutdown();
+      await Future<void>.delayed(Duration.zero);
+      expect(binder.detachCount, 1);
+    });
+
     test('resize 失败后同尺寸必须能重试（不得当作已完成）', () async {
       final engine = FakeEngine();
       final binder = FakePresentSurfaceBinder()..failResize = true;

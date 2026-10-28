@@ -82,6 +82,22 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   /// 显示缩放）时再给一次机会。
   (int, int)? _presentAttemptedExtent;
 
+  /// 平台 → Dart 的 Surface 失效/恢复订阅（清单第 1 项）。
+  StreamSubscription<PresentSurfaceSignal>? _surfaceEvents;
+
+  /// `attach` 已发出但还没返回（清单第 2 项）：此时 `shutdown` 不能提前释放引擎，
+  /// 否则平台层继续用已释放的句柄，而新建出的纹理也没人解绑。
+  bool _attachInFlight = false;
+
+  /// 连续 resize 失败次数。失败不能当作已完成（清单第 3 项）：
+  /// 尺寸不提交，同尺寸才能重试；连失败到上限才退回升照通路。
+  int _resizeFailures = 0;
+  static const int kMaxResizeFailures = 3;
+
+  /// 最近一次上报的像素汇率（`_pendingPixelRatio` 会被出帧消费掉，
+  /// 而 Surface 恢复时需要按当前尺寸重新建纹理，必须另存一份）。
+  double _lastPixelRatio = 1.0;
+
   /// 已下发给引擎的「渲染像素 / 逻辑像素」汇率（避免每帧重复跨 FFI）。
   double _viewScale = 1.0;
   String? _gpuName;
@@ -366,6 +382,8 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       _gpuName = _resolveGpuName(engine);
       _ready = true;
       _telemetry.start();
+      // 必须订阅平台侧的 Surface 失效/恢复：不订阅就等于 Dart 永远以为纹理可用。
+      _subscribeSurfaceEvents();
       if (kSurfaceSmoke) {
         unawaited(_runSurfaceSmokeTest(engine));
       }
@@ -385,6 +403,73 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       }
     } catch (error) {
       _fail(error);
+    }
+  }
+
+  /// 订阅平台的 Surface 生命周期事件（清单第 1 项）。
+  ///
+  /// 桌面/测试平台的流是空的，订阅无害；拿不到流（旧实现/平台异常）时
+  /// 必须退回升照通路而不是继续假装零拷贝可用——那正是本项要修的错。
+  void _subscribeSurfaceEvents() {
+    if (_surfaceEvents != null) return;
+    try {
+      _surfaceEvents = _presentBinder.surfaceEvents.listen(
+        _onSurfaceSignal,
+        onError: (Object error, StackTrace _) {
+          debugPrint('[GS3D] Surface 事件流异常，退回升照通路: $error');
+          final engine = _engine;
+          if (engine != null) _dropTextureAfterPlatformLoss(engine);
+        },
+      );
+    } catch (error) {
+      debugPrint('[GS3D] 平台 Surface 事件不可用，保持回读: $error');
+    }
+  }
+
+  void _onSurfaceSignal(PresentSurfaceSignal signal) {
+    if (_disposed) return;
+    final engine = _engine;
+    if (engine == null) return;
+    switch (signal) {
+      case PresentSurfaceSignal.lost:
+        // 平台已经自己解绑了：这里只能本地失效，**不得**再调 binder.detach
+        // （那会对一个已经不存在的纹理重复释放）。
+        _dropTextureAfterPlatformLoss(engine);
+        debugPrint('[GS3D] Surface 暂时失效，已退回 RGBA 回读');
+      case PresentSurfaceSignal.restored:
+        // 新 Surface 就绪：允许重新接管（否则就永久停在回读路径上）。
+        _presentAttemptedExtent = null;
+        _resizeFailures = 0;
+        final logical = _viewportLogical;
+        if (logical != null && _textureId == null) {
+          final ratio = _lastPixelRatio;
+          unawaited(
+            _tryAttachPresent(
+              engine,
+              logical: _logicalExtentOf(logical),
+              physical: _physicalExtentOf(logical, ratio),
+              pixelRatio: ratio,
+            ),
+          );
+        }
+    }
+    notifyListeners();
+  }
+
+  /// 纹理在平台侧已经没了：本地一律当它不存在，并把引擎视口退回逻辑像素。
+  void _dropTextureAfterPlatformLoss(Gs3dEngine engine) {
+    final hadTexture = _textureId != null;
+    _textureId = null;
+    _presentWidth = 0;
+    _presentHeight = 0;
+    _presentAttemptedExtent = null;
+    if (hadTexture) {
+      final logical = _viewportLogical;
+      if (logical != null) {
+        final (lw, lh) = _logicalExtentOf(logical);
+        _applyViewport(engine, (lw, lh), 1.0);
+      }
+      engine.requestFrame();
     }
   }
 
@@ -415,13 +500,28 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     final switchViewport = physical != logical;
     if (switchViewport) _applyViewport(engine, physical, pixelRatio);
     try {
+      _attachInFlight = true;
       final id = await _presentBinder.attach(
         engineHandle: engine.nativeHandle,
         width: width,
         height: height,
       );
+      _attachInFlight = false;
       if (_disposed || id == null) {
-        if (switchViewport && !_disposed) {
+        // 清单第 2 项：关闭发生在 await 期间，但平台**真的**建出了纹理。
+        // 必须先把纹理解绑，再释放引擎（nativeClearSurface 需要有效句柄）。
+        if (_disposed && id != null) {
+          try {
+            await _presentBinder.detach(textureId: id);
+          } catch (error) {
+            debugPrint('[GS3D] 在途 attach 完成后解绑失败: $error');
+          }
+        }
+        if (_disposed) {
+          if (_ownsEngine) engine.dispose();
+          return;
+        }
+        if (switchViewport) {
           _applyViewport(engine, logical, 1.0);
         }
         return;
@@ -429,11 +529,18 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       _textureId = id;
       _presentWidth = width;
       _presentHeight = height;
+      _resizeFailures = 0;
       _telemetry.resetPresentTicks();
       debugPrint('[GS3D] 零拷贝呈现已接管: texture=$id ${width}x$height');
       notifyListeners();
     } catch (error) {
-      if (switchViewport && !_disposed) {
+      _attachInFlight = false;
+      if (_disposed) {
+        // 没建成纹理就没有需要解绑的东西；引擎可以直接释放。
+        if (_ownsEngine) engine.dispose();
+        return;
+      }
+      if (switchViewport) {
         _applyViewport(engine, logical, 1.0);
       }
       debugPrint('[GS3D] 零拷贝纹理不可用，保持 RGBA 回读: $error');
@@ -631,6 +738,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         size.height >= 1) {
       _pendingSize = size;
       _pendingPixelRatio = presentPixelRatioFor(pixelRatio);
+      _lastPixelRatio = _pendingPixelRatio;
       // `_pendingSize` 会在出帧时被消费掉，而拾取换算需要"当前视口到底是多大"，
       // 所以另存一份不消费的最新值。
       _viewportLogical = size;
@@ -771,23 +879,68 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     double pixelRatio,
   ) async {
     if (width < 1 || height < 1) return;
+    final engine = _engine;
+    final textureId = _textureId;
+    if (engine == null || textureId == null) return;
     final unchanged = width == _presentWidth && height == _presentHeight;
     // 汇率变了（显示缩放）即使尺寸没变也要下发一次。
     if (unchanged && _viewScale == pixelRatio) return;
-    _presentWidth = width;
-    _presentHeight = height;
+    // 上一个**已被平台确认**的状态，失败时退回它。
+    final previousExtent = (_presentWidth, _presentHeight);
+    final previousScale = _viewScale;
     try {
       // 引擎侧只需同步相机宽高比、像素汇率与离屏尺寸；交换链由平台层重建。
-      _applyViewport(_engine!, (width, height), pixelRatio);
-      if (unchanged) return;
+      _applyViewport(engine, (width, height), pixelRatio);
+      if (unchanged) {
+        // 只是汇率变了：不需要重建交换链，成功即提交。
+        _presentWidth = width;
+        _presentHeight = height;
+        _resizeFailures = 0;
+        return;
+      }
       await _presentBinder.resize(
-        textureId: _textureId!,
+        textureId: textureId,
         width: width,
         height: height,
       );
+      // 清单第 3 项：只有平台真的重建成功才提交尺寸。
+      // 旧写法在 await **之前**就写了 _presentWidth/_presentHeight，于是失败后
+      // 同尺寸请求命中 unchanged 提前返回，画面永久停在旧尺寸且永不重试。
+      _presentWidth = width;
+      _presentHeight = height;
+      _resizeFailures = 0;
     } catch (error) {
-      debugPrint('[GS3D] 纹理尺寸更新失败: $error');
+      _resizeFailures++;
+      // 失败：尺寸与引擎视口一起退回上一个确认态，同尺寸才能重试。
+      _applyViewport(engine, previousExtent, previousScale);
+      debugPrint(
+        '[GS3D] 纹理尺寸更新失败($_resizeFailures/$kMaxResizeFailures): $error',
+      );
+      if (_resizeFailures >= kMaxResizeFailures) {
+        // 反复重建不成：正经退回 RGBA 回读，不抱着坑的 Surface 假装零拷贝。
+        _fallbackToReadback(engine, '连续 $_resizeFailures 次 resize 失败');
+        _resizeFailures = 0;
+        notifyListeners();
+      }
     }
+  }
+
+  /// 主动放弃零拷贝通路，回到 RGBA 回读。
+  ///
+  /// 与“平台报告失效”的区别在于要不要调 [PresentSurfaceBinder.detach]：
+  /// 失效时纹理已经被合成器收走，再 detach 就是重复释放；
+  /// 而这里纹理**还在**，必须让平台层正常解绑（它同时会 nativeClearSurface）。
+  void _fallbackToReadback(Gs3dEngine engine, String reason) {
+    final textureId = _textureId;
+    _dropTextureAfterPlatformLoss(engine);
+    if (textureId != null) {
+      unawaited(
+        _presentBinder.detach(textureId: textureId).catchError((Object error) {
+          debugPrint('[GS3D] 退回回读时解绑纹理失败: $error');
+        }),
+      );
+    }
+    debugPrint('[GS3D] 已退回 RGBA 回读: $reason');
   }
 
   /// 执行一个原子动作并返回统一结果（**不抛异常**）。
@@ -932,6 +1085,15 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     _frame = null;
     final textureId = _textureId;
     _textureId = null;
+    unawaited(_surfaceEvents?.cancel());
+    _surfaceEvents = null;
+    if (_attachInFlight) {
+      // 在途 attach 的收尾交给它的 continuation：先解绑平台刚建出的纹理，
+      // 再释放引擎（清单第 2 项）。现在释放就是让平台继续用已释放的句柄。
+      // 代价：平台 future 永不返回时引擎会泄漏——比 use-after-free 可接受，
+      // 写下是为了不要让人以为这里少写了逻辑。
+      return;
+    }
     // 必须在释放引擎之前解除纹理通路：nativeClearSurface 需要有效句柄。
     unawaited(_releasePresent(engine, textureId));
   }
