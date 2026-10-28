@@ -251,6 +251,98 @@ TEST_CASE("kernel gpu diagnostics are empty before create") {
     CHECK_FALSE(diagnostics.profile.empty());  // Profile 名称来自编译期常量
 }
 
+// ─── 数据集身份（清单第 5 项：UI 标签的唯一真相） ────────────────────────
+
+TEST_CASE("dataset identity exposes a user-visible name and a kind") {
+    /*
+     * 取名规则是纯函数，没 Vulkan 也能测。三条容易写错的地方全部钉住：
+     * bundle 目录不能退化成 source.gs3d、尾分隔符不能变空串、
+     * 结果必须是 UTF-8（中文路径）。中文字面量故意写字节转义：
+     * MSVC 不加 /utf-8 时会把源码里的中文编成 ANSI，断言就变成了假红/假绿。
+     */
+    SECTION("leaf name is the user-visible last segment, UTF-8 encoded") {
+        CHECK(gs3d::ffi::dataset_leaf_name(std::filesystem::u8path(R"(C:\data\demo.gs3d)")) ==
+              "demo.gs3d");
+        CHECK(gs3d::ffi::dataset_leaf_name(std::filesystem::u8path("/var/data/demo.gs3d")) ==
+              "demo.gs3d");
+        // 尾部分隔符：取上一段，不能给空串（空串会让 UI 回退成显示整条路径）。
+        CHECK(gs3d::ffi::dataset_leaf_name(std::filesystem::u8path(R"(C:\data\subdir\)")) ==
+              "subdir");
+        CHECK(gs3d::ffi::dataset_leaf_name(std::filesystem::u8path(R"(\\srv\share\out\demo.gs3d)")) ==
+              "demo.gs3d");
+        // “样本.gs3d”的 UTF-8 字节：E6A0B7 E69CAC 2E 67 73 3D
+        CHECK(gs3d::ffi::dataset_leaf_name(std::filesystem::u8path(R"(D:\混合\样本.gs3d)")) ==
+              "\xe6\xa0\xb7\xe6\x9c\xac.gs3d");
+    }
+
+    SECTION("kind and name follow the real load path") {
+        const std::string bundle = std::string(GS3D_TEST_BENCH_BUNDLE);
+        if (!std::filesystem::exists(bundle)) {
+            SUCCEED("bench bundle missing; generate with gs3d_bench_bundle");
+            return;
+        }
+        gs3d::ffi::EngineHost host;
+        gs3d::ffi::HeadlessRenderKernel::Config config;
+        config.width = 320;
+        config.height = 180;
+        const std::filesystem::path shader_dir(GS3D_TEST_SHADER_DIR);
+        if (std::filesystem::exists(shader_dir / "point.vert.spv")) {
+            config.shader_dir = shader_dir.string();
+        }
+        if (host.start(config) != 0) {
+            SUCCEED("no Vulkan device on this machine; identity transitions untested here");
+            return;
+        }
+
+        // ① 内置示例：合成数据，没有文件名，但 kind 必须是 sample。
+        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& k) {
+                    return k.load_sample();
+                }) == 0);
+        host.invoke([&](gs3d::ffi::HeadlessRenderKernel& k) {
+            CHECK(k.dataset_kind() == "sample");
+            CHECK(k.dataset_display_name().empty());
+            return 0;
+        });
+
+        // ② 外部载的合成数据：同样没文件名，但 kind 不同 —— UI 靠它区分
+        // “内置示例”与“外部加载”，否则只能谎称前者。
+        REQUIRE(host.invoke([](gs3d::ffi::HeadlessRenderKernel& k) {
+                    return k.load_synthetic(2'000);
+                }) == 0);
+        host.invoke([&](gs3d::ffi::HeadlessRenderKernel& k) {
+            CHECK(k.dataset_kind() == "synthetic");
+            CHECK(k.dataset_display_name().empty());
+            return 0;
+        });
+
+        // ③ bundle：内核内部路径是 <目录>/source.gs3d，但对外必须还是目录名。
+        REQUIRE(host.invoke([&bundle](gs3d::ffi::HeadlessRenderKernel& k) {
+                    return k.load_dataset(bundle);
+                }) == 0);
+        host.invoke([&bundle](gs3d::ffi::HeadlessRenderKernel& k) {
+            CHECK(k.dataset_kind() == "file");
+            CHECK(k.dataset_display_name() ==
+                  gs3d::ffi::dataset_leaf_name(std::filesystem::u8path(bundle)));
+            CHECK(k.dataset_display_name() != "source.gs3d");
+            CHECK_FALSE(k.dataset_path().empty());
+            return 0;
+        });
+
+        // ④ 卸载：两个字段都必须空（读侧守卫）。旧实现里 `dataset_path_` 并不清，
+        // 如果只靠路径推名字，卸载后会把旧数据集名字继续显示出去。
+        host.invoke([](gs3d::ffi::HeadlessRenderKernel& k) {
+            k.unload_dataset();
+            return 0;
+        });
+        host.invoke([&](gs3d::ffi::HeadlessRenderKernel& k) {
+            CHECK_FALSE(k.has_dataset());
+            CHECK(k.dataset_kind().empty());
+            CHECK(k.dataset_display_name().empty());
+            return 0;
+        });
+    }
+}
+
 // ─── 大 bundle 的细尺度 tile 路径 ────────────────────────────────────────────
 // 回归：teardown 曾在 VulkanContext 之后才释放 tile 的共享 staging buffer，
 // 触发 vkDestroyBuffer: Invalid device + CRT abort（exit 0xC0000409）。

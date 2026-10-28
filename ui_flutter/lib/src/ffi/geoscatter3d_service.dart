@@ -255,12 +255,31 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   @override
   String get status => _error != null ? '引擎失败' : (_ready ? '就绪' : '正在初始化...');
 
-  /// 概览卡/面包屑用的数据集名（见契约文档：引擎诊断没有名称字段，这里不猜）。
+  /// 概览卡/面包屑用的数据集名。
+  ///
+  /// 身份以**原生一致性快照**（`dataset_kind` + `dataset_name`）为准，不再拿
+  /// “本 UI 亲自装载过的那个路径”当真相：那个缓存只在 Dart 自己的 `invoke`
+  /// 里更新，外部进程（TCP / MCP）换个数据集后画面已经变了、标签还停在旧名
+  /// （清单第 5 项）。认不出米就如实说“未知”，宁可少说不可说谎。
   @override
   String get datasetLabel {
     if (!ready) return _error != null ? '引擎不可用' : '正在初始化…';
-    final hasData = diagnostics['has_dataset'];
+    // 只读缓存的快照：`build()` 里绝不碰 FFI（R1）。
+    final snapshot = diagnostics;
+    // C-ABI 快照历史上只发 `ready`，动作快照发 `has_dataset`；两个都认。
+    final hasData = snapshot['has_dataset'] ?? snapshot['ready'];
     if (hasData == false) return '未加载';
+
+    final kind = snapshot['dataset_kind'];
+    final name = snapshot['dataset_name'];
+    if (kind == 'file' && name is String && name.isNotEmpty) return name;
+    if (kind == 'sample') return '内置示例';
+    if (kind == 'synthetic') return '合成数据（无文件）';
+    if (kind is String && kind.isNotEmpty) return '外部加载（名称未知）';
+
+    // 快照里没有身份键 = 引了个旧 DLL（没有 dataset_* 字段）。
+    // 此时只能退回到“只有本 UI 亲自装载过才敢报文件名”，
+    // 外部加载一律显示未知——这是降级，不是正常路径。
     final path = _datasetPath;
     if (path != null) return baseName(path);
     // 视口里确实有点云，但不是本 UI 装载的（TCP / MCP 加载），如实说明。

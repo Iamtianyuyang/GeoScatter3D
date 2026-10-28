@@ -51,19 +51,24 @@ class FakeEngine implements Gs3dEngine {
   int get drawnPointCount => _drawnPointCount;
   @override
   String get lastError => 'fixture native failure';
-  /// 原生一致性快照里的数据集身份（清单第 5 项要求新增的**只读**字段）。
+    /// 原生一致性快照里的数据集身份（清单第 5 项新增的**只读**字段）。
   ///
-  /// `dataset_name` 是当前数据集名字（外部载入且无法确认时为空），
-  /// `dataset_epoch` 是装载纪元（每次装载/卸载都变）。
-  /// 真实引擎必须暴露同名键，见 docs/problem-audit-2026-10-27.md 第 5 项。
+  /// `dataset_name`：文件数据集的用户可见名（bundle 为目录名），合成/示例为空；
+  /// `dataset_kind`：`file` | `sample` | `synthetic`，未加载为空。
+  /// 键名与真实引擎严格一致（`Gs3dEngineApi.cpp` / `EngineActions.cpp`）。
   String datasetName = '';
-  int datasetEpoch = 0;
+  String datasetKind = '';
+
+  /// 数据集存在性（真引擎上 name/kind 都由它带条作读侧守卫，这里同构）。
+  bool hasDataset = true;
 
   @override
   Map<String, dynamic> get diagnostics => {
-    'has_dataset': true,
-    'dataset_name': datasetName,
-    'dataset_epoch': datasetEpoch,
+    'has_dataset': hasDataset,
+    'ready': hasDataset,
+    // 与真实引擎一致：未加载时身份一律为空（读侧守卫，不是写入点清理）。
+    'dataset_name': hasDataset ? datasetName : '',
+    'dataset_kind': hasDataset ? datasetKind : '',
     'gpu': {'name': 'fixture GPU'},
     'fps': 58.5,
     'frame_time_ms': 17.1,
@@ -79,6 +84,10 @@ class FakeEngine implements Gs3dEngine {
   int loadSynthetic(int pointCount) {
     syntheticPoints = pointCount;
     loadCount++;
+    // 与真实引擎同构：合成数据没有文件名，kind = synthetic。
+    datasetName = '';
+    datasetKind = 'synthetic';
+    hasDataset = true;
     return sampleResult;
   }
 

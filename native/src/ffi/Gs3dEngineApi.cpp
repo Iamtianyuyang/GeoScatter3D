@@ -808,6 +808,13 @@ const char* gs3d_engine_get_diagnostics_json(gs3d_engine* e) {
         nlohmann::json diag;
         diag["id"] = "engine.diagnostics";
         diag["ready"] = k.has_dataset();
+        // 数据集身份（**只读**，给 UI 标签用）。C-ABI 快照历史上只发 `ready`，
+        // 而动作快照发 `has_dataset`：两个名字都得有，否则 Dart 侧
+        // `diagnostics["has_dataset"]` 对真引擎永远为 null，“未加载”分支形同虚设
+        // （本轮清单第 5 项核实过程中发现，比清单描述的更严重）。
+        diag["has_dataset"] = k.has_dataset();
+        diag["dataset_name"] = k.dataset_display_name();
+        diag["dataset_kind"] = k.dataset_kind();
         diag["point_count"] = lod.source_points;
         diag["last_error"] = k.last_error();
         diag["frame_ready"] = vp.frame_ready;

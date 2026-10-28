@@ -318,6 +318,8 @@ void HeadlessRenderKernel::destroy() noexcept {
     destroy_gpu_resources();
     dataset_ = {};
     has_dataset_ = false;
+    dataset_display_name_.clear();
+    dataset_kind_ = {};
     point_count_ = 0;
     has_frame_ = false;
     last_w_ = last_h_ = 0;
@@ -336,6 +338,9 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
             set_error("dataset not found: " + path);
             return -2;
         }
+        // 用户可见身份：必须在**下面的 bundle 改写之前**取，否则所有 bundle 都会
+        // 显示成 source.gs3d（丢掉用户选的目录名）。取名规则见 dataset_leaf_name。
+        const std::string display_name = dataset_leaf_name(fs_path);
         // bundle 目录 → source.gs3d
         std::filesystem::path bundle_directory;
         if (std::filesystem::is_directory(fs_path)) {
@@ -360,6 +365,8 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
         has_dataset_ = true;
 
         dataset_path_ = dataset_path;
+        dataset_display_name_ = display_name;  // 用户所选路径的最后一段（非改写后的 source.gs3d）
+        dataset_kind_ = "file";
         bundle_dir_ = bundle_dir;
         open_sidecars_locked(dataset_path, bundle_dir);
 
@@ -513,10 +520,12 @@ int HeadlessRenderKernel::generate_synthetic_grid(std::uint64_t point_count) {
 int HeadlessRenderKernel::load_sample() {
     // 不在此处 touch_scene()：它只转发给 load_synthetic()，那边已在锁内推动 epoch。
     // 在这里写 scene_epoch_ 等于无锁写（load_sample 自己不持锁）。
-    return load_synthetic(10'000);
+    // kind="sample"：UI 靠它把内置示例与外部合成的合成数据区分开。
+    return load_synthetic(10'000, "sample");
 }
 
-int HeadlessRenderKernel::load_synthetic(std::uint64_t point_count) {
+int HeadlessRenderKernel::load_synthetic(std::uint64_t point_count,
+                                         std::string_view kind) {
     std::lock_guard<std::mutex> lock(mutex_);
     touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     if (!context_) {
@@ -526,6 +535,10 @@ int HeadlessRenderKernel::load_synthetic(std::uint64_t point_count) {
     try {
         dataset_path_.clear();
         bundle_dir_.clear();
+        // 合成数据没有文件名；kind 区分“内置示例”与“外部载的合成数据”。
+        // 失败时 has_dataset_ 会被置回 false，读侧守卫让两个 getter 都返回空。
+        dataset_display_name_.clear();
+        dataset_kind_ = kind;
         const int rc = generate_synthetic_grid(point_count);
         if (rc != 0) {
             has_dataset_ = false;
@@ -881,6 +894,8 @@ void HeadlessRenderKernel::unload_dataset() noexcept {
     tile_drawn_points_ = 0;
     dataset_ = {};
     has_dataset_ = false;
+    dataset_display_name_.clear();
+    dataset_kind_ = {};
     point_count_ = 0;
 }
 

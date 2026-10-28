@@ -14,6 +14,24 @@ import 'support/fake_present_surface.dart';
 /// （tmp/surface-audit/repro.md），修完必须绿。测试只依赖测试替身，
 /// 不连真引擎，所以默认模式就能跑——Android 真机时序另见 task-8。
 void main() {
+  // 本文件要用 `ui.PictureRecorder().toImageSync()` 造真帧，而真帧才能推动
+  // 服务里“每 30 帧刷新一次诊断快照”那个开关。plain test() 默认不建 binding，
+  // 所以显式初始化（同时开启泄漏检查）。
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  /// 造一个可发布的小图引擎钩子：没有它 `readFrame()` 永远返回 null，
+  /// `_frameNumber` 不增、诊断快照永不刷新 —— 那时侯的“红”是仪表坏了，
+  /// 不是产品有问题（本轮实测踩过）。
+  FakeEngine enginePublishing() {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder);
+    final picture = recorder.endRecording();
+    final source = picture.toImageSync(2, 2);
+    picture.dispose();
+    addTearDown(source.dispose);
+    return FakeEngine()..render = () async => source.clone();
+  }
+
   Future<GeoScatter3dService> boot(
     FakeEngine engine,
     FakePresentSurfaceBinder binder,
@@ -73,14 +91,34 @@ void main() {
 
   group('清单 5 外部控制面换数据集后标签必须跟随', () {
     /// 服务每 30 帧刷新一次诊断快照；用它把原生身份推给 UI。
-    Future<void> refresh(GeoScatter3dService service) async {
+    ///
+    /// 末尾两个 expect 是**仪表自检**：快照没真的刷新就必须在这里炸，
+    /// 否则后面的标签断言红了也只是一个假结论。
+    Future<void> refresh(
+      GeoScatter3dService service,
+      FakeEngine engine, {
+      required String wantName,
+      required String wantKind,
+    }) async {
       for (var i = 0; i < 32; i++) {
         await service.renderNextFrame();
       }
+      expect(
+        service.diagnostics['dataset_name'],
+        wantName,
+        reason: '诊断快照未刷新到 dataset_name=$wantName（当前 '
+            '${service.diagnostics['dataset_name']}）——是仪表没生效，'
+            '不能当成产品结论',
+      );
+      expect(
+        service.diagnostics['dataset_kind'],
+        wantKind,
+        reason: '诊断快照未刷新到 dataset_kind=$wantKind ——同上',
+      );
     }
 
     test('UI 载入 A 后经 TCP/MCP 载入 B：标签不得停留在 A', () async {
-      final engine = FakeEngine();
+      final engine = enginePublishing();
       final service = GeoScatter3dService(
         engine: engine,
         presentBinder: UnsupportedPresentSurfaceBinder(),
@@ -94,14 +132,14 @@ void main() {
       };
       service.invoke('dataset.load', {'path': r'D:\a\A.gs3d'});
       engine.datasetName = 'A.gs3d';
-      engine.datasetEpoch = 1;
-      await refresh(service);
+      engine.datasetKind = 'file';
+      await refresh(service, engine, wantName: 'A.gs3d', wantKind: 'file');
       expect(service.datasetLabel, 'A.gs3d');
 
       // 外部进程（MCP / JSON-RPC）装载了 B：不经过本 Dart 服务的 invoke。
       engine.datasetName = 'B.gs3d';
-      engine.datasetEpoch = 2;
-      await refresh(service);
+      engine.datasetKind = 'file';
+      await refresh(service, engine, wantName: 'B.gs3d', wantKind: 'file');
       expect(
         service.datasetLabel,
         'B.gs3d',
@@ -112,7 +150,7 @@ void main() {
     });
 
     test('外部载入但原生叫不出名字时，宁可显示未知也不得沿用旧名', () async {
-      final engine = FakeEngine();
+      final engine = enginePublishing();
       final service = GeoScatter3dService(
         engine: engine,
         presentBinder: UnsupportedPresentSurfaceBinder(),
@@ -126,17 +164,51 @@ void main() {
       };
       service.invoke('dataset.load', {'path': r'D:\a\A.gs3d'});
       engine.datasetName = 'A.gs3d';
-      engine.datasetEpoch = 1;
-      await refresh(service);
+      engine.datasetKind = 'file';
+      await refresh(service, engine, wantName: 'A.gs3d', wantKind: 'file');
 
-      // 合成数据/外部载入：原生没有文件名，但纪元变了 —— 名字必须降级为未知。
+      // 外部走合成数据：原生没有文件名，但 kind 说得很清楚 —— 名字必须降级。
       engine.datasetName = '';
-      engine.datasetEpoch = 2;
-      await refresh(service);
+      engine.datasetKind = 'synthetic';
+      await refresh(service, engine, wantName: '', wantKind: 'synthetic');
       expect(
         service.datasetLabel.contains('A.gs3d'),
         isFalse,
         reason: '身份已变却认不出来时，显示旧名字比显示"未知"更危险',
+      );
+      expect(service.datasetLabel, '合成数据（无文件）');
+    });
+
+    test('卸载后必须回到「未加载」（真快照以前只发 ready，这条分支从未生效）', () async {
+      final engine = enginePublishing();
+      final service = GeoScatter3dService(
+        engine: engine,
+        presentBinder: UnsupportedPresentSurfaceBinder(),
+      );
+      addTearDown(service.dispose);
+      await service.initialize();
+
+      engine.extraActions['dataset.load'] = {
+        'ok': true,
+        'state': <String, Object?>{'applied': true, 'path': r'D:\a\A.gs3d'},
+      };
+      service.invoke('dataset.load', {'path': r'D:\a\A.gs3d'});
+      engine.datasetName = 'A.gs3d';
+      engine.datasetKind = 'file';
+      await refresh(service, engine, wantName: 'A.gs3d', wantKind: 'file');
+      expect(service.datasetLabel, 'A.gs3d');
+
+      // dataset.unload：原生 has_dataset 变 false，名字不能再是 A.gs3d。
+      engine.datasetName = '';
+      engine.datasetKind = '';
+      engine.hasDataset = false;
+      await refresh(service, engine, wantName: '', wantKind: '');
+      expect(
+        service.datasetLabel,
+        '未加载',
+        reason:
+            '旧实现读的是 diagnostics["has_dataset"]，而 C-ABI 快照只发 "ready"，'
+            '所以真引擎上这个分支从未命中，卸载后依旧显示旧数据集名。',
       );
     });
   });

@@ -102,6 +102,29 @@ void main() {
       expect(engine.loadSample(), 0, reason: engine.lastError);
       expect(engine.pointCount, 10000);
       expect(engine.diagnostics, isNotEmpty);
+
+      // 清单第 5 项：数据集身份必须在**两份**快照里都成立。
+      // C-ABI 快照历史上只发 `ready`，动作快照只发 `has_dataset`；缺一个
+      // 就会让 UI 的“未加载”分支永远不生效 —— 这个只有真引擎测得出来，
+      // 替身只要“两边都发明键”就永远测不出降级。
+      final diag = engine.diagnostics;
+      expect(diag['ready'], isTrue);
+      expect(diag['has_dataset'], isTrue, reason: 'C-ABI 快照必须同时发 has_dataset');
+      expect(
+        diag['dataset_kind'],
+        'sample',
+        reason: 'loadSample() 的身份必须是 sample（而不是“未知”或“文件”）',
+      );
+      expect(diag['dataset_name'], '', reason: '内置示例是合成数据，没有文件名');
+
+      // 外部通路（MCP / TCP）换成合成数据：kind 必须变成 synthetic，
+      // 否则 UI 无法区分“还是那个内置示例”与“已经被外部换掉了”。
+      final swapped = engine.executeAction('dataset.load_synthetic', {
+        'point_count': 500,
+      });
+      expect(swapped['ok'], isTrue, reason: '${swapped['message']}');
+      expect(engine.diagnostics['dataset_kind'], 'synthetic');
+      expect(engine.diagnostics['dataset_name'], '');
       engine.dispose();
       expect(engine.isDisposed, isTrue);
     },

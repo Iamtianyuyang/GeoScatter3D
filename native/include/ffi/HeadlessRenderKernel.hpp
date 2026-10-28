@@ -29,6 +29,25 @@
 namespace gs3d::ffi {
 
 /*
+ * 数据集的**用户可见名**（纯函数，便于单测）：取路径最后一段，返回 UTF-8。
+ *
+ * 为什么不直接用 `dataset_path().filename()`（这三条都是实测踩过的坑）：
+ *  1) bundle 装载时内核会把 `<目录>` 改写成 `<目录>/source.gs3d`，
+ *     改写后再取名，所有 bundle 都会显示成千篇一律的 `source.gs3d`，
+ *     丢掉用户真正选的那个目录名；所以必须在改写**之前**取名。
+ *  2) 路径尾部带分隔符时 `filename()` 为空串，退到 `parent_path()` 再取一层。
+ *  3) 必须是 UTF-8：MSVC 的 `path::string()` 走 ANSI 码页，中文路径会变 mojibake；
+ *     `u8string()` 在 MSVC 下返回 `std::u8string`（char8_t），按字节重解释成
+ *     `std::string`（与 geoscatter3d_ffi.cpp 的 path_utf8 同写法）。
+ */
+[[nodiscard]] inline std::string dataset_leaf_name(const std::filesystem::path& path) {
+    auto leaf = path.filename();
+    if (leaf.empty()) leaf = path.parent_path().filename();
+    const auto utf8 = leaf.u8string();
+    return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+}
+
+/*
  * 回读 staging 缓冲的显存类型选择（纯函数，便于单测）。
  *
  * 先要 HOST_VISIBLE|HOST_COHERENT|HOST_CACHED；取不到再退回
@@ -170,7 +189,8 @@ public:
     int load_dataset(const std::string& path);
     int load_sample();
     /// 生成 grid×grid 的内置地形（基准/压力测试用；point_count 会取为完全平方数）。
-    int load_synthetic(std::uint64_t point_count);
+    int load_synthetic(std::uint64_t point_count,
+                       std::string_view kind = "synthetic");
     void unload_dataset() noexcept;
     [[nodiscard]] bool has_dataset() const noexcept { return has_dataset_; }
 
@@ -391,6 +411,29 @@ public:
         return dataset_path_;
     }
 
+    /// 当前数据集的**用户可见身份**（只读，给诊断快照用）。
+    ///
+    /// 为什么不是 `dataset_path().filename()`：bundle 装载时路径会被改写成
+    /// `<目录>/source.gs3d`，直接取文件名会把用户选的目录名变成
+    /// 千篇一律的 `source.gs3d`。这里记的是**改写前**用户所选路径的最后一段。
+    /// 合成/示例数据集没有文件名，返回空串（身份类型看 [dataset_kind]）。
+    /// 未加载时一律为空，靠读侧 `has_dataset_` 兜底，免得在 9 个卸载/回滚
+    /// 写入点上挨个清理。
+    ///
+    /// 线程约定：与 [dataset_path] 一样，只在渲染线程的锁内快照里读
+    /// （`host.invoke(...)` 回调内部）。
+    [[nodiscard]] std::string dataset_display_name() const {
+        return has_dataset_ ? dataset_display_name_ : std::string();
+    }
+
+    /// 数据集身份类型：`file` | `sample` | `synthetic`；未加载时为空。
+    ///
+    /// 有了它，UI 才能区分“内置示例”与“外部进程载的合成数据”——
+    /// 两者都没有文件名，光看名字分不出来（见清单第 5 项）。
+    [[nodiscard]] std::string dataset_kind() const {
+        return has_dataset_ ? std::string(dataset_kind_) : std::string();
+    }
+
     /// 已加载（可能有预算截断）的点集只读视图；合成/示例数据集没有源文件，
     /// 分析动作据此退化为在内存点集上统计。
     [[nodiscard]] std::span<const data::Gs3dPoint> loaded_points() const noexcept {
@@ -468,6 +511,9 @@ private:
     /// 预处理产出的 .gs3dlod（存在时优先于运行时建链，须存活到上传完成）。
     std::optional<gs3d::data::Gs3dLodDataset> lod_dataset_;
     std::filesystem::path dataset_path_;
+    /// 用户可见的数据集名（UTF-8；见 [dataset_display_name]）与身份类型。
+    std::string dataset_display_name_;
+    std::string_view dataset_kind_;
     std::filesystem::path bundle_dir_;
     std::size_t drawn_level_ = 0;
     std::uint64_t drawn_point_count_ = 0;

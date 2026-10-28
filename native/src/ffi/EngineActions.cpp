@@ -361,11 +361,18 @@ nlohmann::json camera_state_props() {
     return camera;
 }
 
-/// diagnostics.get 的 state：四个子状态 + has_dataset。字段名必须与
+/// diagnostics.get 的 state：四个子状态 + 数据集身份。字段名必须与
 /// camera_state_json()/render_state_json()/viewport_state_json() 一致，
 /// 真机 E2E 会把实际返回的键与这份声明逐一对账。
 nlohmann::json diagnostics_state_props() {
-    nlohmann::json props = state_props({{"has_dataset", "boolean"}});
+    nlohmann::json props = state_props({
+        {"has_dataset", "boolean"},
+        // 只读身份：文件名（bundle 为用户选的目录名；合成/示例为空）与类型
+        // file|sample|synthetic。UI 标签以此为准，不再缓存“自己装载过的那个路径”，
+        // 否则外部进程（TCP/MCP）换数据集后标签会停在旧名字（清单第 5 项）。
+        {"dataset_name", "string"},
+        {"dataset_kind", "string"},
+    });
 
     props["camera"] = command::object_schema(camera_state_props());
 
@@ -1365,6 +1372,8 @@ bool register_viewport_actions(
                     state["render"] = render_state_json(k);
                     state["viewport"] = viewport_state_json(k);
                     state["has_dataset"] = k.has_dataset();
+                    state["dataset_name"] = k.dataset_display_name();
+                    state["dataset_kind"] = k.dataset_kind();
                     const auto lod = k.lod_state();
                     state["lod"] = {{"level_index", lod.level_index},
                                     {"level_count", lod.level_count},
