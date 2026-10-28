@@ -288,6 +288,24 @@ inline constexpr TestSocket kTestInvalidSocket = -1;
 
 namespace {
 
+/*
+ * 最近一次 `connect()` 失败的系统错误码（Windows = WSAGetLastError，POSIX = errno）。
+ *
+ * 清单第 7 项要求“保留系统错误码供诊断”：没有它，失败用例只留下
+ * “连不上”三个字，而 10061(拒绝) / 10049(地址不可用) / 10013(防火墙拒发)
+ * 是完全不同的结论——本轮在这台机器上恰好被 10013/10061 误判过一次环境原因。
+ */
+int g_last_connect_error = 0;
+
+/// 关闭一个已经创建但不再需要的 socket（失败路径专用，不影响调用方的成功返回）。
+void test_socket_close(TestSocket socket) {
+#ifdef _WIN32
+    ::closesocket(socket);
+#else
+    ::close(socket);
+#endif
+}
+
 bool test_socket_send(TestSocket socket, const std::string& data) {
     return send(socket, data.data(), static_cast<int>(data.size()), 0) ==
         static_cast<int>(data.size());
@@ -324,7 +342,15 @@ std::string test_socket_receive_line(TestSocket socket, int timeout_ms) {
 
 TestSocket test_socket_connect(std::uint16_t port) {
     const TestSocket socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (!socket) {
+    // 失败判定必须用平台哨兵值：Windows 上 INVALID_SOCKET 是 (UINT_PTR)~0，
+    // 旧写法 `if (!socket)` 对它是**永假**的，认不出失败（清单第 7 项）。
+    if (socket == kTestInvalidSocket) {
+        g_last_connect_error =
+#ifdef _WIN32
+            ::WSAGetLastError();
+#else
+            errno;
+#endif
         return kTestInvalidSocket;
     }
     sockaddr_in address{};
@@ -332,8 +358,19 @@ TestSocket test_socket_connect(std::uint16_t port) {
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     address.sin_port = htons(port);
     if (connect(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
+        // 先留错误码再关闭：否则调用方只看到 invalid，不知道为什么连不上。
+        g_last_connect_error =
+#ifdef _WIN32
+            ::WSAGetLastError();
+#else
+            errno;
+#endif
+        // 必须关闭：旧写法直接 return，每次失败泄一个内核句柄
+        //（实测 400 次失败 = +400 句柄，见下面的回归用例）。
+        test_socket_close(socket);
         return kTestInvalidSocket;
     }
+    g_last_connect_error = 0;
     return socket;
 }
 
@@ -368,6 +405,10 @@ TEST_CASE("TCP helper: failed connect must not leak its socket", "[control_plane
 
     const DWORD delta = after > before ? after - before : 0;
     INFO("failed-connect handle delta = " + std::to_string(delta));
+    INFO("last connect error = " + std::to_string(g_last_connect_error));
+    // 失败必须是“地址不可用/被拒”这类真连接错误，而不是 socket() 本身没建成；
+    // 不然这条用例会因为环境原因假绿。
+    CHECK(g_last_connect_error != 0);
     // 失败路径不 closesocket → 每轮泄一个句柄（400 次就是 +400）。
     // 留 50 的噪声余量给测试框架自身的并发活动。
     CHECK(delta < 50);

@@ -443,6 +443,105 @@ def check_scene_epoch_guard(root: pathlib.Path, violations: list[str]) -> None:
 
 
 
+def check_socket_helper_guard(root: pathlib.Path, violations: list[str]) -> None:
+    """冻结住测试辅助 socket 的两条正确写法（docs/problem-audit-2026-10-27.md 第 7 项）。
+
+    为什么需要静态守卫而不是只靠运行时用例：
+    - 句柄增量那条用例能抓住“失败路径不关 socket”，抓不到
+      `if (!socket)` 这类**误判哨兵值**的写法（socket() 成功时它俩等价）；
+    - 而 `if (!socket)` 被改回去后，只有在“socket() 真的创建失败”的机器上
+      才会露出来——那恰好是最难复现的环境（本轮已实证：离线环境下
+      `!socket` 认不出 INVALID_SOCKET，反而会让泄漏用例“假绿”）。
+    """
+    path = root / f"{NATIVE_DIR}/tests/ControlPlaneTests.cpp"
+    if not path.exists():
+        violations.append("socket guard: ControlPlaneTests.cpp is missing")
+        return
+
+    source = path.read_text(encoding="utf-8", errors="replace")
+
+    # 必须剥掉注释再扫：代码注释里就写着 `if (!socket)` 原文作为反面例子，
+    # 不剥的话守卫会自己误报。
+    stripped_lines: list[str] = []
+    in_block = False
+    for line in source.splitlines():
+        text = line
+        if in_block:
+            end = text.find("*/")
+            if end < 0:
+                continue
+            text = text[end + 2:]
+            in_block = False
+        while True:
+            start = text.find("/*")
+            if start < 0:
+                break
+            end = text.find("*/", start + 2)
+            if end < 0:
+                text = text[:start]
+                in_block = True
+                break
+            text = text[:start] + text[end + 2:]
+        stripped_lines.append(text.split("//")[0])
+    code = "\n".join(stripped_lines)
+
+    marker = "TestSocket test_socket_connect("
+    if marker not in code:
+        violations.append(
+            "socket guard: test_socket_connect not found (helper renamed? "
+            "守卫失效比没有守卫更糟，所以这里 fail-closed)"
+        )
+        return
+    body = code[code.index(marker):]
+    end = body.find("\n}")
+    if end <= 0:
+        violations.append("socket guard: cannot delimit test_socket_connect body")
+        return
+    body = body[:end]
+
+    if "if (!socket)" in body:
+        violations.append(
+            "socket guard: test_socket_connect 用 `if (!socket)` 判失败 —— "
+            "Windows 上 INVALID_SOCKET 是 (UINT_PTR)~0，这个写法永假（清单第 7 项）"
+        )
+    if "kTestInvalidSocket" not in body:
+        violations.append(
+            "socket guard: test_socket_connect 必须用平台哨兵值判 socket() 失败"
+        )
+
+    # 下面两项必须看 **connect 失败分支**而不是整个函数体：
+    # 只查“函数里出现过”会被其他分支满足（实测 N3 就是这样漏判的：
+    # 删掉失败路径的错误码记录后守卫仍报 OK，因为 socket() 分支里也有同名变量）。
+    branch_mark = "if (connect("
+    if branch_mark not in body:
+        violations.append(
+            "socket guard: 找不到 connect 失败分支（守卫解析失效，比没有守卫更糟，"
+            "所以 fail-closed）"
+        )
+    else:
+        # 分支范国内必须截止到失败路径自己的 `return kTestInvalidSocket;`：
+        # 截到函数尾会把成功路径上的 `g_last_connect_error = 0;` 也算进来，
+        # 于是“删掉失败路径的错误码记录”不会被发现（实测 N3 就这么漏过一次）。
+        branch_start = body.index(branch_mark)
+        ret = body.find("return kTestInvalidSocket;", branch_start)
+        failure_branch = body[branch_start:] if ret < 0 else body[branch_start:ret]
+        if ret < 0:
+            violations.append(
+                "socket guard: connect 失败分支里没有 `return kTestInvalidSocket;`"
+                "（守卫无法定位分支，fail-closed）"
+            )
+        if "test_socket_close(socket)" not in failure_branch:
+            violations.append(
+                "socket guard: connect 失败路径必须关闭 socket（"
+                "实测不关就是每次失败泄一个内核句柄）"
+            )
+        if "g_last_connect_error" not in failure_branch:
+            violations.append(
+                "socket guard: connect 失败路径必须留下系统错误码，"
+                "否则诊断只剩一句‘连不上’，无法区分拒绝/地址不可用/防火墙"
+            )
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parents[1]
     tracked = tracked_files(root)
@@ -512,6 +611,7 @@ def main() -> int:
     check_command_surface_ratchet(root, violations)
     check_flutter_presentation_boundary(root, tracked, violations)
     check_scene_epoch_guard(root, violations)
+    check_socket_helper_guard(root, violations)
 
     app_config_subject = f"{NATIVE_DIR}/src/app/AppConfig.cpp"
     app_config_path = root / app_config_subject
