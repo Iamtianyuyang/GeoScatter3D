@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ui_flutter/src/ffi/present_surface.dart';
 
 /// 测试替身：记录纹理通路的调用序列，用于验证零拷贝接管/回退/释放。
@@ -12,6 +14,30 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
 
   /// true 时 attach 返回 null（平台层没有纹理通路）。
   bool unsupported = false;
+
+  /// true 时 attach 挂起，直到 [attachGate] 完成（模拟「在途 attach」）。
+  bool deferAttach = false;
+
+  /// 配合 [deferAttach]：由测试决定 attach 何时真正返回。
+  final Completer<int?> attachGate = Completer<int?>();
+
+  /// true 时 resize 抛异常（模拟 `nativeAttachSurface` 失败 / Surface 重建失败）。
+  bool failResize = false;
+
+  /// true 时 detach 抛异常（模拟平台层已先一步回收纹理）。
+  bool failDetach = false;
+
+  /// 平台 → Dart 的 Surface 生命周期事件（false = 暂时失效，true = 恢复）。
+  ///
+  /// 清单第 1 项要的就是这条通道：合成器丢弃/重建 Surface 时 Dart 必须知道，
+  /// 否则会继续按已失效的纹理 id 请求帧（黑屏或停在旧画面）。
+  /// 今天服务还不订阅它 —— 复现测试就打在这里。
+  final StreamController<bool> surfaceEvents =
+      StreamController<bool>.broadcast();
+
+  void emitSurfaceLost() => surfaceEvents.add(false);
+
+  void emitSurfaceRestored() => surfaceEvents.add(true);
 
   int attachCount = 0;
   int resizeCount = 0;
@@ -34,6 +60,7 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
     }
     if (unsupported) return null;
     attachSizes.add((width, height));
+    if (deferAttach) return attachGate.future;
     return textureId;
   }
 
@@ -45,11 +72,17 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
   }) async {
     resizeCount++;
     resizeSizes.add((width, height));
+    if (failResize) {
+      throw StateError('surface resize fixture failure');
+    }
   }
 
   @override
   Future<void> detach({required int textureId}) async {
     detachCount++;
     detachedTextureId = textureId;
+    if (failDetach) {
+      throw StateError('surface detach fixture failure');
+    }
   }
 }

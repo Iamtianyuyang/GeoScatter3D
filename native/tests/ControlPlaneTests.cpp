@@ -269,6 +269,9 @@ TEST_CASE("Dispatcher: quit sets the quit flag", "[control_plane]") {
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+// windows.h 必须在 winsock2.h 之前：否则 GetProcessHandleCount 没有声明，
+// 或者旧版 winsock.h 被拉进来与 winsock2 冲突。
+#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 using TestSocket = SOCKET;
@@ -333,6 +336,43 @@ TestSocket test_socket_connect(std::uint16_t port) {
     }
     return socket;
 }
+
+#ifdef _WIN32
+TEST_CASE("TCP helper: failed connect must not leak its socket", "[control_plane][tcp]") {
+    // Winsock 必须已初始化。单独跑本用例时 ControlPlane 还没启动过，
+    // socket() 会直接返回 INVALID_SOCKET —— 而 `if (!socket)` 对它是永假的
+    // （这就是清单第 7 项的误判），于是下面的增量会因为“根本没创建过
+    // socket”而为 0，测试假绿。WSAStartup 是计数式的，重复调用安全。
+    WSADATA wsa{};
+    REQUIRE(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+
+    // 前置：确认 winsock 真能创建 socket。否则 socket() 直接失败，
+    // 下面的句柄增量会因为“根本没创建过 socket”而为 0，测试假绿。
+    const TestSocket probe = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    REQUIRE(probe != kTestInvalidSocket);
+    closesocket(probe);
+
+    // 用端口 0 触发 connect 失败：实测本环境 0.1ms 就返回 WSAEADDRNOTAVAIL。
+    // 为什么不用“没人监听的回环端口”：那种 refused 在本机要 2000ms/次
+    //（防火墙/AV 对 loopback 拒绝重试，实测 400 次就是 13 分钟），会拖死 ctest。
+    // 这里要的只是“connect 失败”这条路径本身，与失败原因无关。
+    constexpr std::uint16_t kAlwaysFailsPort = 0;
+
+    DWORD before = 0;
+    DWORD after = 0;
+    REQUIRE(GetProcessHandleCount(GetCurrentProcess(), &before));
+    for (int attempt = 0; attempt < 400; ++attempt) {
+        CHECK(test_socket_connect(kAlwaysFailsPort) == kTestInvalidSocket);
+    }
+    REQUIRE(GetProcessHandleCount(GetCurrentProcess(), &after));
+
+    const DWORD delta = after > before ? after - before : 0;
+    INFO("failed-connect handle delta = " + std::to_string(delta));
+    // 失败路径不 closesocket → 每轮泄一个句柄（400 次就是 +400）。
+    // 留 50 的噪声余量给测试框架自身的并发活动。
+    CHECK(delta < 50);
+}
+#endif
 
 // 模拟渲染循环：轮询 poll() 直到响应到达或超时。
 std::string poll_until_response(

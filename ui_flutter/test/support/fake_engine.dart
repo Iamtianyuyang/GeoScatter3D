@@ -51,8 +51,19 @@ class FakeEngine implements Gs3dEngine {
   int get drawnPointCount => _drawnPointCount;
   @override
   String get lastError => 'fixture native failure';
+  /// 原生一致性快照里的数据集身份（清单第 5 项要求新增的**只读**字段）。
+  ///
+  /// `dataset_name` 是当前数据集名字（外部载入且无法确认时为空），
+  /// `dataset_epoch` 是装载纪元（每次装载/卸载都变）。
+  /// 真实引擎必须暴露同名键，见 docs/problem-audit-2026-10-27.md 第 5 项。
+  String datasetName = '';
+  int datasetEpoch = 0;
+
   @override
   Map<String, dynamic> get diagnostics => {
+    'has_dataset': true,
+    'dataset_name': datasetName,
+    'dataset_epoch': datasetEpoch,
     'gpu': {'name': 'fixture GPU'},
     'fps': 58.5,
     'frame_time_ms': 17.1,
