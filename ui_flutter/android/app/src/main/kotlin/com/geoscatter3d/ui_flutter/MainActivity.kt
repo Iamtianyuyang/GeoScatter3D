@@ -48,10 +48,16 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** 零拷贝通路的 Flutter 纹理条目（为 null 表示未接管，走回读路径）。 */
-    private var presentProducer: TextureRegistry.SurfaceProducer? = null
-    private var presentEngine = 0L
-    private var presentWidth = 0
-    private var presentHeight = 0
+    /// 零拷贝呈现的时序状态机（纯逻辑，JVM 单测覆盖）。
+    ///
+    /// 以前是四个平铺字段（producer/engine/width/height），“暂时失效”与
+    /// “最终释放”共用同一个置空动作，导致 `onSurfaceCreated` 的守卫永假
+    ///（清单第 1 项）。现在两类转移在 [PresentSurfaceStateMachine] 里是分开的。
+    private val surface = PresentSurfaceStateMachine<TextureRegistry.SurfaceProducer>()
+
+    /// 平台 → Dart 的事件通道句柄（onSurfaceLost / onSurfaceRestored）。
+    /// Dart 侧靠它退回回读 / 重新接管；没它就只能抱着已失效的纹理 id 请求帧。
+    private var surfaceChannel: MethodChannel? = null
 
     private external fun nativeAttachSurface(
         engine: Long,
@@ -145,17 +151,33 @@ class MainActivity : FlutterActivity() {
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SURFACE_CHANNEL,
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "attach" -> attachPresentSurface(flutterEngine, call, result)
-                "resize" -> resizePresentSurface(call, result)
-                "detach" -> {
-                    detachPresentSurface()
-                    result.success(null)
-                }
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "attach" -> attachPresentSurface(flutterEngine, call, result)
+                    "resize" -> resizePresentSurface(call, result)
+                    "detach" -> {
+                        releasePresentSurface()
+                        result.success(null)
+                    }
 
-                else -> result.notImplemented()
+                    else -> result.notImplemented()
+                }
             }
+            // 必须存下来：合成器的回调是从渲染线程过来的，只有拿到通道才能
+            // 把失效/恢复告诉 Dart（清单第 1 项的另一半）。
+            surfaceChannel = this
+        }
+    }
+
+    /** 向 Dart 发单向 Surface 事件；通道还没建好（冷启动早期）时静默跳过。 */
+    private fun notifySurfaceEvent(method: String) {
+        val channel = surfaceChannel ?: return
+        try {
+            channel.invokeMethod(method, null)
+        } catch (error: Throwable) {
+            // 发不出去不能阻断合成器回调：Dart 侧最多停在旧通路，不能在这里抛穿 JNI。
+            android.util.Log.w("GS3D", "surface event $method 发送失败: $error")
         }
     }
 
@@ -182,36 +204,41 @@ class MainActivity : FlutterActivity() {
             return
         }
         try {
-            detachPresentSurface()
+            releasePresentSurface()
             val producer = flutterEngine.renderer.createSurfaceProducer(
                 TextureRegistry.SurfaceLifecycle.resetInBackground,
             )
             producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
                 override fun onSurfaceCleanup() {
                     // 合成器丢弃了 Surface（如切后台）：引擎不得继续持有失效窗口。
-                    if (presentProducer === producer) detachPresentSurface()
+                    // 但只是「暂时失效」：producer / engine 必须留着，否则重挂无据可依。
+                    if (surface.producer === producer && surface.onSurfaceLost()) {
+                        clearEngineSurfaceBinding()
+                    }
+                    notifySurfaceEvent("onSurfaceLost")
                 }
 
                 override fun onSurfaceCreated() {
                     // 新 Surface 已就绪（resetInBackground 前后台切换）：重新附加。
-                    if (presentProducer === producer && presentEngine != 0L) {
+                    // 守卫改成状态机的资格判据：旧写法靠 `presentProducer === producer`
+                    // 而自己把 presentProducer 置空过 → 这个分支永远进不来。
+                    if (surface.onSurfaceRestored()) {
                         reattachCurrentSurface()
                     }
+                    notifySurfaceEvent("onSurfaceRestored")
                 }
             })
             producer.setSize(width, height)
-            val surface = producer.getSurface()
+            val surfaceObj = producer.getSurface()
                 ?: throw IllegalStateException("SurfaceProducer 未提供 Surface")
-            val attach = nativeAttachSurface(engine, surface, width, height)
+            val attach = nativeAttachSurface(engine, surfaceObj, width, height)
             if (attach != 0) {
                 producer.release()
                 result.error("attach_failed", "引擎附加 Surface 失败 (rc=$attach)", attach)
                 return
             }
-            presentProducer = producer
-            presentEngine = engine
-            presentWidth = width
-            presentHeight = height
+            // 只有 native 真的附加成功才登记（清单第 3 项的提交时机）。
+            surface.commitAttach(producer, engine, width, height)
             result.success(
                 mapOf(
                     "textureId" to producer.id(),
@@ -220,7 +247,7 @@ class MainActivity : FlutterActivity() {
                 ),
             )
         } catch (error: Throwable) {
-            detachPresentSurface()
+            releasePresentSurface()
             result.error("surface_unavailable", error.message, null)
         }
     }
@@ -246,23 +273,24 @@ class MainActivity : FlutterActivity() {
             result.error("invalid_resize_args", "尺寸无效", null)
             return
         }
-        val producer = presentProducer
+        val producer = surface.producer
         if (producer == null) {
             result.error("no_surface", "当前没有纹理通路", null)
             return
         }
-        if (width == presentWidth && height == presentHeight) {
+        // 同尺寸且 Surface 有效才算“已完成”。失效期间的同尺寸请求是重挂机会，
+        // 不是已完成（清单第 3 项：旧写法把失败当成功留下，同尺寸永不重试）。
+        if (surface.isSameSize(width, height)) {
             result.success(mapOf("width" to width, "height" to height))
             return
         }
         try {
             producer.setSize(width, height)
-            presentWidth = width
-            presentHeight = height
-            val surface = producer.getSurface()
+            val surfaceObj = producer.getSurface()
                 ?: throw IllegalStateException("SurfaceProducer 未提供 Surface")
-            val attach = nativeAttachSurface(presentEngine, surface, width, height)
+            val attach = nativeAttachSurface(surface.engine, surfaceObj, width, height)
             if (attach != 0) {
+                // 不提交尺寸：引擎还在用旧交换链，记下新尺寸就是谎报。
                 result.error(
                     "attach_failed",
                     "引擎重新附加 Surface 失败 (rc=$attach)",
@@ -270,6 +298,7 @@ class MainActivity : FlutterActivity() {
                 )
                 return
             }
+            surface.commitResize(width, height)
             result.success(mapOf("width" to width, "height" to height))
         } catch (error: Throwable) {
             result.error("surface_resize_failed", error.message, null)
@@ -277,30 +306,56 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun reattachCurrentSurface() {
-        val producer = presentProducer ?: return
-        if (presentEngine == 0L) return
+        val producer = surface.producer ?: return
+        if (surface.engine == 0L) return
         try {
-            val surface = producer.getSurface() ?: return
-            nativeAttachSurface(presentEngine, surface, presentWidth, presentHeight)
-        } catch (_: Throwable) {
-            // 重新附加失败：保持已清空的状态，下一次 attach 会重试。
+            val surfaceObj = producer.getSurface() ?: return
+            val attach = nativeAttachSurface(
+                surface.engine,
+                surfaceObj,
+                surface.width,
+                surface.height,
+            )
+            if (attach == 0) {
+                // 只有真重挂成功才宣布 Surface 有效；否则保持失效态，
+                // 下一次 created / resize 仍是机会（不是“静默当成功”）。
+                surface.commitReattach()
+            } else {
+                android.util.Log.w("GS3D", "重挂 Surface 失败 rc=$attach，保持失效态等下次机会")
+            }
+        } catch (error: Throwable) {
+            // 重新附加失败：保持失效状态，下一次 attach 会重试。
+            android.util.Log.w("GS3D", "重挂 Surface 异常: $error")
         }
     }
 
-    /** 释放纹理通路；幂等，可在任意线程调用。 */
-    private fun detachPresentSurface() {
-        val producer = presentProducer ?: return
-        presentProducer = null
-        if (presentEngine != 0L) {
+    /** 只解除引擎侧的窗口绑定，**不**丢纹理对象（暂时失效用）。 */
+    private fun clearEngineSurfaceBinding() {
+        val engine = surface.engine
+        if (engine == 0L) return
+        try {
+            nativeClearSurface(engine)
+        } catch (_: Throwable) {
+            // 引擎可能已释放；状态机仍保持失效，不会继续 present。
+        }
+    }
+
+    /**
+     * 最终释放：解绑引擎 + 交还纹理对象给 Flutter 回收。幂等，可在任意线程调用。
+     *
+     * 与“暂时失效”的区别就在要不要 `producer.release()`：
+     * 后台切换时纹理还要用来重挂，绝不能在这里释放。
+     */
+    private fun releasePresentSurface() {
+        val engine = surface.engine
+        val producer = surface.release() ?: return
+        if (engine != 0L) {
             try {
-                nativeClearSurface(presentEngine)
+                nativeClearSurface(engine)
             } catch (_: Throwable) {
                 // 引擎可能已释放；纹理仍需回收。
             }
         }
-        presentEngine = 0L
-        presentWidth = 0
-        presentHeight = 0
         try {
             producer.release()
         } catch (_: Throwable) {
@@ -465,7 +520,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         // 活动销毁前释放纹理通路：避免引擎持有已失效的 ANativeWindow。
-        detachPresentSurface()
+        surfaceChannel = null
+        releasePresentSurface()
         super.onDestroy()
     }
 
