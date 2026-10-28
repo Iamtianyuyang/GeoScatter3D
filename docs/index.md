@@ -1,7 +1,7 @@
 # 文档地图
 
-> 覆盖依据：`find docs -name '*.md'` 去掉本页后实得 **16** 个文件，本表逐条
-> 列出，计数对账 = 当前有效 11 + 仅历史 5 = 16。
+> 覆盖依据：`find docs -name '*.md'` 去掉本页后实得 **17** 个文件，本表逐条
+> 列出，计数对账 = 当前有效 12 + 仅历史 5 = 17。
 - **代码布局（2026-10-26 起）**：原生内核在 `native/include/` 与 `native/src/`；文档与规格
   中若出现裸 `src/`、`include/`，除标注为历史的段落外，一律指 `native/` 下对应目录。
 
@@ -19,7 +19,7 @@
 - 标 **仅历史** 的文件是裁决与事故记录，**不得当作规格或指令**执行。
 - `docs/agents/` 整目录属于已移除的 Multica / superpowers 工作流时代。
 
-## 当前有效（12）
+## 当前有效（13）
 
 | 文档 | 行数 | 状态 | 依据 / 本轮处置 |
 |---|---|---|---|
@@ -32,6 +32,7 @@
 | [`docs/donors/render-readback-and-present.md`](donors/render-readback-and-present.md) | — | **当前有效** | 呈现/回读通路的外部方案调研与瓶颈记录：两个已修瓶颈的实测证据、候选判决（VMA/Tracy/vkgs 可用或暂缓；GPL/LGPL/AGPL 因许可不兼容排除）、桌面零拷贝被 Flutter embedder 类型集合卡住的事实、剩余排序与复现命令 |
 | [`docs/performance-criteria.md`](docs/performance-criteria.md) | 180 | **当前有效** | 性能优化唯一判据页：保留门槛（交错 ≥3 次、运行时中位 ≥5%、内存/包体/构建 ≥3%、达不到即 revert）、仪表与重建方法（GS3D_BENCH 字段与采样旋钮、GS3D_LOD_TRACE、控制面真机量法）、每条保留优化的机器判据映射与负例、当前基线表、已被实测否证/按红线不动的路径、待决原生事实 E-001~E-003 |
 | [`docs/frontend-click-audit.md`](docs/frontend-click-audit.md) | 170 | **当前有效** | 前端逐控件点击审计：穷尽定义=运行时 widget 树枚举（62 元素 + 编译期门控 2）；四道穷尽性自检与双向差集；逐控件点击覆盖账目（每控件一个独立用例）；真引擎 25 项动作往返（哈希验真）；已修 D-101~D-106 与越界待决 X-101~X-107 全账；13 条仪表反模式（红的是仪表不是产品） |
+| [`docs/problem-audit-fixes.md`](docs/problem-audit-fixes.md) | 91 | **当前有效** | 问题清单（2026-10-27）集中修复记录：七项逐条「核实结论 / 实测根因 / 常驻判据 / 负例 / 设备证据」，清单描述与实测不符的 7 处修正，本轮我自己犯的 5 类错（含用 git checkout 滚掉未提交修复、把仪表没生效当成产品结论、判据在负例下不红即判据有缺陷），等用户裁决的两件事（4 张像素基线与 jniLibs 两颗陈旧 so），以及 10 层判据索引 |
 | [`docs/operations.md`](docs/operations.md) | 548 | **当前有效** | 构建/运行/控制面/MCP/进程善后；§3 加"哪个宿主是活的"横幅、§5 重写、§6 出处改指现状 |
 | [`docs/spec/gs3d-format.md`](docs/spec/gs3d-format.md) | 272 | **当前有效** | GS3D / LOD / Tile 二进制格式规范，被格式测试与多处文档交叉引用 |
 | [`docs/spec/vulkan-core.md`](docs/spec/vulkan-core.md) | 162 | **当前有效** | Vulkan 核心分层规范；"窗口呈现层"段已改为该类已删除、边界规则继续有效 |
