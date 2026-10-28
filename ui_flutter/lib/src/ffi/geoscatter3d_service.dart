@@ -262,10 +262,10 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     final hasData = diagnostics['has_dataset'];
     if (hasData == false) return '未加载';
     final path = _datasetPath;
-    if (path != null) return _baseName(path);
+    if (path != null) return baseName(path);
     // 视口里确实有点云，但不是本 UI 装载的（TCP / MCP 加载），如实说明。
     return kBenchDatasetPath.isNotEmpty
-        ? _baseName(kBenchDatasetPath)
+        ? baseName(kBenchDatasetPath)
         : (_bootLoadedSample ? '内置示例' : '外部加载（名称未知）');
   }
 
@@ -803,12 +803,29 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     }
   }
 
-  static String _baseName(String path) {
-    final normalized = path.replaceAll(r'', '/');
-    final index = normalized.lastIndexOf('/');
-    final name = index >= 0 ? normalized.substring(index + 1) : normalized;
-    return name.isEmpty ? path : name;
+  /// 从路径里取文件名，**同时**支持 `\`（Windows）与 `/`（POSIX）。
+  ///
+  /// 这里曾经写成 `path.replaceAll(r'', '/')`：空模式在**每两个字符之间**都匹配，
+  /// 于是 `C:\data\demo.gs3d` 变成 `/C/:/\/d/a/t/a/...`，插完必然以 `/` 结尾，
+  /// `lastIndexOf('/')` 落在末尾 → 名字是空串 → 旧代码回退返回**整条原始路径**，
+  /// 数据集标签因此永远显示完整路径（清单第 4 项）。
+  ///
+  /// 作者本意几乎肯定是 `r'\'`——但 `r'\'` 在 Dart 里是**未终止的字符串**（编译不过），
+  /// 于是很可能是被“改成能编译”的 `r''`，把编译错误换成了静默语义错误。
+  /// 分隔符一律用字符类 `[\\/]` 表达，不要再靠 raw 字符串里的反斜杠。
+  @visibleForTesting
+  static String baseName(String path) {
+    final index = path.lastIndexOf(_pathSeparatorPattern);
+    if (index < 0) return path; // 没有分隔符：本身就是名字（包含空串）
+    final name = path.substring(index + 1);
+    if (name.isNotEmpty) return name;
+    // 尾部分隔符（`C:\data\subdir\`）：退回上一段，取目录名而不是显示整条路径。
+    final parent = path.substring(0, index);
+    return parent.isEmpty ? path : baseName(parent);
   }
+
+  /// Windows 与 POSIX 两种分隔符（见 [baseName]）。
+  static final RegExp _pathSeparatorPattern = RegExp(r'[\\/]');
 
   /// 递归找第一个非有限数值（数组参数如 `camera.look_at.position` 也要拦住）。
   static String? _firstNonFinite(Map<String, Object?> params) {
