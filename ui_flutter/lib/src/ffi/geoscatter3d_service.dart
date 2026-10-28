@@ -91,6 +91,11 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   ui.Size? _viewportLogical;
   PointPick? _pickedPoint;
   ui.Offset? _pickMarker;
+  /// 命中序号：同一个屏幕位置重复命中也要能让标记**重播**（清单第 6 项）。
+  ///
+  /// key 只编坐标时，原位第二次点命中拿到同一个元素，
+  /// `TweenAnimationBuilder` 不会重新开始，用户看不到“我刚才点到了”的反馈。
+  int _pickMarkerSerial = 0;
   RegionStats? _regionStats;
   final FrameTelemetry _telemetry = FrameTelemetry(
     presentRefreshTicks: kPresentTelemetryTicks,
@@ -160,7 +165,11 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         // 未命中是正常结果：hit=false、point=null，不能当错误显示。
         _pickedPoint = PointPick.fromState(outcome.state);
         // 标记只跟随命中；位置保持逻辑像素，widget 侧不再换算。
-        _pickMarker = _pickedPoint!.hit ? logicalPosition : null;
+        final hit = _pickedPoint!.hit;
+        _pickMarker = hit ? logicalPosition : null;
+        // 每次命中都是一个新事件（哪怕坐标完全相同）→ 序号单调前进，
+        // widget 侧的 key 因此变化，动画才会重播。
+        if (hit) _pickMarkerSerial++;
       } else {
         _pickMarker = null;
         _pickedPoint = PointPick.failed(
@@ -178,6 +187,22 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
 
   @override
   ui.Offset? get pickMarker => _pickMarker;
+
+  @override
+  int get pickMarkerSerial => _pickMarkerSerial;
+
+  /// 让**屏幕坐标系的拾取标记**失效（保留面板里的坐标读数）。
+  ///
+  /// 标记是“当时那次命中在屏幕上的位置”：相机一动、数据集一换，那个屏幕位置
+  /// 就不再指向命中的点，继续画就是冒充当前命中点（清单第 6 项）。
+  /// 而世界坐标读数仍然有效，所以不能误用 [clearPick] 把两者一起抹掉。
+  @override
+  void invalidatePickMarker() {
+    if (_pickMarker == null) return; // 没标记就不制造无意义的重建
+    setStateLike(() {
+      _pickMarker = null;
+    });
+  }
 
   @override
   void measureRegion({
@@ -481,16 +506,37 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   void _refreshDiagnosticsSnapshot(Gs3dEngine engine) {
     final snapshot = engine.diagnostics;
     if (snapshot.isEmpty) return;
-    _diagnostics = Map<String, Object?>.of(snapshot);
+    _adoptDiagnostics(snapshot);
     _applyLodSummary(snapshot);
     _debugStats = _formatDebugStats(snapshot['lod']);
+  }
+
+  /// 采纳一份新的诊断快照；**数据集身份变了**就让屏幕上的拾取标记失效。
+  ///
+  /// 身份取自原生（dataset_kind / dataset_name / has_dataset），因此外部进程
+  /// （TCP/MCP）换数据也能触发；不需要按动作名分支（R2）。
+  void _adoptDiagnostics(Map<String, dynamic> next) {
+    final previous = _diagnostics;
+    _diagnostics = Map<String, Object?>.of(next);
+    if (_pickMarker != null && _datasetIdentityDiffers(previous, next)) {
+      _pickMarker = null;
+    }
+  }
+
+  static bool _datasetIdentityDiffers(Map previous, Map next) {
+    // 旧快照根本没带身份键（引的是旧 DLL）时不能把“没键”当成“换了数据”。
+    if (next['dataset_kind'] == null && next['dataset_name'] == null) return false;
+    bool has(Map m) => (m['has_dataset'] ?? m['ready']) == true;
+    return previous['dataset_kind'] != next['dataset_kind'] ||
+        previous['dataset_name'] != next['dataset_name'] ||
+        has(previous) != has(next);
   }
 
   /// 从一份已取回的诊断 JSON 刷新遥测（present 模式下每 30 tick 调一次）。
   void _applyDiagnostics(Map<String, dynamic> diagnostics) {
     if (diagnostics.isEmpty) return;
     // 整份快照缓存下来：检查器读 [diagnostics]，绝不在 build() 里调 FFI（R1）。
-    _diagnostics = Map<String, Object?>.of(diagnostics);
+    _adoptDiagnostics(diagnostics);
     _applyLodSummary(diagnostics);
     _debugStats = _formatDebugStats(diagnostics['lod']);
     final lod = diagnostics['lod'];

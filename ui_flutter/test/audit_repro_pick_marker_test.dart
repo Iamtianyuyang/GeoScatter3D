@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ui_flutter/src/presentation/viewport_controller.dart';
+import 'package:ui_flutter/src/widgets/viewport_canvas.dart';
 
 import 'support/fake_viewport.dart';
 import 'support/native_like.dart';
@@ -113,5 +114,54 @@ void main() {
           'key 只编码坐标，原位重复命中拿到同一个 key → 同一个元素、动画不重播，'
           '用户看不到「我刚才点到了」的反馈。必须由命中序号驱动。',
     );
+  });
+
+  testWidgets('相机交互后，旧屏幕位置不得残留标记', (tester) async {
+    final service = await shellWithPick(tester);
+    expect(service.pickMarker, isNotNull, reason: '前置：已命中并有标记');
+
+    // 真手势：在 viewport_gestures 上拖一段（走 onScaleUpdate → camera.input）。
+    await tester.drag(
+      find.byKey(const ValueKey('viewport_gestures')),
+      const Offset(60, 24),
+    );
+    await tester.pump();
+    expect(
+      service.pickMarker,
+      isNull,
+      reason: '视角已变，旧屏幕位置不再指向那个点，标记必须失效',
+    );
+    expect(stillPainted(tester), isFalse, reason: '画面上也不得再残留标记');
+    // 坐标读数是世界坐标，仍然有效：不能连它一起抹掉。
+    expect(
+      service.pickedPoint?.hit,
+      isTrue,
+      reason: 'invalidatePickMarker 只抹屏幕标记，面板读数必须保留',
+    );
+  });
+
+  testWidgets('数据集身份变化走同一个失效入口', (tester) async {
+    final service = await shellWithPick(tester);
+    expect(service.pickMarker, isNotNull);
+
+    service.invalidatePickMarker();
+    await tester.pump();
+    expect(service.pickMarker, isNull);
+    expect(stillPainted(tester), isFalse);
+  });
+
+  test('闪现曲线本身：两端必须为 0，峰值处必须满不透明', () {
+    expect(pickMarkerOpacity(0.0), 0.0, reason: '开始前不可见');
+    expect(pickMarkerOpacity(0.35), closeTo(1.0, 1e-9), reason: '峰值满不透明');
+    expect(pickMarkerOpacity(0.5), closeTo(0.7692307692, 1e-6));
+    expect(pickMarkerOpacity(1.0), 0.0, reason: '终点必须淡出，不能停在 1');
+    expect(pickMarkerOpacity(double.nan), 0.0, reason: '非有限输入不得泄漏到渲染');
+    for (final t in <double>[0.0, 0.2, 0.35, 0.7, 1.0]) {
+      expect(
+        pickMarkerOpacity(t),
+        inInclusiveRange(0.0, 1.0),
+        reason: 'opacity 越界会让 RenderOpacity 直接抛异常',
+      );
+    }
   });
 }

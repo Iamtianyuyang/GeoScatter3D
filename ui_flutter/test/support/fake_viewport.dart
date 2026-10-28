@@ -147,12 +147,26 @@ class FakeViewport extends ChangeNotifier implements ViewportController {
     pickedPoint = outcome.ok
         ? PointPick.fromState(outcome.state)
         : PointPick.failed(outcome.message ?? outcome.code ?? '拾取失败');
-    pickMarker = pickedPoint?.hit == true ? logicalPosition : null;
+    final hit = pickedPoint?.hit == true;
+    pickMarker = hit ? logicalPosition : null;
+    // 与真实服务同构：每次命中都是一个新事件，序号单调前进。
+    if (hit) pickMarkerSerial++;
     notifyListeners();
   }
 
   @override
   ui.Offset? pickMarker;
+
+  @override
+  int pickMarkerSerial = 0;
+
+  /// 与真实服务同构：只抹掉屏幕标记，保留坐标读数。
+  @override
+  void invalidatePickMarker() {
+    if (pickMarker == null) return;
+    pickMarker = null;
+    notifyListeners();
+  }
 
   @override
   void clearPick() {

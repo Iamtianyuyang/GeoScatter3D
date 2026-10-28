@@ -126,6 +126,16 @@ class _ViewportCanvasState extends State<ViewportCanvas>
     }
   }
 
+  /// 相机交互的统一入口：先让屏幕上的拾取标记失效，再下发手势。
+  ///
+  /// 标记记的是“当时那次命中的屏幕位置”，视角一变它就不再指向那个点
+  /// （清单第 6 项）。做成入口而不是在每处手势里各调一次 invalidate：
+  /// 后者靠人记得，新增一个相机入口就可能漏一个。
+  void _cameraInput([Map<String, double> values = const {}]) {
+    _service.invalidatePickMarker();
+    _action('camera.input', values);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _service.setPaused(state != AppLifecycleState.resumed);
@@ -218,9 +228,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
               child: Listener(
                 onPointerSignal: (event) {
                   if (event is PointerScrollEvent) {
-                    _action('camera.input', {
-                      'scrollY': -event.scrollDelta.dy / 40,
-                    });
+                    _cameraInput({'scrollY': -event.scrollDelta.dy / 40});
                   }
                 },
                 child: GestureDetector(
@@ -238,12 +246,12 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                   onScaleStart: (_) => _lastScale = 1,
                   onScaleUpdate: (details) {
                     if (details.pointerCount == 1) {
-                      _action('camera.input', {
+                      _cameraInput({
                         'rotDx': details.focalPointDelta.dx,
                         'rotDy': details.focalPointDelta.dy,
                       });
                     } else {
-                      _action('camera.input', {
+                      _cameraInput({
                         'panDx': details.focalPointDelta.dx,
                         'panDy': details.focalPointDelta.dy,
                         'scrollY': math.log(details.scale / _lastScale) * 10,
@@ -336,9 +344,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                   tooltip: '缩小',
                   icon: Icons.remove_rounded,
                   onPressed: canControl
-                      ? () => _action('camera.input', {
-                          'scrollY': -kDebugZoomStep,
-                        })
+                      ? () => _cameraInput({'scrollY': -kDebugZoomStep})
                       : null,
                 ),
                 SizedBox(width: tokens.sizes.fabGap),
@@ -347,8 +353,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                   tooltip: '放大',
                   icon: Icons.add_rounded,
                   onPressed: canControl
-                      ? () =>
-                            _action('camera.input', {'scrollY': kDebugZoomStep})
+                      ? () => _cameraInput({'scrollY': kDebugZoomStep})
                       : null,
                 ),
               ],
@@ -408,6 +413,21 @@ class _OwnedFrameState extends State<_OwnedFrame> {
   );
 }
 
+/// 拾取标记的不透明度曲线：前 35% 淡入，后 65% 淡出（设计稿 §4 的“短暂显现”）。
+///
+/// 抽成顶层纯函数是为了能逐点断言：旧实现直接把动画进度 `value` 当不透明度，
+/// `value` 终点是 1，于是标记淡入后**永远停在 1.0**（清单第 6 项）。
+/// 现在进、出两端都必须等于 0，峰值处必须满不透明。
+@visibleForTesting
+double pickMarkerOpacity(double progress) {
+  const peak = 0.35;
+  final t = progress.isFinite ? progress.clamp(0.0, 1.0) : 1.0;
+  if (t <= 0.0) return 0.0;
+  if (t >= 1.0) return 0.0;
+  if (t < peak) return (t / peak).clamp(0.0, 1.0);
+  return ((1 - t) / (1 - peak)).clamp(0.0, 1.0);
+}
+
 /// 拾取命中标记（稿 §4「点拾取命中：视口局部点标记短暂显现」150-220ms）。
 ///
 /// 它只是 [ViewportController.pickMarker] 的投影：没有命中就没有任何东西，
@@ -432,15 +452,19 @@ class _PickMarker extends StatelessWidget {
             top: marker.dy - diameter / 2,
             child: RepaintBoundary(
               child: TweenAnimationBuilder<double>(
-                // 每次命中都重放一遍（key 跟着位置变）。
+                // key 带**命中序号**：只编坐标时，原位重复命中拿到同一个 key、
+                // 同一个元素，动画不会重播（清单第 6 项）。
                 key: ValueKey(
-                  'pick_marker_${marker.dx.round()}_${marker.dy.round()}',
+                  'pick_marker_${service.pickMarkerSerial}'
+                  '_${marker.dx.round()}_${marker.dy.round()}',
                 ),
                 tween: Tween<double>(begin: 0, end: 1),
                 duration: resolveMotion(context, tokens.motion.flash),
                 curve: tokens.motion.standard,
                 builder: (context, value, child) => Opacity(
-                  opacity: value.clamp(0.0, 1.0),
+                  // 设稿 §4 要的是“短暂显现”（150-220ms 一闪）；
+                  // 旧实现直接把 value 当不透明度 → 淡入到 1 后永久停留。
+                  opacity: pickMarkerOpacity(value),
                   child: Transform.scale(
                     scale: 1.6 - 0.6 * value,
                     child: child,

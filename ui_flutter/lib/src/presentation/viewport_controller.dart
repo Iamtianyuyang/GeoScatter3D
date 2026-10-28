@@ -95,6 +95,16 @@ abstract class ViewportController implements Listenable {
   /// 自己再除一次 dpr 就会出现"150% 缩放下标记偏了"。null = 没有可显示的命中。
   ui.Offset? get pickMarker;
 
+  /// 命中序号（每命中一次 +1）。标记动画的 key 用它：只编坐标的话，
+  /// 同一位置重复命中拿到同一个 key → 同一个元素 → 动画不重播（清单第 6 项）。
+  int get pickMarkerSerial;
+
+  /// 让**屏幕坐标系**的拾取标记失效，但保留面板里的坐标读数。
+  ///
+  /// 相机一动、数据集一换，那个屏幕位置就不再指向命中的点；
+  /// 而世界坐标读数仍然有效，所以不能用 [clearPick] 把两者一起抹掉。
+  void invalidatePickMarker();
+
   void clearPick();
 
   /// 世界 XY 矩形统计 -> `measure.region_stats`。

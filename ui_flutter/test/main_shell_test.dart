@@ -545,8 +545,16 @@ void main() {
     expect(picks.single.params['x'], 900);
     expect(picks.single.params['y'], 400);
     // 命中后视口上要有标记，位置是逻辑像素（服务负责换算，widget 不再乘 dpr）。
+    // key 必须带**命中序号**（`pick_marker_<serial>_<x>_<y>`，清单第 6 项：
+    // 只编坐标时原位重复命中不会重播）。这里用正则而不是写死旧格式：
+    // 既钉住位置，也钉住“序号段存在”，退回旧 key 同样会红。
     expect(
-      find.byKey(const ValueKey('pick_marker_900_400')),
+      find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            RegExp(r'^pick_marker_\d+_900_400$')
+                .hasMatch((w.key! as ValueKey<String>).value),
+      ),
       findsOneWidget,
       reason: '稿 §4：命中 → 视口局部标记短暂显现（flash 150-220ms）',
     );
