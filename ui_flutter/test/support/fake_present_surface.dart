@@ -35,13 +35,25 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
   final StreamController<bool> surfaceEvents =
       StreamController<bool>.broadcast();
 
-  void emitSurfaceLost() => surfaceEvents.add(false);
+  void emitSurfaceLost() {
+    callLog.add('surface-lost');
+    surfaceEvents.add(false);
+  }
 
-  void emitSurfaceRestored() => surfaceEvents.add(true);
+  void emitSurfaceRestored() {
+    callLog.add('surface-restored');
+    surfaceEvents.add(true);
+  }
 
   int attachCount = 0;
   int resizeCount = 0;
   int detachCount = 0;
+
+  /// **有序**调用流水（不只是计数器）：呈现生命周期是时序问题，
+  /// 「做了几次」看不出「顺序对不对」。格式固定为
+  /// `attach(WxH)` / `attach-pending` / `attach->id` / `resize(WxH)` /
+  /// `resize-fail` / `detach(id)` / `surface-lost` / `surface-restored`。
+  final List<String> callLog = <String>[];
   final List<int> engineHandles = [];
   final List<(int, int)> attachSizes = [];
   final List<(int, int)> resizeSizes = [];
@@ -56,11 +68,23 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
     attachCount++;
     engineHandles.add(engineHandle);
     if (failAttach) {
+      callLog.add('attach-fail');
       throw StateError('surface fixture unavailable');
     }
-    if (unsupported) return null;
+    if (unsupported) {
+      callLog.add('attach-unsupported');
+      return null;
+    }
     attachSizes.add((width, height));
-    if (deferAttach) return attachGate.future;
+    callLog.add('attach(${width}x$height)');
+    if (deferAttach) {
+      callLog.add('attach-pending');
+      return attachGate.future.then((value) {
+        callLog.add('attach->$value');
+        return value;
+      });
+    }
+    callLog.add('attach->$textureId');
     return textureId;
   }
 
@@ -72,7 +96,9 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
   }) async {
     resizeCount++;
     resizeSizes.add((width, height));
+    callLog.add('resize(${width}x$height)');
     if (failResize) {
+      callLog.add('resize-fail');
       throw StateError('surface resize fixture failure');
     }
   }
@@ -81,7 +107,9 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
   Future<void> detach({required int textureId}) async {
     detachCount++;
     detachedTextureId = textureId;
+    callLog.add('detach($textureId)');
     if (failDetach) {
+      callLog.add('detach-fail');
       throw StateError('surface detach fixture failure');
     }
   }

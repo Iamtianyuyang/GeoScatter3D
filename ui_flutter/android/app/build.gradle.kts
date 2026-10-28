@@ -63,6 +63,12 @@ android {
     }
 }
 
+dependencies {
+    // JVM 侧单测（清单 task-2 可测化点）：只用本地已缓存的 4.12，
+    // 4.13.2 不在缓存里，离线环境会直接解析失败。
+    testImplementation("junit:junit:4.12")
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
