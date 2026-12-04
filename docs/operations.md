@@ -1,5 +1,10 @@
 # GeoScatter3D 操作手册（能力清单 / 构建运行 / 程序化驱动 / 进程善后 / 红线）
 
+> 权威范围（2026-12-04）：本文是**构建、运行、控制面、MCP 接入与进程善后**的
+> 操作权威。§1、§3.2 等标注 **历史** 的段落只作背景，不得当作现状或指令；
+> 工程流程与门禁细节见 [`engineering.md`](engineering.md)，红线见
+> [`../AGENTS.md`](../AGENTS.md)。
+
 > 迁移说明（2026-09-08）：本文含历史 C++ 界面操作记录。当前 Flutter 欢迎页、F5 与后端验收以 [接入记录](flutter-integration-audit.md) 为准；旧 docking、多平台窗口和布局 ini 操作已不适用。
 
 > 本手册面向新加入的智能体与人类开发者：不读历史对话，只看本文档 +
@@ -64,39 +69,38 @@
 | `kInstrumentAmber` (3) | `instrument-amber` | 仪器 · 琥珀测绘 | 深 | — |
 | `kHighContrastLight` (4) | `high-contrast` | 高对比 · 浅色测绘 | 浅 | — |
 
-**覆盖链（优先级从低到高）**：代码默认 `kCarbonBlueDark`（深色）→
-`config/viewer.toml [window] theme = "carbon-blue"`（浅色，仓库默认配置
-实际生效值）→ 用户偏好 `preferences.toml [ui] theme`（运行期改动，最高优先）。
-因此**「默认主题」要分两层说**：代码默认深色，默认配置生效浅色。
+**覆盖链（C++ 主题元数据，供引擎/旧 viewer 使用）**：代码默认 `kCarbonBlueDark`
+（深色）→ `config/viewer.toml [window] theme = "carbon-blue"`（浅色，仓库默认
+配置值）→ 用户偏好 `preferences.toml [ui] theme`。**当前 Flutter 界面不消费
+这条链**：它使用 `AppTokens.dark` / `AppTokens.light` 两套令牌，默认跟随系统
+亮度（`ThemeMode.system`），顶栏按钮切换；主题选择不落盘。因此“默认主题”在
+Flutter 端由系统决定，与 `viewer.toml` 的取值无关。
 
-- **切换入口（历史）**：原为 ImGui 菜单 视图→主题（`AppChrome.cpp`
-  `draw_theme_menu`，5 套全列），该文件已删除。当前 Dart 侧固定使用
-  `AppTokens.dark`（`ui_flutter/lib/main.dart`），**没有运行期主题切换 UI**；
-  仍可用的是 A 组控制面组件 `menu.view.theme`（`native/src/control/MenuComponents.cpp:131`）
-  与配置文件取值；
-  运行期切换写入 `%APPDATA%\geoscatter3d\preferences.toml` / Linux
-  `user_config_directory()/preferences.toml`（`native/src/app/config/UserPreferences.cpp:19`：Windows 为 `%APPDATA%\geoscatter3d\`，POSIX 为 `~/.config/geoscatter3d/`，可用 `GS3D_USER_CONFIG_DIR` 覆盖） 的 `[ui]` 段，不回写 `viewer.toml`。
-- 控制面 `menu.view.theme` 的 `set_value` 按 `value % 4` 归一
-  （`native/src/control/MenuComponents.cpp`），**只能到达主题 0-3，高对比 (4) 不可达**
-  —— 已知边界，驱动时注意。
+- **切换入口（现状）**：顶栏主题按钮（key `theme_mode_toggle`）→
+  `AppThemeController.toggle`（`ui_flutter/lib/src/theme/app_theme.dart`）。
+- **历史**：ImGui 菜单 视图→主题（`AppChrome.cpp` / `draw_theme_menu`）、
+  A 组控制面 `menu.view.theme`（`set_value` 曾按 `value % 4` 归一，只能到
+  主题 0-3）与旧 viewer 的 `preferences.toml` 运行期写入，均已随旧前端/组件
+  通道删除。`UserPreferences`（`native/src/app/config/UserPreferences.cpp`）
+  仍保留给旧接口使用。
 
-### 1.3 面板清单：8 张（注册表是唯一事实来源）
+### 1.3 面板清单：8 张（历史元数据；控制面反射已删除）
 
-`native/include/ui/PanelRegistry.hpp`（`kPanelRegistry`，菜单「窗口」/ Ctrl+P 命令面板 /
-默认布局构建共用），控制面 `panel.*` 组件与 UI 绘制读取同一份
-`AppState::panels`（构造上保证一致，`native/tests/ComponentRegistryTests.cpp` 强制
-1:1 覆盖）：
+> 2026-10：控制面 `panel.*` 组件、`ComponentRegistry` 与 `ComponentRegistryTests`
+> 已删除（生产进程从未注册它们）。下表只保留 `native/include/ui/PanelRegistry.hpp`
+> 的 UI 元数据与历史布局信息；现行界面全在 Flutter 侧，面板可见性由 widget 自己
+> 管理，不再经控制面反射。
 
 | PanelId | 控制面 id | 名称 | 默认可见 | 现状载体 / 历史实现 |
 |---|---|---|---|---|
-| `kDataset` | `panel.dataset` | 项目 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.dataset` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kRenderSettings` | `panel.render_settings` | 属性 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.render_settings` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kNavigationMap` | `panel.navigation_map` | 导航图 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.navigation_map` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kMeasurement` | `panel.measurement` | 测量 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.measurement` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kRegionStats` | `panel.region_stats` | 区域统计 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.region_stats` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kPerformance` | `panel.performance` | 性能（帧率/流式诊断） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.performance` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kTileInspector` | `panel.tile_inspector` | 瓦片（调试） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.tile_inspector` 反射）；**历史**：ImGui 绘制文件已删除 |
-| `kLodView` | `panel.lod_view` | 细节层级（调试） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）与 `native/src/control/PanelComponents.cpp`（`panel.lod_view` 反射）；**历史**：ImGui 绘制文件已删除 |
+| `kDataset` | `panel.dataset` | 项目 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kRenderSettings` | `panel.render_settings` | 属性 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kNavigationMap` | `panel.navigation_map` | 导航图 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kMeasurement` | `panel.measurement` | 测量 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kRegionStats` | `panel.region_stats` | 区域统计 | 开 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kPerformance` | `panel.performance` | 性能（帧率/流式诊断） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kTileInspector` | `panel.tile_inspector` | 瓦片（调试） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
+| `kLodView` | `panel.lod_view` | 细节层级（调试） | 关 | **现状**：`native/include/ui/PanelRegistry.hpp`（PanelId + 名称/说明）（控制面反射已删除）；**历史**：ImGui 绘制文件已删除 |
 
 默认可见性定义：`AppState.hpp` `PanelVisibilityState`（业务面板开、性能/调试面板关，
 TIA-92 决策）。日志面板已下线，不在注册表中。
@@ -113,7 +117,8 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
   「恢复默认工作区」走 `restore_default_workspace`。
 - 每个视图独立相机与输入；「联动相机」布尔组（`RenderViewState.camera_linked`）
   同步组传播；隐藏标签页/独立窗口之外不渲染（性能优化之一）。
-- 控制面组件 `viewport.main` 只读暴露活动视口状态（fps/点数/尺寸/相机位置等）。
+- **历史**：控制面组件 `viewport.main` 曾只读暴露活动视口状态；组件通道已删除，
+  视口读数改由 `diagnostics.get` 动作提供。
 
 ## 2. 模块架构
 
@@ -124,7 +129,7 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 | `native/src/app/` | 配置解析、AppState 投影、数据集会话、tile 提交、测量与偏好持久化 | `AppConfig.cpp` + `config/*`（TOML 校验/投影）、`session/TileLoadCommit.cpp`、`systems/MeasurementManager.cpp`（旧 `ViewerApp.cpp` 主循环与 `ViewerAppControlPlane.cpp` 已删除） |
 | `native/src/render/` | Vulkan 资源所有权与绘制 | `VulkanContext` / `VulkanLogicalDevice` / `VulkanRenderPass` / `VulkanFramebuffer`、`PointCloud{Gpu,LodGpu,TileGpu}`、`PointPipeline`、`OffscreenFramebuffer[N]`、`ViewportManager`、`PresentSurface`（旧 `VulkanSwapchain` / `VulkanRenderer` 已删除） |
 | `native/src/ui/` | **无 GUI 依赖的 UI 元数据 / 注册表**（界面绘制已随 ImGui 前端删除，前台由 Flutter 承担） | 实测现存：`WorkspaceManager.cpp`、`color/{Theme,ThemeRegistry}.cpp`、`layouts/{LayoutMetrics,LayoutRegistry}.cpp` 与同名头文件（`native/include/ui/` 另有 `PanelRegistry.hpp`、`ViewportCanvas.hpp`）。**已删除**：`UiRoot.cpp`、`ImGuiLayer.cpp`、`AppChrome.cpp`、`panels/`、`canvas/`、`styling/`、`UiFonts.hpp` |
-| `native/src/control/` | 控制面：TCP + JSON-RPC 2.0 服务器线程、组件注册表 | `ControlPlane.cpp`（`poll()` 帧边界分发）、`ComponentRegistry.cpp`、`Panel/Menu/Toolbar/Status/Overlay/Gizmo/CanvasComponents.cpp` |
+| `native/src/control/` | 控制面：TCP + JSON-RPC 2.0 服务器线程、动作分发 | `ControlPlane.cpp`（`poll()` 帧边界分发）、`JsonRpc.cpp`、`Base64.cpp`（2026-10 删除组件注册表与 Panel/Menu/Toolbar 组件） |
 | `native/src/camera/` | 相机数学与多视口同步 | `ViewerCameraFrameSystem.cpp` 等（app 侧封装） |
 
 **依赖方向**：`platform`(GLFW) → `ui`(ImGui 生命周期与面板绘制) →
@@ -147,7 +152,7 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
    `apply_theme`）；
 5. 相机/渲染设置/快捷键/拾取等命令按 `UiActions` 执行；
 6. `frame_renderer.render()`：Vulkan 离屏渲染各视口 → `ImGui::Image` 呈现；
-   控制面 `screenshot` 在该帧 post_pass 读回并编码 PNG。
+   已注册动作 `frame.capture_png` 在该帧 post_pass 读回并编码 PNG。
 
 **约束**：UI 只产出命令（`UiActions`），状态单一来源是 `AppState`，主循环消费
 ——控制面与 UI 因此天然共享同一份真相。
@@ -163,6 +168,15 @@ TIA-92 决策）。日志面板已下线，不在注册表中。
 
 ### 3.1 完整命令
 
+> **现行命令（2026-12-04 实测）**：一键构建与测试。
+> ```powershell
+> git submodule update --init --recursive
+> ./scripts/build_flutter_windows.ps1 -Config Release
+> ctest --test-dir tmp/build-win -C Release --output-on-failure
+> ```
+> 下面的旧通用 CMake 命令仍可用于手工排查，但产物路径是 `tmp/build-win`
+> 而不是 `build`；Flutter 前端与部署请用上面的脚本。
+
 ```bash
 git submodule update --init --recursive
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release   # Windows 需加 -DCMAKE_TOOLCHAIN_FILE=<vcpkg toolchain>
@@ -171,7 +185,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 Windows 实测结果（2026-08-16，VS2026 + vcpkg，当时仍有原生 exe）：构建成功，
-`ctest` 当时 42/42。**现状（2026-10-26 实测）：ctest 35/35**——差出来的都是
+`ctest` 当时 42/42。**现状（2026-10-27 实测）：ctest 34/34**——差出来的都是
 GLFW viewer 用例（`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF`，且 `gs3d_app` 目标已移除
 
 ### 2.1 无头呈现吞吐卡点 `GeoScatter3D.RenderThroughput`
@@ -266,8 +280,8 @@ GS3D_BENCH frames=24 bytes=921600 drawn=43028 median_total_ms=0.219 median_gpu_m
 > Runner 通过 FFI 在进程内调用。它的控制面 + MCP/CLI 接入见 **4.5–4.9**，
 > 那部分命令已于 2026-10-26 在真机（RTX 4070）逐条实测。
 
-协议细节（传输、线程模型、错误码、`execute`/`toggle`/`set_value`/`click`
-语义、通知）以 `native/src/control/` 源码为准，本节给出可复制的
+协议细节（传输、线程模型、错误码、`actions.*` 语义、通知）以
+`native/src/control/` 源码为准，本节给出可复制的
 完整会话。**历史**：末句"控制面在查看器阶段生效、欢迎窗口阶段不监听"描述的是
 已删除的原生 viewer；当前宿主没有欢迎窗口，控制面只在设置了
 `GS3D_CONTROL_PORT`（或显式 `control_start`）时才监听。
@@ -291,7 +305,7 @@ GS3D_BENCH frames=24 bytes=921600 drawn=43028 median_total_ms=0.219 median_gpu_m
 ### 4.2 完整会话（Python，逐条实测；换行分隔 JSON，一行请求一行响应）
 
 ```python
-import json, socket, base64
+import json, socket
 
 s = socket.create_connection(("127.0.0.1", 12735), timeout=5)
 
@@ -306,59 +320,51 @@ def req(method, params=None, rid=1):
     return json.loads(buf.split(b"\n", 1)[0])
 
 print(req("ping", rid=1))                       # 健康检查 → "pong"
-print(req("list_components", rid=2))            # 自我发现，组件注册见 native/src/control/ComponentRegistry
-print(req("get_state", {"component": "panel.performance"}, rid=3))   # 查询面板可见性
-print(req("toggle", {"component": "panel.performance"}, rid=4))      # 切换性能面板
-print(req("get_state", {"component": "viewport.main"}, rid=5))       # 视口状态（fps/点数/尺寸）
-
-r = req("screenshot", rid=6)                    # 帧同步截图：必含处理帧效果
-open("shot.png", "wb").write(base64.b64decode(r["result"]["data"]))  # PNG, 画布区域
-
-print(req("set_value", {"component": "menu.view.theme", "value": 2}, rid=7))  # 切到深色主题
-print(req("quit", rid=8))                       # 干净退出 → {"ok": true}，进程下一帧结束
+print(req("actions.list", rid=2))               # 动作清单（名字/schema/bound）
+print(req("actions.invoke", {"action": "diagnostics.get"}, rid=3))   # 相机/渲染/视口/LOD 快照
+print(req("actions.invoke", {"action": "camera.gizmo_axis", "params": {"axis": 3}}, rid=4))
+print(req("actions.invoke", {"action": "frame.capture_png"}, rid=5)) # 视觉证据
 ```
 
-实测请求/响应片段（2026-08-16）：
+> 2026-10 清理：`list_components` / `get_state` / `execute` / `toggle` /
+> `click` / `set_value` / `screenshot` / `quit` **已从方法面删除**，现在一律
+> `-32601 method not found`。组件注册表在真实进程里从未被填充（Flutter 前端
+> 不消费它），`screenshot` 也从未注入过 capture 回调——留着只会让文档宣称
+> 29 个组件而实际返回空列表。语义动作只有 `actions.*` 一套，取证走
+> `frame.capture_png`。
+
+实测请求/响应片段（2026-10-27）：
 
 ```text
 → {"jsonrpc":"2.0","id":1,"method":"ping"}
 ← {"id":1,"jsonrpc":"2.0","result":"pong"}
-→ {"jsonrpc":"2.0","id":3,"method":"get_state","params":{"component":"panel.performance"}}
-← {"id":3,"jsonrpc":"2.0","result":{"id":"panel.performance","name":"性能","type":"panel","debug":false,"visible":false}}
-→ {"jsonrpc":"2.0","id":4,"method":"toggle","params":{"component":"panel.performance"}}
-← {"id":4,"jsonrpc":"2.0","result":{"id":"panel.performance","visible":true}}
-→ {"jsonrpc":"2.0","id":2,"method":"get_state","params":{"component":"viewport.main"}}
-← {"id":2,"jsonrpc":"2.0","result":{"active_viewport_index":0,"camera_position":"0.0, 0.0, 143.4","fps":872.5,"gpu_memory_bytes":1000,"height":929,"loaded_tiles":1,"pending_tiles":0,"viewport_count":4,"visible_points":25,"width":1328}}
-→ {"jsonrpc":"2.0","id":9,"method":"quit"}
-← {"id":9,"jsonrpc":"2.0","result":{"ok":true}}
-   （历史：当时应用日志收尾会打印 [PASS] ViewerApp finished.；
-      ViewerApp 与 quit 方法均已删除，现行收尾规范见 §5）
+→ {"jsonrpc":"2.0","id":2,"method":"actions.list"}
+← {"id":2,"jsonrpc":"2.0","result":{"ok":true,"actions":[{"name":"camera.input",...}]}}
+→ {"jsonrpc":"2.0","id":3,"method":"actions.invoke","params":{"action":"diagnostics.get"}}
+← {"id":3,"jsonrpc":"2.0","result":{"ok":true,"state":{...}}}
+→ {"jsonrpc":"2.0","id":4,"method":"actions.invoke","params":{"action":"camera.ghost"}}
+← {"id":4,"jsonrpc":"2.0","result":{"ok":false,"code":"unknown_action",...}}
 ```
 
 错误路径（实测）：
 
 ```text
-→ method "bogus_method"        ← error -32601 "method not found: bogus_method"
-→ get_state panel.nonexistent  ← error -32602 "unknown component: panel.nonexistent"
+→ method "bogus_method"          ← error -32601 "method not found: bogus_method"
+→ method "get_state"             ← error -32601 "method not found: get_state"
+→ actions.invoke {"axis":9}      ← result.ok=false, code="invalid_params"
 ```
 
 ### 4.3 驱动要点
 
+- 动作参数必须按 `actions.describe` 的 `params_schema` 给：越界值**拒绝**
+  （`invalid_params`），不夹取、不改写。变更类动作在 `state` 里回读提交后的值。
 - **历史**：`screenshot` 曾返回整个窗口完整客户区（swapchain 全幅回读，
   `offset={0,0}`、extent=swapchain extent，实现为已删除的
-  `ViewerAppScreenshot.cpp:request_control_capture`）。当前宿主注入空
-  `CaptureCallbacks`，该方法返回 `-32000`；现行取证走 `frame.capture_png`。
-  PNG Base64；宽高=实际渲染分辨率（如 1280x720 逻辑窗口 @1.25 DPI → 2054x1242，
-  含全部面板/Dock）。同一时刻只允许一张在途，超过 2 s 回 `-32000` 超时。
-  先 `toggle` 再 `screenshot`，截图里就能看到效果（帧同步，不会截到上一帧）。
-  （UI 保存面板路径的截图才裁剪到活动主视口画布区域；控制面截图不裁剪。）
-- `toggle`/`set_value`/`click` 在帧边界应用，返回时已生效（结果含新状态）。
-- **历史**：旧条文记录 `--headless` 下控制面与截图路径完全一致（实测
-  2054x1242 PNG 正常回读、swapchain acquire/present 无 VUID 报错）。`--headless`
-  与该 swapchain 截图路径已随原生 viewer 删除；现行离屏取证走已注册动作
-  `frame.capture_png`（原生显存回读）或 Dart `RepaintBoundary`。
-- 组件清单以 `list_components` 实时返回为准；29 个组件 = 8 面板 + viewport.main
-  + 9 菜单 + 6 工具栏 + 状态栏 + 2 overlay + 导航球 + 视口画布。
+  `ViewerAppScreenshot.cpp:request_control_capture`）。该方法和 `quit` 已随
+  UI 组件通道一起删除；现行取证走 `frame.capture_png`（PNG Base64，宽高=实际
+  渲染分辨率，含全部面板/Dock）。**禁止 OS 级桌面截屏**（§4.4）。
+- 组件通道已删除，`list_components` 不再存在；UI 可操作面以 `actions.list`
+  为准（当前宿主的 25 项动作全部经 `ActionRegistry`）。
 
 ### 4.4 自动化截图规范（硬性约定：禁止桌面截屏）
 
@@ -371,8 +377,8 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
 2. **取图一律走原生回读通道**：已注册动作 `frame.capture_png`（引擎显存回读，
    证据进 `evidence.base64`）或 Dart 侧 `RepaintBoundary` 内存回读；输出与实际渲染
    分辨率一致、不受遮挡影响。**历史**：旧条文写的控制面 `screenshot`
-   （swapchain 全幅回读）已随 viewer 删除——当前宿主注入空 `CaptureCallbacks`，
-   该方法返回 `-32000 "screenshot unavailable (no capture backend)"`（见 §4.9）。
+   （swapchain 全幅回读）已随 UI 组件通道一起删除，方法现在返回
+   `-32601 method not found`（见 §4.9）。
 3. **自动化默认不启动 GUI Runner**：需要真引擎证据走
    `GS3D_ENGINE_E2E=1 flutter test`（引擎在测试进程内起落，无窗口可抢焦点）。
    **历史**：旧条文要求 `--headless`（`GLFW_VISIBLE=false`）+ `--no-welcome`，
@@ -381,7 +387,7 @@ print(req("quit", rid=8))                       # 干净退出 → {"ok": true}�
 4. 验证窗口未出现（运行期间可执行）：
 
    ```powershell
-   Get-Process -Name GeoScatter3D | Select-Object MainWindowHandle  # 期望 0
+   Get-Process -Name ui_flutter | Select-Object MainWindowHandle  # 当前宿主；期望应用在运行
    ```
 
 5. 取证截图的分辨率以控制面返回的 `width`/`height` 为准，汇报时注明。
@@ -507,11 +513,10 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
    `control_start` 就完全不对外监听；控制面无鉴权，**不得**转发到其主机或
    改绑非回环地址。一键构建会把 `gs3d_mcp.exe` 一并部署，但因为默认不开，
    不会增加对外监听面。
-2. **取证截图走 `frame.capture_png`**：当前宿主注入的是空的
-   `CaptureCallbacks`，所以旧协议里的 TCP `screenshot` 方法会返回
-   `-32000 "screenshot unavailable (no capture backend)"`；已注册动作
-   `frame.capture_png` 将最近一帧编成 PNG 放进 `evidence.base64`。
-   无论哪种都**禁止 OS 级桌面截屏**（4.4 的硬性约定依旧成立）。
+2. **取证截图走 `frame.capture_png`**：旧协议里的 TCP `screenshot` 方法已
+   随 UI 组件通道删除（现在回 `-32601`）；已注册动作 `frame.capture_png`
+   将最近一帧编成 PNG 放进 `evidence.base64`。无论哪种都**禁止 OS 级桌面
+   截屏**（4.4 的硬性约定依旧成立）。
 3. **写盘与长耗时动作**：`dataset.export` 会向调用方给的**任意可写路径**
    写文件（覆盖同名）；`dataset.load` 读任意路径；`dataset.load_synthetic`、
    `cache.clear`、`frame.capture_png` 是长耗时/大缓冲操作。完整风险表见
@@ -585,10 +590,10 @@ Start-Process -FilePath '.\ui_flutter.exe' -WorkingDirectory 'C:\Windows'
 | 3 | LOD v1 sidecar 已被读取端**显式拒绝**（提示重新生成 v2）；tile 读取端按 stride 强校验，损坏/手工拼装文件显式拒绝，不得静默置零解码 | `docs/spec/gs3d-format.md`、architecture.md 风险 2 |
 | 4 | `tile.max_visible_tiles` 已废弃：任何值都不截断可见 tile（硬截断致块状伪影），极端视图预算由连续自适应 LOD 解决 | `docs/config-reference.md` [tile] |
 | 5 | 离屏/无头渲染需要可用 GPU：**历史**——`--headless` 与 `native/src/main.cpp` 已删除，现在纯离屏由 `HeadlessRenderKernel` + `GS3D_ENGINE_E2E=1 flutter test` 覆盖；无显示器 CI 仍不在当前范围 | architecture.md「离屏/零拷贝路径」、AGENTS.md R3 |
-| 6 | 控制面只绑 `127.0.0.1`、无认证（设计决策）；并发连接上限 60；单条消息 64 MiB；单飞截图（同一时刻一张，2 s 超时） | `native/src/control/ControlPlane.*` |
+| 6 | 控制面只绑 `127.0.0.1`、无认证（设计决策）；并发连接上限 60；单条消息（含未完成行）64 MiB | `native/src/control/ControlPlane.*` |
 | 7 | `ThreadPool::shutdown()` 取消未开始工作并令对应 future 抛 `TaskCancelled`；pool 必须比它返回的每个 future 活得更久 | `native/src/util/`（见 architecture.md 风险 6） |
-| 8 | 控制面 `menu.view.theme` 的 `set_value` 只接受主题 0-3（`% 4`），高对比主题 (4) 不可达；UI 菜单则五套齐全 | `native/src/control/MenuComponents.cpp` |
-| 9 | **历史**：旧控制面 `screenshot` 截的是整窗完整客户区（swapchain 全幅回读）。当前宓主注入空 `CaptureCallbacks`，该方法返回 `-32000`；取证一律走 `frame.capture_png` | §4.9 第 2 条、`native/src/ffi/EngineActions.cpp:frame.capture_png` |
+| 8 | **已删除**：`menu.view.theme` 等 UI 组件通道方法随组件注册表一起移除（2026-10）。主题以 `render.*` / Dart 主题为准 | 本手册 §4.2 |
+| 9 | **已删除**：旧控制面 `screenshot`（整窗 swapchain 回读）与 `quit` 随 UI 组件通道移除，现在返回 `-32601`；取证一律走 `frame.capture_png` | §4.9 第 2 条、`native/src/ffi/EngineActions.cpp:frame.capture_png` |
 | 10 | **已作废**：“欢迎窗口阶段不监听、自动化必须 `--no-welcome`”——原生 exe 与欢迎窗口均已删除；现行自动化/收尾规范见重写后的第 5 节 | 本手册 §5（2026-10-26 重写） |
 | 11 | **禁止 OS 级桌面/窗口截屏取证**（BitBlt/PrintWindow/第三方工具）；窗口不得获得前台焦点；取图一律走原生回读通道（`frame.capture_png`）或 `RepaintBoundary` 内存回读 | AGENTS.md R5、本手册 §4.4（旧 `--headless` 隐藏窗口的方式已不存在） |
 

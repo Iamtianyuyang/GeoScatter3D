@@ -1,6 +1,7 @@
 # 目标架构：单一命令层 + 多传输（含 MCP 接入）
 
-> 状态：设计已定，分片实施中。
+> 状态：已交付（命令层 + 多传输 + MCP 接入；2026-10-26 真机验证，2026-12-04
+> 复核 25 个动作全部 `bound`）。后续演进仍须遵守本文的单一语义原则。
 > 证据基线见 `tmp/arch-evidence-2026-10-25.md`（不在版本库，可重跑生成）。
 > 本文只描述「要变成什么」，不重复现状描述。
 
@@ -187,7 +188,7 @@ Start-Process .\ui_flutter.exe -WorkingDirectory $env:USERPROFILE
 |---|---|---|
 | FFI（Flutter） | `gs3d_engine_actions_list` / `gs3d_engine_action_describe` / `gs3d_engine_action_execute`；Dart `GeoScatter3dService.executeAction` 只做转发 | 已实现 |
 | TCP JSON-RPC（`control/ControlPlane`） | 新增 `actions.list` / `actions.describe` / `actions.invoke`，语义全部委托 `ActionRegistry` | 已实现 |
-| TCP（历史 UI 组件通道） | `execute` / `toggle` / `set_value` / `get_state` 仍走 `ComponentRegistry` | 并存，见下方"未做" |
+| TCP（历史 UI 组件通道） | `execute` / `toggle` / `set_value` / `get_state` / `list_components` | **已删除（2026-10）**：生产进程从未注册组件，方法统一回 `-32601`；用 `actions.list` / `actions.invoke` |
 | MCP（`native/tools/gs3d_mcp`，stdio） | `tools/list` 由 `actions.list`+`actions.describe` 生成（含 `inputSchema`/`outputSchema`）；`tools/call` 1:1 转发并校验 `structuredContent` | 已实现 |
 | CLI（同一个可执行文件） | `gs3d_mcp --actions`、`gs3d_mcp --invoke <name> ['<json>']` | 已实现 |
 | 自检 | `gs3d_mcp --status`、`--list-tools`（一次性命令，不经 MCP 客户端） | 已实现 |
@@ -209,8 +210,9 @@ CLI 退出码约定：`0` 动作 `ok`；`1` 动作被执行但被拒绝（`unkno
    `FFI_METHOD_BRANCH_BASELINE` 棘轮（当前 12 条 `req.method ==` 分支），
    再加一条就 VIOLATION，所以新动作只能进注册表。彻底删除该符号属于对外
    ABI 变更（仓库内已无调用方），留待单独一片。
-2. `ComponentRegistry` 那条 UI 组件通道与 `ActionRegistry` 并存；收敛它属于
-   S4（当前无故障驱动，见 §7）。
+2. ~~`ComponentRegistry` 那条 UI 组件通道与 `ActionRegistry` 并存~~ ——
+   **已收敛（2026-10）**：生产进程从未注册组件，整条通道（含 screenshot/quit）
+   已删除，只保留 `ActionRegistry` 一套语义。
 
 ### 3.1 MCP facade 的具体形态（决策）
 
@@ -307,6 +309,10 @@ lib/src/ffi/                                  ViewportController 的生产实现
 列出与 MCP 完全相同的动作集，UI 与 agent 用同一套契约。
 
 ## 5. 分片与验收
+
+> 表中测试计数是各片交付**当时**的值；当前基线（340 通过 / 7 跳过、ctest
+> 34/34）见 [`../AGENTS.md`](../AGENTS.md) §3.3 与
+> [`engineering.md`](engineering.md) §3。
 
 | Slice | 内容 | 验收 | 状态 |
 |---|---|---|---|

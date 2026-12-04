@@ -1,209 +1,190 @@
-# GeoScatter3D Agent Guidelines (Flutter Desktop & Vulkan Engine)
+# GeoScatter3D 智能体开发规范（唯一入口）
 
-## Agent Identity
-**You are: flutter-desktop-architect / cpp-vulkan-bridge-engineer**
+> 本文件是仓库内智能体与开发者的**唯一开发规范入口**：硬性红线、可验证的
+> 开发工作流、质量门禁、文档同步标准都在这里。各主题只链接权威文档，不逐页
+> 复制正文。文档有效性分级见 [`docs/index.md`](docs/index.md)。
+>
+> 上次全量核对：**2026-12-04**。核对方式：本机真实构建 + 真实运行 + 四道门禁
+> 实跑（命令与结果见 §三），不是引用历史结论。
 
-你是精通 Flutter Desktop (Windows)、Android arm64、Dart 响应式架构、C++20、Vulkan Profile（桌面 1.3、Android 最低 1.1）及 C-ABI FFI 跨语言桥接的**高级图形系统与跨平台图形架构工程师**。你负责高效、健壮地推进 GeoScatter3D Flutter 前端、三维交互体验与 C++ 原生流式渲染内核的无缝协同。你的输出必须是**可直接编译、无未定义行为、通过全量测试的生产级代码**。
+## 一、项目事实（先建立正确心智模型）
 
----
+| 事实 | 内容 |
+|---|---|
+| 产品 | 大规模三维散点/点云数据的桌面与平板可视化、分析系统 |
+| 前端 | Flutter（Windows 桌面 + Android 平板），源码在 `ui_flutter/` |
+| 原生内核 | C++20 / Vulkan，单进程 `gs3d_engine_*`，源码在 `native/` |
+| 唯一原生入口 | `ui_flutter/build/windows/x64/runner/Release/ui_flutter.exe`（或 Debug 同名产物） |
+| 跨语言边界 | 纯 C-ABI：`native/include/ffi/geoscatter3d_ffi.h` ↔ `ui_flutter/lib/src/ffi/gs3d_bindings.dart` |
+| 命令语义 | 唯一注册表 `gs3d::command::ActionRegistry`，当前 **25 个动作**（2026-12-04 实测） |
+| 传输 | FFI / 127.0.0.1 TCP JSON-RPC / MCP（`gs3d_mcp.exe`）/ CLI，全部转发同一注册表 |
+| 数据格式 | GS3D v2 / LOD / Tile，规范见 [`docs/spec/gs3d-format.md`](docs/spec/gs3d-format.md) |
+| 平台 | Windows 10/11（Vulkan 1.3）；Android（最低 Vulkan 1.1）。Linux 仅构建/无头测试路径 |
 
-# 一、核心硬性约束与工程红线（任何情况下不得违反）
+已删除、**不得再写入现状**的对象：原生 `GeoScatter3D.exe`、`native/src/main.cpp`、
+`ViewerApp*`、ImGui/GLFW 前端、`--no-welcome` / `--headless`、控制面 `quit` /
+`screenshot` 方法、组件注册表（`list_components` 等）。历史说明必须紧邻正文标注
+**历史**，不得作为指令。
 
-## R1 响应式 UI 与单一状态中枢
-- 所有前台展示与业务状态由 `GeoScatter3dService`（`ChangeNotifier`）统一持有并调度；
-- 页面与组件仅作为只读投影与交互事件发射器，严禁在组件生命周期之外持久化持有业务单例或越级修改状态；
-- 禁止在 Flutter `build()` 方法内执行同步文件读写、密集数学计算或未经防抖的高频 FFI 调用。
-- **原生代码物理布局**：C++ 头文件与实现整体位于 `native/`（`native/include/`、`native/src/`），
-  与 `ui_flutter/` 平级。CMake 侧路径只在根 `CMakeLists.txt` 以 `GS3D_NATIVE_DIR` /
-  `GS3D_INCLUDE_DIR` / `GS3D_SRC_DIR` 单点声明，子目录与脚本不得再各自拼硬编码路径
-  （本次搬迁实测改了 52 处 CMake 路径 + 142 处文档引用；单点声明是为了下次不再付这个代价）。
+## 二、工程红线 R1–R5（任何情况下不得违反）
 
-## R2 架构解耦与图形句柄零穿透
-- Flutter 前端与 C++ 后端之间必须通过严格的纯 C-ABI 接口（`geoscatter3d_ffi.h` / `ui_flutter/lib/src/ffi/gs3d_bindings.dart`）交互；
-- **图形句柄严禁穿透**：UI 层绝不允许直接引入 Vulkan 驱动 API 或持有底层 GPU 句柄，纹理与视口通过不透明句柄或离屏缓冲区回读；
-- 呈现层只依赖 `ui_flutter/lib/src/presentation/viewport_controller.dart` 抽象接口，`widgets/` 与 `layouts/` 严禁 import `ffi/` 或 `dart:ffi`（由 `check_engineering_guardrails.py` 强制）；
-- 控制面动作统一收敛于 C++ `gs3d::command::ActionRegistry`（`native/src/ffi/EngineActions.cpp` 注册，当前 25 项：camera.*（含 gizmo_axis）/ dataset.*（含 set_point_budget）/ render.* / pick.point / measure.region_stats / cache.clear / viewport.resize / diagnostics.get / frame.capture_png）；Dart 侧 `executeAction` 只是转发者，未注册动作按 `code=unknown_action` 显式拒绝。对外经 127.0.0.1 TCP JSON-RPC 与 MCP（`native/tools/gs3d_mcp`）暴露，语义只有一份，见 [docs/architecture-target.md](docs/architecture-target.md)。
+### R1 单一状态中枢，UI 只做投影
+- 业务状态由 `GeoScatter3dService`（`ChangeNotifier`，实现
+  `ViewportController` 契约）统一持有；`widgets/`、`layouts/` 只读状态并上抛
+  交互，不得 import `ffi/` 或 `dart:ffi`（由
+  `scripts/check_engineering_guardrails.py` 强制）。
+- 禁止在 `build()` 里做同步文件 I/O、密集计算或未防抖的高频 FFI。
+- 原生布局变量只在 `native/CMakeLists.txt` 单点声明（`GS3D_NATIVE_DIR` /
+  `GS3D_INCLUDE_DIR` / `GS3D_SRC_DIR`），子目录与脚本不得各自拼硬编码路径。
 
-## R3 单一渲染核心（gs3d_engine）
-- **核心且唯一**原生渲染路径为单进程 `gs3d_engine_*`；**禁止**纯 Dart 软件点云预览，也**禁止** spawn 双进程 Viewer；
-- engine 不可用时必须显式报错（缺 DLL / Vulkan 失败），不得静默用 Dart 投影假装可用；
-- 拾取/统计等分析可继续走 A 组 C-ABI（load 后的元数据），失败返回空/错误，不再用 Dart 数学硬撑“可用”。
-
-## R4 临时产物隔离与测试自清理
-- 严禁向项目根目录、`ui_flutter/` 源码目录散落导出文件或测试中间件；
-- 所有点云导出测试与运行时临时文件必须统一收敛在 `tmp/` 目录下；
-- 单元测试（如 `geoscatter3d_service_test.dart`）必须在 `setUp` / `tearDown` 生命周期内主动清理测试临时文件，保持 Git 工作树绝对干净（`working tree clean`）。
-
-## R5 自动化运行与善后纪律
-- 自动化或脚本启动原生程序时必须遵循无头或后台静默参数；
-- 进程退出时必须调用控制面命令或主动调用 `shutdown()`，核验并释放子进程，严禁在后台残留孤儿进程；
-- 严禁 OS 级桌面截屏，视口截图必须走 `RepaintBoundary` 内存回读或原生显存回读通道。
-
----
-
-# 二、开发流程与质量门禁规范
-
-1. **代码交付标准**：
-   - 遵循 Dart 与 C++20 官方代码规范，增量编辑，单一职责；
-   - 代码注释以中文为主，类型与标识符使用标准英文驼峰/下划线命名；
-   - 每次提交附带清晰的 Conventional Commits 说明（如 `feat(flutter): ...` 或 `fix(ui): ...`）。
-
-2. **质量门禁验证（交付前必须全部通过）**：
-   - **Flutter 自动化测试**：
-     ```powershell
-     cd ui_flutter
-     flutter test
-     ```
-    必须全部通过（当前基准：41 通过 / 5 跳过；`GS3D_ENGINE_E2E=1` 时
-    46 通过 / 0 跳过，实测 2026-10-25），且测试后 `git status` 必须保持 Clean；
-    注意：E2E 用例加载的是已部署的 `gs3d_ffi.dll`（路径优先级高于
-    `tmp/build-win`），C-ABI 新增符号后必须先重新部署，否则旧 DLL 会因
-    `lookupFunction` 找不到符号而让 E2E 假红；
-    同理，用 Dart/Python 起原生子进程（如 `gs3d_mcp`）读它的 stdout 时必须
-    显式按 UTF-8 解码（`Process.run(stdoutEncoding: utf8)`）——默认会用系统
-    代码页（GBK）把中文 schema 解成乱码，看起来像产品 bug 其实是读法错了；
-   - **C++ 依赖与架构护栏检查**：
-     ```powershell
-     python scripts/check_include_deps.py
-     python scripts/check_engineering_guardrails.py
-     ```
-     必须全部输出 `OK`；
-   - **C++ 底层单元测试**：
-     ```powershell
-     ctest --test-dir tmp/build-win -C Release --output-on-failure
-     ```
-     必须 100% 通过（当前基准：35/35，实测 2026-10-26；新增 GeoScatter3D.RenderThroughput
-     为无头呈现吞吐卡点，无 Vulkan 的机器上主动跳过；旧文档写的 43/43 与默认
-     构建选项不符，`GS3D_BUILD_LEGACY_VIEWER_TESTS=OFF` 下不含已移除 GLFW
-     Viewer 的历史用例）；
-   - **一键打包部署**：
-     ```powershell
-     ./scripts/build_flutter_windows.ps1 -Config Release
-     ```
-     确保能够完整编译 C++ FFI 库、部署资源并成功构建 Windows Release Runner。
-     该脚本同时构建并部署 agent/MCP 接入点 `gs3d_mcp.exe`（与 `gs3d_ffi.dll`
-     一起进 Runner 目录，并在末尾校验二者存在）；控制面默认不开启，因此带上
-     它不会给生产构建增加对外监听面。排障时可直接自检：
-     `./gs3d_mcp.exe --status`（端点发现 → TCP → actions.list 逐级验证）、
-     `./gs3d_mcp.exe --list-tools`（把 tools/list 原样输出）。两者在引擎未启动
-     时返回 `reachable:false` 且退出码 1，**不会**回退到内置动作清单；上一轮
-     强杀/关窗留下的残留端点文件会另给 `code: "stale_endpoint"` + `reason`
-     与 `endpoint_pid`，把“该删文件重启 App”和“没开控制面”分开（见
-     `docs/operations.md` §4.8）。
-
----
-
-# 三、新增/修改控制面动作的唯一正确做法
-
-控制面动作（相机、数据集、渲染参数、观测…）的语义只存在于 C++ 注册表
-`gs3d::command::ActionRegistry`。传输层（FFI / 127.0.0.1 TCP JSON-RPC /
-MCP `native/tools/gs3d_mcp` / CLI）都只是转发者，**不含任何动作名、参数映射或
-默认值**。因此：
-
-**要加一个动作，只改一个文件：`native/src/ffi/EngineActions.cpp`。**
-
-```cpp
-// 1) 在对应族里注册；schema 就是 MCP tools/list 的 inputSchema
-register_one(actions, make_spec(
-    "render.set_point_size",
-    "设置点大小（像素）",
-    {{"type", "object"},
-     {"properties", {{"size", {{"type", "number"}, {"exclusiveMinimum", 0}}}}},
-     {"required", nlohmann::json::array({"size"})}}
-), [&host](const nlohmann::json& params) {
-    ActionResult result;
-    double size = 1.0;
-    if (!read_number(params, "size", 1.0, size, result)) return result;   // invalid_params
-    if (size <= 0.0) { fail(result, "invalid_params", "size must be positive"); return result; }
-    result = run_on_render_thread(host, [=](HeadlessRenderKernel& k) {
-        k.set_point_size(static_cast<float>(size));
-        return 0;
-    });
-    result.state = {{"point_size", size}};   // 回读提交后的状态
-    return result;
-});
-```
-
-契约（不遵守即视为缺陷）：
-
-1. **`affinity` 一律 `render`**：动作经 `EngineHost::invoke` 投递渲染线程，
-   绝不在网络/UI 线程直接碰 Vulkan 或内核状态。
-2. **参数必须声明 schema 并在 handler 里校验**：非法值返回
-   `code=invalid_params`；**禁止静默夹取**或把越界值改成"最接近的合法值"
-   （`shape: 9` 必须被拒绝，不能悄悄变成 3）。
-3. **变更类动作必须回读提交后的状态**（`result.state`），`ok` 由状态不变量
-   决定，而不是"没抛异常"。`rc<0` 用 `run_on_render_thread` 统一映射为
-   `rejected` / `internal`。
-4. **只读观测动作**（如 `diagnostics.get`）也要走 `host.invoke`，保证读到的是
-   渲染线程上的一致快照。
-5. **视觉证据**走 `evidence`（如 `frame.capture_png` 的 base64 PNG），不要
-   用 OS 截屏（违反 R5）。
-
-禁止事项（这些都会引入第二份真相）：
-
-- 禁止在 `native/src/ffi/geoscatter3d_ffi.cpp` 的 `gs3d_ffi_execute_command` 里新增
-  `req.method == "..."` 分支——该通道已标为历史/废弃（仓库内零调用方，
-  `performance.get_metrics` 返回的是占位值），并被
-  `check_engineering_guardrails.py` 的 `FFI_METHOD_BRANCH_BASELINE` 棘轮冻结
-  （当前 12 条，超出即 VIOLATION）；
-- 禁止在 Dart `executeAction` 里新增 `switch`/`case` 分支或参数映射；
-- 禁止在 `gs3d_mcp`（`native/include/mcp/McpFacade.hpp`）里维护动作白名单或改名；
-- 禁止为某个传输单独实现参数默认值、夹取规则或错误码翻译表；
-- 禁止把未注册的动作"兜底成成功"；未知动作必须是
+### R2 图形句柄零穿透，动作语义只有一份
+- UI 层不得出现 Vulkan 类型或 GPU 句柄；呈现只依赖
+  `ui_flutter/lib/src/presentation/viewport_controller.dart` 抽象。
+- 控制面动作的名称、参数 schema、线程亲和、成功判据只存在于
+  `native/src/ffi/EngineActions.cpp` 注册的 `ActionRegistry`。Dart 的
+  `invoke` / `executeAction`、TCP、MCP、CLI 都只是转发者；未注册动作必须
   `ok=false, code=unknown_action`。
+- 禁止在 `gs3d_ffi_execute_command` 新增 `req.method == "..."` 分支（已冻结，
+  基线 12 条）；禁止在 Dart 或 MCP facade 维护动作白名单/默认值/错误码翻译表。
 
-新增动作后的验证（缺一不可）：
+### R3 单一渲染核心
+- 唯一渲染路径是单进程 `gs3d_engine_*`；禁止纯 Dart 软件点云预览，禁止
+  spawn 第二个 Viewer 进程。
+- 引擎不可用时必须显式报错（缺 DLL / Vulkan 失败），不得静默降级假装可用。
 
+### R4 临时产物隔离与自清理
+- 测试/运行临时文件统一落仓库 `tmp/`（已被 `.gitignore` 覆盖），收口时删除。
+- 单元测试必须在 `setUp`/`tearDown` 清理临时文件；交付前 `git status` 只能
+  出现本次有意修改的文件。
+
+### R5 真实运行、合规取证、进程善后
+- 自动化默认不启动 GUI Runner；需要真引擎证据优先
+  `GS3D_ENGINE_E2E=1 flutter test`（引擎在测试进程内起落）。
+- 确需界面取证时：**禁止 OS 级桌面/窗口截屏**（BitBlt / PrintWindow / 截图工具），
+  窗口不得抢前台焦点。合法通道只有两条：
+  1. 应用内 `RepaintBoundary` 内存回读（Debug 版经 Flutter inspector
+     `ext.flutter.inspector.screenshot`，见 `docs/engineering.md` §5）；
+  2. 引擎动作 `frame.capture_png`（显存回读，PNG base64）。
+- 收尾必须：正常关窗 → 确认无 `ui_flutter` 进程 → 删除 Runner 目录下
+  `tmp/gs3d-control.json`（关窗/强杀都不会自动删）→ 确认 `tmp/` 无残留。
+
+## 三、可验证的开发工作流
+
+### 3.1 环境
+- Windows 10/11 + Visual Studio C++ 桌面工具链 + CMake ≥ 3.28.3；
+- Vulkan SDK（`VULKAN_SDK` 已设置）与 `glslangValidator`；
+- Flutter stable（本机实测 3.47.2 / Dart 3.13.2）；
+- Python 3（CMake 配置期硬性依赖，护栏脚本也用它）；
+- vcpkg（`VCPKG_ROOT`）提供 vulkan-headers/loader、glslang、nlohmann-json。
+  引擎无窗口，**不需要 GLFW**。
+
+### 3.2 构建与启动（本机 2026-12-04 实测）
 ```powershell
-# 1) 重新编译并「重新部署」DLL（E2E 加载的是已部署副本，见 §二.2 的坑）
-cmake --build tmp/build-win --config Release --target gs3d_ffi
-cp tmp/build-win/native/src/ffi/Release/gs3d_ffi.dll ui_flutter/build/windows/x64/runner/Release/
+# 一键构建：C++ FFI/MCP → 资源暂存 → Flutter Windows Runner
+./scripts/build_flutter_windows.ps1 -Config Release   # 本次 exit 0
+./scripts/build_flutter_windows.ps1 -Config Debug     # 取证用 Debug 版
 
-# 2) 纯逻辑/传输层单测
-ctest --test-dir tmp/build-win -C Release --output-on-failure
-
-# 3) 真机 E2E：engine_test.dart 里有完整的动作集断言（16 项）
-cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test
+# 启动真实应用
+./ui_flutter/build/windows/x64/runner/Release/ui_flutter.exe
+# 开发热重载
+cd ui_flutter; flutter run -d windows
 ```
+构建脚本末尾会校验 Runner 内 `ui_flutter.exe`、`gs3d_ffi.dll`、`gs3d_mcp.exe`
+与两个 SPIR-V 是否存在；缺一即失败。
 
-`ui_flutter/test/engine_test.dart` 的 `control plane exposes actions over
-127.0.0.1 TCP` 会断言**完整动作集**——新增动作时必须同步更新该断言，
-否则测试会红。这是有意设计：动作表一旦悄悄缩水（例如某个 `register_*`
-提前 `return false`），必须有测试报警。
+### 3.3 四道门禁（交付前全部必跑）
+| 门禁 | 命令 | 2026-12-04 实测 |
+|---|---|---|
+| Flutter 测试 | `cd ui_flutter; flutter test` | **340 通过 / 7 跳过**，exit 0 |
+| C++ 依赖分层 | `python scripts/check_include_deps.py` | `result = OK` |
+| 工程护栏 | `python scripts/check_engineering_guardrails.py` | `result = OK` |
+| C++ 单测 | `ctest --test-dir tmp/build-win -C Release --output-on-failure` | **34/34 通过** |
 
----
+补充约定：
+- 真引擎 E2E：`cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test`
+  （需具备可用 Vulkan；E2E 加载**已部署**的 `gs3d_ffi.dll`，
+  改 C-ABI 后必须先重新部署，否则旧 DLL 会以 `lookupFunction` 找不到符号假红）。
+- 删除文件后必须重跑全部门禁，不得引用删除前的绿色结果。
+- 不允许为了让门禁变绿而放宽阈值或删除失败用例。
 
-# 四、防跑偏与交付物边界（含 skills 与文档单一真相）
+### 3.4 修改控制面动作（唯一正确做法）
+只改 `native/src/ffi/EngineActions.cpp` 一个文件：`make_spec` 声明名字/summary/
+schema，handler 校验参数并在渲染线程执行，变更类动作回读 `result.state`。
+非法值返回 `invalid_params`，不得静默夹取。随后：
+1. 重新编译并**重新部署** `gs3d_ffi.dll` 到 Runner；
+2. `ctest`；
+3. `GS3D_ENGINE_E2E=1 flutter test`（`engine_test.dart` 断言完整动作集，
+   新增动作必须同步该断言）；
+4. 同步 `docs/architecture-target.md` §2、`docs/subsystems/action-layer.md`
+   与 `docs/operations.md` §4。
 
-1. **范围只在明确说过的地方打止**：修复过程中发现的"可以顺便改"的东西——重命名、
-   抽公共模块、补第三方依赖、扩大受影响文件集——一律先记录、由用户决定，不自行开工。
-2. **不伪造通过**：编译、测试、格式校验必须实际运行并原样报告结果；跳过的用例
-   （`skip` / `@Ignore` / "这台机器没装 X"）要写明跳过的**真实原因**。删除文件后必须
-   重新跑全部门禁，不得引用删除前的绿色结果。
-3. **判定"死代码 / 过时文档"必须四路证据齐全才下结论**：CMake 源列表（含
-   `list(APPEND ...)` 间接项与 `${PROJECT_SOURCE_DIR}` 展开）、构建树 `.obj` 与
-   `.vcxproj` 地面真值（并区分**被移除目标的遗留产物**——`.obj` 可能是几周前的遗物）、
-   `#include` 传递闭包、跟踪文件的 grep 引用数。此类判定极易出错，实测踩过两次：
-   扫描器不展开 `${PROJECT_SOURCE_DIR}` 会把在编译的
-   `native/src/app/systems/ViewportCameraSystem.cpp` 判成死文件；只按 `<名>.cpp.obj` 匹配
-   会把 `native/tools/gs3d_bench_bundle.cpp`（产物实为 `gs3d_bench_bundle.obj`）判成死文件，
-   而它是 E2E 百万点用例的依赖。
-4. **交付物只落 `tmp/`**：分析脚本、日志、清单、截图一律写在仓库 `tmp/` 下
-   （已被 `.gitignore` 覆盖），**收口时删除**，不留在仓库或工作树里；
-   工作树只保留代码与文档。
-5. **skills 与文档的单一真相**：
-   - 规则只有一份：红线、四道质量门禁与控制面动作契约以本 `AGENTS.md` 为准；
-     CppStudio 治理状态机与技术叠加层细则以 [`docs/RULES.md`](docs/RULES.md) 为准；
-     `CLAUDE.md` **只作指针**，不得再承载第二套规则文本。
-   - 文档有效性分级以 [`docs/index.md`](docs/index.md) 为准。已删除对象（原生
-     `GeoScatter3D.exe`、`native/src/main.cpp`、`ViewerApp*`、`--no-welcome` / `--headless`、
-     控制面 `quit` / `screenshot`、ImGui 面板 `.cpp`）只允许出现在标注 **历史** 的段落
-     里，且标注必须紧邻正文——隔着十行以上的横幅视为无效（历史上正是因为 §3 的横幅
-     离参数表太远，读者把 `--no-welcome` 当成现行要求）。
-   - 增删 `.agents/skills/*` 或 `.claude/skills/*` 必须同步 `skills-lock.json`：lock
-     只描述**实际存在**的条目——留着"条目在、目录不在"的幽灵项，下一次 `/skills`
-     同步会把已删内容拉回来，精简等于没做。这些 skill 目录未被 git 跟踪，删除前必须
-     在提交信息里留下名称、文件数与 `SKILL.md` sha1 凭据。
-   - 说明性文件不得写进被 `.gitignore` 覆盖的路径（实测：`/.claude/` 下新增文件无法被
-     跟踪，横幅写在那里等于写在仓库之外）；也不得为了让 `git status` 变干净而新增过宽
-     忽略规则——护栏脚本有 `overly broad ignore rule` 检查，必须保持 `result = OK`。
+完整契约与反例见本文件 §二 R2 与 [`docs/subsystems/action-layer.md`](docs/subsystems/action-layer.md)。
+
+### 3.5 真实运行与截图（合规流程）
+1. 构建 Debug 版并启动（可带 `--dart-define=GS3D_BENCH_POINTS=...` 使用
+   内置合成地形，或 `--dart-define=GS3D_BENCH_DATASET=<绝对路径 bundle>`）；
+2. 从 `flutter run` 输出拿到 VM Service URL，用 inspector
+   `getRootWidget` → `screenshot` 取 PNG；
+3. 核对截图确实是本应用界面（品牌、面板、点云、状态条读数）；
+4. 正常关窗、清理端点文件与进程；
+5. 截图存入 `docs/screenshots/`，README 用**相对路径**引用并标注真实平台、
+   构建类型、数据场景与取图通道。
+
+禁止用设计稿、占位图或来源不明的图片冒充运行截图。
+
+## 四、文档同步标准（单一真相）
+
+| 主题 | 唯一权威 | 说明 |
+|---|---|---|
+| 红线/门禁/动作契约 | 本文件 | 其他文档只链接 |
+| 产品定位、能力与边界 | [`docs/product.md`](docs/product.md) | 已实现/未实现分开写 |
+| 系统架构与模块职责 | [`docs/architecture.md`](docs/architecture.md) | 结构变化必须同步 |
+| 工程规范细节（环境/门禁/取证/排障） | [`docs/engineering.md`](docs/engineering.md) | 命令与流程细节 |
+| 构建/运行/控制面/MCP/善后 | [`docs/operations.md`](docs/operations.md) | 操作手册 |
+| 子系统职责/接口/数据流 | [`docs/subsystems/`](docs/subsystems/) | 每子系统一页 |
+| 二进制格式 | [`docs/spec/gs3d-format.md`](docs/spec/gs3d-format.md) | 改格式必须同步 |
+| 前端视觉规范 | [`docs/frontend-design-system.md`](docs/frontend-design-system.md) | 令牌实现见 `app_tokens.dart` |
+| 过程治理/技术叠加层 | [`docs/RULES.md`](docs/RULES.md) | 不重复红线正文 |
+| 文档地图与有效性 | [`docs/index.md`](docs/index.md) | 新增文档必须登记 |
+
+**改代码时至少同步**：
+- 模块/目录/依赖变化 → `docs/architecture.md` + 对应 `docs/subsystems/*.md`；
+- C-ABI / 动作 / 传输变化 → `docs/architecture-target.md`、`docs/operations.md`、
+  `docs/subsystems/engine-runtime.md`、`docs/subsystems/action-layer.md`；
+- 构建脚本 / 测试基线变化 → 本文件 §三、`docs/engineering.md`、`README.md`；
+- 用户可见能力变化 → `README.md` + `docs/product.md`（未实现的不写成已实现）；
+- 新增/删除文档 → `docs/index.md` 登记，历史文档标 **历史**。
+
+写作规则：
+- 只写可核对的相对路径与命令；引用行号必须带核对日期。
+- 已删除对象只能出现在标注 **历史** 的段落里，标注必须紧邻正文。
+- 推断与事实分开；未验证的结论写“待核实”，不得写成经验（见
+  [`LESSONS.md`](LESSONS.md)）。
+
+## 五、交付边界与防跑偏
+
+1. 范围只在明确说过的地方打止；“可以顺便改”的重命名/抽模块/加依赖先记录，
+   由用户决定。
+2. 不伪造通过：编译、测试、截图必须实际执行并原样报告；跳过要写真实原因。
+3. 判定死代码/过时文档要四路证据：CMake 源列表（含间接项）、构建树产物、
+   `#include` 闭包、跟踪文件引用数。
+4. 交付物只落 `tmp/`，收口删除；工作树只保留代码与文档。
+5. 未经授权不提交、不推送、不建 PR；不修改其他项目。
+
+## 六、子系统索引
+
+| 子系统 | 页面 | 主要源码 |
+|---|---|---|
+| 数据格式与读取 | [`subsystems/data-format.md`](docs/subsystems/data-format.md) | `native/{include,src}/data/` |
+| 预处理（CSV/DAT → bundle） | [`subsystems/preprocess.md`](docs/subsystems/preprocess.md) | `native/{include,src}/preprocess/`、`native/src/preprocess_main.cpp` |
+| Vulkan 渲染 | [`subsystems/render-vulkan.md`](docs/subsystems/render-vulkan.md) | `native/{include,src}/render/` |
+| 相机与交互数学 | [`subsystems/camera.md`](docs/subsystems/camera.md) | `native/{include,src}/camera/` |
+| 引擎运行时与 C-ABI | [`subsystems/engine-runtime.md`](docs/subsystems/engine-runtime.md) | `native/{include,src}/ffi/` |
+| 动作语义层 | [`subsystems/action-layer.md`](docs/subsystems/action-layer.md) | `native/{include,src}/command/`、`native/src/ffi/EngineActions.cpp` |
+| 控制面 | [`subsystems/control-plane.md`](docs/subsystems/control-plane.md) | `native/{include,src}/control/` |
+| MCP / CLI 接入 | [`subsystems/mcp-cli.md`](docs/subsystems/mcp-cli.md) | `native/include/mcp/`、`native/tools/gs3d_mcp.cpp` |
+| 应用支撑（配置/会话/状态） | [`subsystems/app-support.md`](docs/subsystems/app-support.md) | `native/{include,src}/app/` |
+| 平台与基础设施 | [`subsystems/platform-util.md`](docs/subsystems/platform-util.md) | `native/{include,src}/{core,platform,util}/` |
+| UI 元数据注册表 | [`subsystems/ui-metadata.md`](docs/subsystems/ui-metadata.md) | `native/{include,src}/ui/` |
+| Flutter 运行时桥 | [`subsystems/flutter-runtime.md`](docs/subsystems/flutter-runtime.md) | `ui_flutter/lib/src/{ffi,presentation}/` |
+| Flutter 工作台界面 | [`subsystems/flutter-ui.md`](docs/subsystems/flutter-ui.md) | `ui_flutter/lib/src/{layouts,widgets,theme}/` |

@@ -1,69 +1,55 @@
 # Contributing
 
-## 构建与测试
+> 开发红线、门禁与文档同步标准的唯一入口是 [`AGENTS.md`](AGENTS.md)；
+> 工程操作细节见 [`docs/engineering.md`](docs/engineering.md)。本文只保留
+> 最短的协作清单，不重复规则正文。
 
-依赖: CMake 3.28+, C++20 编译器, Vulkan SDK/开发包, GLFW 3,
-线程库, Python 3 (配置期硬性依赖: `find_package(Python3 REQUIRED)`,
-驱动 `check_include_deps.py` 与 `check_engineering_guardrails.py` 测试),
-`glslangValidator` (CMake 从 GLSL 自动生成 SPIR-V)。Git submodule:
-`third_party/catch2`。
-
-```bash
-git submodule update --init --recursive
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-```
-
-Windows (vcpkg):
+## 快速开始
 
 ```powershell
-vcpkg install glfw3:x64-windows vulkan-headers:x64-windows vulkan-loader:x64-windows glslang[tools]:x64-windows
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --output-on-failure
+git submodule update --init --recursive
+./scripts/build_flutter_windows.ps1 -Config Release
+./ui_flutter/build/windows/x64/runner/Release/ui_flutter.exe
 ```
 
-详细说明见 [README](README.md)。
+依赖：Visual Studio C++ 桌面工具链、CMake ≥ 3.28.3、Vulkan SDK（含
+`glslangValidator`）、Python 3、Flutter stable、vcpkg（vulkan-headers/loader、
+glslang、nlohmann-json）。引擎无窗口，不需要 GLFW。
 
-## 测试约定
+## 提交前门禁
 
-- 单元测试为 Catch2 (`tests/*.cpp`), 每个文件一个可执行目标
-  (`GeoScatter3D*Tests`), 全部进默认 ctest 套件; 可按标签或用例名过滤:
-  `./build/GeoScatter3DDataTests "[gs3d]"`。
-- `GeoScatter3DBenchmark` 为手动运行的性能基准, 不进默认 ctest。
-- `GeoScatter3D.FreshClonePreprocess` / `GeoScatter3D.FreshCloneBundle`
-  是无 GPU 环境的端到端冒烟测试 (样例 CSV → bundle → 生产 reader 回读)。
-- `GeoScatter3D.IncludeDeps` / `GeoScatter3D.EngineeringGuardrails`
-  为 Python 脚本测试: include 依赖卫生与架构行数护栏。
+```powershell
+cd ui_flutter; flutter test
+python scripts/check_include_deps.py
+python scripts/check_engineering_guardrails.py
+ctest --test-dir tmp/build-win -C Release --output-on-failure
+```
 
-## 工程护栏
+四条都必须通过；删除文件后重跑，不引用旧结果。真引擎 E2E：
+`cd ui_flutter; $env:GS3D_ENGINE_E2E='1'; flutter test`。
 
-- `scripts/check_engineering_guardrails.py` 约束关键文件行数上限
-  (当前: ViewerApp.cpp 912 / run() 716 / UiRoot.cpp 1207 /
-  AppConfig.cpp 763)。PR CI 与 `merge-base(base, HEAD)` 比较, 预算只允许
-  下降; 本地快速检查与 `HEAD^` 比较。
-- `scripts/check_include_deps.py` 校验 include 依赖分层。
-- 修改这三种二进制格式 (GS3D/LOD/tile) 必须同时更新
-  `docs/spec/gs3d-format.md` 与相关测试 (格式语义以代码为准)。
-- 新增/修改 viewer.toml 配置键时同步更新 `docs/config-reference.md`。
+## 改动约定
+
+- 新增/修改控制面动作：只改 `native/src/ffi/EngineActions.cpp`，并按
+  `AGENTS.md` §3.4 重新部署 DLL、更新 E2E 动作集断言。
+- 格式变更：同步 `docs/spec/gs3d-format.md` 与格式测试。
+- 结构/依赖变化：同步 `docs/architecture.md` 与对应
+  [`docs/subsystems/`](docs/subsystems/) 页面。
+- 用户可见能力变化：同步 `README.md` 与 [`docs/product.md`](docs/product.md)，
+  未实现的能力不得写成已实现。
+- 临时产物只落 `tmp/`，提交前清理；工作树只保留代码与文档。
 
 ## PR 流程
 
-1. 从 `main` 新建分支, 按仓库惯例命名 (如 `fix/...`、`feat/...`)。
-2. 提交信息遵循仓库风格: 前缀 `feat:`/`fix:`/`perf:`/`refactor:`/
-   `test:`/`docs:`/`chore:`, 必要时附模块标签 `(data)`/`(ui)`/`(render)`。
-3. 本地 `ctest --test-dir build --output-on-failure` 全绿后再推送。
-4. 打开 PR 到 `main`; PR 标题/正文含关联任务标识 (如 `TIA-<N>`), 正文
-   列出改动、验证证据 (测试/日志路径) 与已知边界。
-5. CI (GitHub Actions) 会执行无窗口测试与护栏检查; 合并前等待评审。
-6. 合并后如需, 在 CHANGELOG.md 补一条里程碑记录。
+1. 从 `main` 新建分支（`feat/...`、`fix/...`、`docs/...`）；
+2. 提交信息用 Conventional Commits（可带模块标签，如 `fix(ui): ...`）；
+3. PR 正文列出改动、验证证据（命令/日志/截图路径）与已知边界；
+4. CI（`.github/workflows/windows-build.yml`）跑 C++ 构建/ctest 与 Flutter
+   测试；Linux job 只做无 GPU 的构建与 ctest；
+5. 未经维护者授权不提交、不推送、不建 PR。
 
 ## 行为准则
 
-- 不提交密钥/凭据; 不编辑 `third_party/` 下的 vendored 代码
-  (Catch2 submodule、tomlplusplus、stb)。
-- 不默认启用 `-march=native` 或绑定特定 CPU 的代码生成选项。
-- 不删除失败测试来让 CI 变绿。
-- 文档与代码保持同步: 实现变更涉及的行为描述 (README / architecture.md
-  / config-reference.md / 格式规范) 须随 PR 更新。
+- 不提交密钥/凭据；不编辑 `third_party/` 下的 vendored 代码。
+- 不为了让 CI 变绿而删除失败用例或放宽阈值。
+- 文档与代码冲突时以代码为准，并立即修正文档。

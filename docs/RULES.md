@@ -42,14 +42,14 @@ CppStudio state: <Standard|Investigative|Governed|Recovery>; reason=<依据>; ev
 | 编号 | 核心红线 | 详细要求与历史背景 |
 | :--- | :--- | :--- |
 | **#1** | **自动化进程善后** | 当前唯一宿主是 Flutter Runner `ui_flutter.exe`（引擎在同进程内，无子进程）。自动化**默认不启动 GUI Runner**：需要真引擎证据走 `GS3D_ENGINE_E2E=1 flutter test`。确需启动时后台拉起并记 PID、不抢前台焦点，收尾必须 `Get-Process -Name ui_flutter` 为空，并清掉残留端点文件 `Release/tmp/gs3d-control.json`（关窗与强杀都不删它，只有 `controlStop()`/引擎销毁会删）。**历史**：旧条文要求 `--no-welcome` 启动 + 控制面 `quit` 退出 + 核对 `GeoScatter3D.exe` 消亡——原生 exe、欢迎窗口与 `quit` 方法均已随前端全量迁移到 Flutter 而删除。背景仍有效：TIA-150 曾堆叠 7 个后台进程锁死显存。 |
-| **#2** | **严禁操作系统级桌面截屏** | 取图**唯一合法途径**是已注册动作 `frame.capture_png`（原生显存回读，证据进 `evidence.base64`）或 Dart 侧 `RepaintBoundary` 内存回读；**严禁** BitBlt、PrintWindow、OS 级截屏工具与抢夺前台焦点。**历史**：旧条文指定的控制面 `screenshot` 方法与 `--headless` 隐藏窗口随 viewer 一起删除——当前宿主注入空 `CaptureCallbacks`，该 TCP 方法返回 `-32000 "screenshot unavailable (no capture backend)"`（见 docs/operations.md §4.9 第 2 条）。背景：TIA-151 截屏曾闯入用户工作桌面。 |
+| **#2** | **严禁操作系统级桌面截屏** | 取图**唯一合法途径**是已注册动作 `frame.capture_png`（原生显存回读，证据进 `evidence.base64`）或 Dart 侧 `RepaintBoundary` 内存回读；**严禁** BitBlt、PrintWindow、OS 级截屏工具与抢夺前台焦点。**历史**：旧条文指定的控制面 `screenshot` 方法与 `--headless` 隐藏窗口随 viewer 一起删除——现在该方法返回 `-32601 method not found`（方法面只剩 `ping` + `actions.*`，见 docs/operations.md §4.9 第 2 条）。背景：TIA-151 截屏曾闯入用户工作桌面。 |
 | **#3** | **UI 缩放与渲染尺寸链解耦** | **历史**：`ui_scale_multiplier` 原指 ImGui 的 `ScaleAllSizes` 外观系数，该实现已随 viewer 删除。现行等价红线：Flutter 侧「逻辑像素 × `devicePixelRatio`」只用于算出交给引擎的**物理像素尺寸**（`ui_flutter/lib/src/widgets/viewport_canvas.dart`），并经已注册动作 `render.set_view_scale` 提交；**严禁**把任何 UI 外观缩放系数混进引擎几何/拾取回读的像素计算。 |
 | **#4** | **GPU Pick 单次运行稳定性** | 渲染输出写出的 `point_id`（1-based）仅保证**在当前单次进程生命周期内稳定**，严禁将其作为持久化 ID 写入文件、工程快照或跨进程引用。 |
 | **#5** | **格式版本强校验** | 强制采用显式小端 IEEE-754 GS3D v2 格式；LOD v1 已经全面废弃，读取端遇 v1 必须显式报错拒绝；Tile 读取端必须按数据头声明的 `point_stride` 逐块强校验，严禁静默容忍 stride 不匹配或空洞数据。 |
 | **#6** | **废弃配置严禁死灰复燃** | `max_visible_tiles` 与 `auto_save_sidecar` 已被永久废弃；禁止在配置、代码中重新引入无消费者消费的配置参数。 |
 | **#7** | **代码为唯一真实信源** | 当文档与代码出现冲突时，以当前可运行、可测试的代码为唯一事实标准；确认代码行为后必须同步修正文档，禁止保留虚假或过时的设计记录。 |
-| **#8** | **立即模式 UI 心智模型** | UI 每帧从零构建，严禁在 UI 回调中保存控件指针或持久对象；耗时计算禁止放在 ImGui 绘制循环内；所有业务状态必须由外部模型持有。 |
-| **#9** | **ImGui ID 栈与配对严谨性** | 循环与动态列表中必须使用 `PushID`/`PopID` 或带 `##` 唯一标识；`Begin` 返回 false 时仍须调用 `End()`；而 `BeginChild` / `BeginTable` / `BeginPopup` 返回 false 时严禁调用对应 `End`。 |
+| **#8** | **立即模式 UI 心智模型（历史）** | **历史**：该条针对已删除的 ImGui 前端。现行等价约束：Flutter 侧 UI 每帧从状态重建，业务状态由 `GeoScatter3dService` 持有；耗时计算不得放在 `build()`。 |
+| **#9** | **ImGui ID 栈与配对严谨性（历史）** | **历史**：ImGui 前端已删除；保留本条仅作事故背景，不再适用于当前 Flutter 界面。 |
 | **#10** | **数据层依赖单向性** | `data` 模块是基础文件格式与内存数据抽象层，**绝对禁止**反向 `#include "preprocess/..."`；公共统计结构必须统一下沉到 `data` 或 `core`。 |
 | **#11** | **图形句柄不穿透到业务与 UI** | `AppState.hpp` 及呈现层头文件**禁止直接包含 `<vulkan/vulkan.h>`**；纹理一律以不透明句柄 `native/include/core/TextureHandle.hpp` 传递。**历史**：旧条文里的 `ImTextureID` 属已删除的 ImGui 前端。 |
 | **#12** | **工程护栏与行数预算** | `scripts/check_engineering_guardrails.py` 的行数预算是硬性上限，只允许下降。当前生效项：`LINE_BUDGETS = {native/src/app/AppConfig.cpp: 763}`、`AGGREGATE_LINE_BUDGETS = {native/include/app/AppState.hpp: 660}`、`FFI_METHOD_BRANCH_BASELINE = {native/src/ffi/geoscatter3d_ffi.cpp: 12}`。**历史**：`ViewerApp.cpp: 912` / `ViewerApp::run(): 716` / `UiRoot.cpp: 1207` / `ViewerAppGpuPick.hpp: 530` / `ViewerAppTileStreaming.cpp: 1030` 已随 viewer 死代码删除，预算项同步移除（护栏脚本自己会因预算目标缺失而报错，这就是它承重的证明）。 |
@@ -130,14 +130,19 @@ flowchart TD
 - 严禁隐式同步；对设备级等待（`vkDeviceWaitIdle`）保持零容忍，多视口 resize 必须采用防抖合并；
 - 修改着色器或 push constant 布局时，必须同步核验 `PointPipeline` 的字节对齐（16 字节对齐）。
 
-### 2. Native C++ GUI & HUD Overlay
-- 遵循碳蓝工作台 2.0 规范，主题由 `native/include/ui/Theme.hpp` 集中调度；
-- 所有 UI 产生的作用力只能通过 `UiActions` 数据结构向外返回，严禁 UI 内部直接向 Vulkan、文件系统或工作线程发起副作用请求。
+### 2. Native C++ GUI & HUD Overlay（历史对象，约束仍有效）
+- **历史**：ImGui/HUD 绘制对象已随前端迁移删除；现行界面由 Flutter 的
+  `AppTokens` 与 `ui_flutter/lib/src/widgets/` 承担，原生 `native/include/ui/`
+  只保留无 GUI 依赖的元数据/注册表。
+- 仍然有效的约束：UI 产生的作用力只能通过纯数据命令向下传递，严禁 UI 内部
+  直接向 Vulkan、文件系统或工作线程发起副作用请求。
 
 ### 3. Agentic Control Harness Overlay
-- 控制面使用统一 JSON-RPC 2.0 协议（TCP 端口默认 9871）；
+- 控制面使用统一 JSON-RPC 2.0 协议，**只绑 127.0.0.1**、默认关闭；端口由
+  `GS3D_CONTROL_PORT` 或 `gs3d_engine_control_start()` 指定（不再有默认 9871）；
 - 测试用例必须具备自动释放端口、自动关闭连接并验证进程退出的能力；
-- 截图自动化测试必须调用控制面 `screenshot` 并校验返回图像尺寸与非黑屏特征。
+- 截图自动化必须调用 `frame.capture_png` 或 `RepaintBoundary` 回读并校验
+  返回图像尺寸与非黑屏特征；**禁止** OS 截屏（红线 #2）。
 
 ### 4. Viewport & Camera Interaction Overlay
 - 默认轨道旋转枢轴（Orbit Pivot）以数据点云几何中心（Data bounds center）为基准；点选有效点后自动切换为该选定点，平移时不改变选定枢轴的世界绝对位置；
@@ -152,8 +157,11 @@ flowchart TD
    - 包含依赖检查：`python scripts/check_include_deps.py`（无新增非法包含）。
    - 工程护栏检查：`python scripts/check_engineering_guardrails.py`（行数预算零超标）。
 2. **单元测试门禁**：
-   - `ctest --test-dir tmp/build-win -C Release --output-on-failure`（37 个测试集、数百个 assertion 100% 通过）。
+   - `ctest --test-dir tmp/build-win -C Release --output-on-failure`（当前 34 个
+     测试集 100% 通过；2026-12-04 实测。2026-10-28 的记录为 35，删除
+     ComponentRegistry 用例后为 34）。
 3. **进程安全门禁**：
-   - 执行 `Get-Process -Name GeoScatter3D`，确认无后台残余进程。
+   - 执行 `Get-Process -Name ui_flutter`，确认无后台残余进程；
+   - 删除 Runner 目录下 `tmp/gs3d-control.json`（关窗不会自动删）。
 4. **交付说明格式**：
    - 遵循三行以内极简交付格式：改了什么、为什么、关键风险点。
