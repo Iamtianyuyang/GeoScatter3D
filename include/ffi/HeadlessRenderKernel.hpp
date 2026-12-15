@@ -296,6 +296,14 @@ public:
      */
     [[nodiscard]] bool can_skip_frame() const noexcept;
 
+    /**
+     * 相机是否还有未完成的运动（拖拽中或滑行中）。
+     *
+     * 与 [can_skip_frame] 是同一条判定的一部分：静止跳帧必须在**没有待完成
+     * 运动**时才成立，否则惯性推进（在帧内部）永远拿不到下一帧，滑行自锁。
+     */
+    [[nodiscard]] bool has_pending_motion() const noexcept;
+
     // 由发布方记录独立版本。返回 0 时瓦片仍在流入或正在执行连续绘制基准。
     [[nodiscard]] std::uint64_t output_revision() const noexcept;
 

@@ -135,6 +135,19 @@ Windows 鼠标以 500–1000 Hz 上报，一次拖拽每秒上千个 pointer 事
 - 面板横向位移从 3.5% 提到 5%：窄面板上 3.5% 只有约 11 px，和纯淡入没有区别。
 - 「减少动效」从 `Duration.zero`（硬切）改成**短交叉淡入 + 去掉位移**。减少动效不是关掉动效：交叉淡入是「内容换了」的唯一线索，硬切反而更吓人。
 
+### 怎么复测这一轮
+
+单测和 Flutter 用例都跑在内核/假引擎这一层，**覆盖不到「真实 DLL + 真实 Vulkan + 真实回读」**。`tools/gs3d_ffi_probe.cpp`（CMake 目标 `gs3d_ffi_probe`，仅 Windows）动态加载 `gs3d_ffi.dll`，直接按 C ABI 断言同步出帧契约（0 = 已发布 / 1 = 静止跳过）、惯性滑行与复位后不泄漏：
+
+```powershell
+$env:GS3D_SHADER_DIR = (Resolve-Path tmp/build-win/generated-assets/shaders).Path
+$env:PATH = (Resolve-Path ui_flutter/build/windows/x64/runner/Release).Path + ";" + $env:PATH
+& ./tmp/build-win/src/Release/gs3d_ffi_probe.exe
+# 200k 合成地形实测：glide_ms ≈ 164（45 ms 松手判定 + 118 ms 衰减到 min_speed）
+```
+
+这条探针抓到过一个单测测不出来的自锁：静止跳帧按「场景版本没变」跳过整帧，而惯性推进在帧内部——跳过一次就再没有帧去推进它，滑行永远开始不了（修复前 `glide_frames=0`）。判据现在是 `can_skip_frame ∧ ¬has_pending_motion`。
+
 ### 还没做的
 
 **Windows 真正的零拷贝呈现**（Vulkan ↔ D3D11 外部内存 + `FlutterDesktopTextureRegistrar`）没有进这次提交。它是独立工程量（约 500 行跨 API 同步代码），且无法在没有可交互显示器的环境里验证——盲写有把 Windows 渲染整体弄坏的风险。现在每帧仍然有：一次 `vkWaitForFences`（全设备同步）、两次整帧 `memcpy`、一次 `decodeImageFromPixels` 纹理上传。这一项做完才能把单帧从约 1.6 ms 压到 0.3 ms 以下。

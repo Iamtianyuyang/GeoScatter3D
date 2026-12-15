@@ -140,6 +140,18 @@ public:
     /// 丢弃所有惯性（相机被外部重置、换数据集、切视角时调用）。
     void stop_motion() noexcept;
 
+    /**
+     * 是否还有未完成的相机运动（拖拽中，或正在滑行）。
+     *
+     * 存在的理由是一个自锁：静止跳帧按「场景版本没变」跳过整帧，而惯性
+     * 推进在帧内部——一旦停下就再没有帧去推进它，滑行永远开始不了。
+     * 调用方必须在跳帧判定前问这一句。
+     */
+    [[nodiscard]]
+    bool has_pending_motion() const noexcept {
+        return motion_.inertia_enabled && (dragging_ || glide_seconds_left_ > 0.0f);
+    }
+
     /*
      * 每帧推进惯性。返回 true 表示本帧改动了相机（调用方需要重算 MVP）。
      *

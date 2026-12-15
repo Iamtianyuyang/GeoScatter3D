@@ -22,6 +22,12 @@ if(WIN32)
 endif()
 add_executable(gs3d_bench_bundle ${PROJECT_SOURCE_DIR}/tools/gs3d_bench_bundle.cpp)
 target_link_libraries(gs3d_bench_bundle PRIVATE gs3d_preprocess)
+if(WIN32)
+    # 端到端探针：动态加载 gs3d_ffi.dll，验证「真实 Vulkan + 真实回读」下的
+    # 同步出帧契约与相机惯性。单测和 Flutter 假引擎都覆盖不到这一层。
+    # 运行前把 DLL 目录加进 PATH，见 docs/workbench-performance.md。
+    add_executable(gs3d_ffi_probe ${PROJECT_SOURCE_DIR}/tools/gs3d_ffi_probe.cpp)
+endif()
 add_subdirectory(ui)
 
 # ---------------------------------------------------------------------------

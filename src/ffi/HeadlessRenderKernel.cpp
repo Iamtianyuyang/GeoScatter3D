@@ -1548,6 +1548,12 @@ void HeadlessRenderKernel::update_push_from_camera() {
     std::memcpy(push_.mvp, mvp.data(), sizeof(float) * 16);
 }
 
+bool HeadlessRenderKernel::has_pending_motion() const noexcept {
+    // 见 CameraController::has_pending_motion：跳帧与惯性推进是互斥的，
+    // 必须在跳帧判定处把这条口头契约变成代码。
+    return camera_controller_.has_pending_motion();
+}
+
 void HeadlessRenderKernel::advance_camera_inertia_locked() {
     /*
      * 相机惯性：每帧推进「松手后的动量」。

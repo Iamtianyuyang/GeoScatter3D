@@ -182,7 +182,18 @@ int EngineHost::publish_frame() {
         if (!kernel_->has_dataset()) return -2;
         // 上次由本通路发布的帧才算有效。控制面直接截图、同步取帧都不推进它。
         const auto revision = kernel_->output_revision();
-        if (revision != 0 && published_revision_ == revision) return 1;
+        /*
+         * 跳帧判定的第三个条件：相机没有未完成的运动。
+         *
+         * 惯性推进发生在 render_rgba / present_frame 内部，也就是**跳过的那一帧
+         * 里没有**。只看「场景版本没变」就会自锁——输入之后第一帧把版本对齐，
+         * 松手检测还没到时间，于是此后再也不出帧，滑行永远开始不了
+         * （端到端探针实测 glide_frames=0，纯单测发现不了）。
+         */
+        if (revision != 0 && published_revision_ == revision &&
+            !kernel_->has_pending_motion()) {
+            return 1;
+        }
         /*
          * 窗口呈现模式：直接画进交换链并 present，不做任何回读。
          * 一帧被跳过（交换链刚重建）不算失败。

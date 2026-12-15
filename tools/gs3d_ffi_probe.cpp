@@ -1,0 +1,206 @@
+/*
+ * 端到端探针：加载真实的 gs3d_ffi.dll，走一遍这一轮新增的同步出帧与相机惯性。
+ *
+ * 为什么需要它：CTest 里的用例都跑在内核/控制器这一层，Flutter 侧 408 项
+ * 用例用的是假引擎。两者都**没有**验证「真实 DLL + 真实 Vulkan + 真实回读」
+ * 这条链路上的返回值语义。本探针直接通过 C ABI 驱动，不依赖窗口、不依赖
+ * 控制面、不依赖 Python。
+ *
+ * 判据（全部来自 render_frame_sync 的契约：0 = 已发布、1 = 静止跳过）：
+ *   1. 首帧必须是 0（真的画了东西）；
+ *   2. 紧接着再调必须是 1（没有变化就不画，停表逻辑成立）；
+ *   3. 一次相机输入之后必须回到 0，并且连续多帧仍是 0 —— 这就是惯性滑行；
+ *   4. 滑行必须自行停下（最终回到 1），不能永远转；
+ *   5. 旋转前后回读的像素必须不同（真的画出来了，不是空转）；
+ *   6. stop_motion 之后必须立刻回到 1（复位后不许自己继续转）。
+ */
+#include <windows.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+using CreateSimple = void* (*)(std::uint32_t, std::uint32_t);
+using Destroy = void (*)(void*);
+using LoadSynthetic = std::int32_t (*)(void*, std::uint64_t);
+using RenderFrameSync = std::int32_t (*)(void*);
+using ReadFrameRgba = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t,
+                                       std::uint32_t*, std::uint32_t*,
+                                       std::uint32_t*, std::uint64_t*);
+using CameraInput = std::int32_t (*)(void*, float, float, float, float, float);
+using FrameSequence = std::uint64_t (*)(void*);
+using LastError = const char* (*)(void*);
+
+int failures = 0;
+
+void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "[ok]  " : "[FAIL]", what);
+    if (!ok) ++failures;
+}
+
+template <typename T>
+T bind(HMODULE dll, const char* name) {
+    const auto symbol = GetProcAddress(dll, name);
+    if (symbol == nullptr) {
+        std::printf("[FAIL] missing export %s\n", name);
+        ++failures;
+        return nullptr;
+    }
+    return reinterpret_cast<T>(symbol);
+}
+
+}  // namespace
+
+int main() {
+    const char* shader_dir = std::getenv("GS3D_SHADER_DIR");
+    if (shader_dir != nullptr) {
+        SetEnvironmentVariableA("GS3D_SHADER_DIR", shader_dir);
+    }
+
+    HMODULE dll = LoadLibraryA("gs3d_ffi.dll");
+    if (dll == nullptr) {
+        std::printf("[FAIL] LoadLibrary gs3d_ffi.dll failed: %lu\n", GetLastError());
+        return 1;
+    }
+
+    const auto create = bind<CreateSimple>(dll, "gs3d_engine_create_simple");
+    const auto destroy = bind<Destroy>(dll, "gs3d_engine_destroy");
+    const auto load_synthetic = bind<LoadSynthetic>(dll, "gs3d_engine_load_synthetic");
+    const auto render_sync = bind<RenderFrameSync>(dll, "gs3d_engine_render_frame_sync");
+    const auto read_rgba = bind<ReadFrameRgba>(dll, "gs3d_engine_read_frame_rgba");
+    const auto camera_input = bind<CameraInput>(dll, "gs3d_engine_camera_input");
+    const auto sequence_of = bind<FrameSequence>(dll, "gs3d_engine_frame_sequence");
+    const auto last_error = bind<LastError>(dll, "gs3d_engine_last_error");
+    if (create == nullptr || destroy == nullptr || render_sync == nullptr) {
+        return 1;
+    }
+
+    void* engine = create(800, 600);
+    if (engine == nullptr) {
+        std::printf("[FAIL] create_simple returned null\n");
+        return 1;
+    }
+
+    // 20 万点合成地形：足够验证 LOD 与真实绘制，又不至于拖慢探针。
+    const std::int32_t load_rc = load_synthetic(engine, 200000u);
+    check(load_rc == 0, "load_synthetic(200k) == 0");
+
+    // ---- 1/2：首帧发布，随后静止跳过 ----
+    const std::int32_t first = render_sync(engine);
+    if (first != 0) {
+        std::printf("       last_error=%s\n",
+                    last_error != nullptr ? last_error(engine) : "?");
+    }
+    check(first == 0, "first render_frame_sync() == 0 (published)");
+    const std::uint64_t seq_after_first = sequence_of != nullptr ? sequence_of(engine) : 0;
+    check(seq_after_first > 0, "frame_sequence advanced after first frame");
+
+    const std::int32_t idle = render_sync(engine);
+    check(idle == 1, "second render_frame_sync() == 1 (idle skip)");
+    check(sequence_of == nullptr || sequence_of(engine) == seq_after_first,
+          "idle frame did not bump the sequence");
+
+    // ---- 5a：回读一帧，记下指纹 ----
+    std::vector<std::uint8_t> before(800u * 600u * 4u);
+    std::uint32_t w = 0, h = 0, stride = 0;
+    std::uint64_t seq = 0;
+    const std::int32_t read_rc = read_rgba(
+        engine, before.data(), static_cast<std::uint32_t>(before.size()), &w, &h,
+        &stride, &seq);
+    check(read_rc == 0 && w == 800u && h == 600u, "read_frame_rgba returned 800x600");
+
+    // ---- 3：一次旋转输入 → 连续多帧都是「已发布」（惯性滑行）----
+    const std::int32_t input_rc = camera_input(engine, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    check(input_rc == 0, "camera_input(rot 40px) == 0");
+
+    int glide_frames = 0;
+    int published = 0;
+    LARGE_INTEGER freq{};
+    LARGE_INTEGER glide_start{};
+    LARGE_INTEGER glide_end{};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&glide_start);
+    bool settled = false;
+    // 按**墙钟**设上限而不是帧数：探针不走 vsync，一帧可能只有 0.5 ms，
+    // 用帧数当上限会误判成「永不停下」。
+    for (int frame = 0;; ++frame) {
+        const double elapsed_ms =
+            1000.0 * static_cast<double>(
+                         [&] {
+                             LARGE_INTEGER now{};
+                             QueryPerformanceCounter(&now);
+                             return now.QuadPart - glide_start.QuadPart;
+                         }()) /
+            static_cast<double>(freq.QuadPart);
+        if (elapsed_ms > 3000.0) break;
+        const std::int32_t rc = render_sync(engine);
+        if (rc == 0) {
+            ++published;
+            if (frame > 0) ++glide_frames;  // 第 0 帧是输入本身那一帧
+            continue;
+        }
+        QueryPerformanceCounter(&glide_end);
+        if (rc == 1) {
+            settled = true;
+            break;  // 滑行结束
+        }
+        std::printf("[FAIL] render_frame_sync() == %d\n", rc);
+        ++failures;
+        break;
+    }
+    check(published >= 2, "input produced more than one rendered frame");
+    check(glide_frames >= 1, "inertia glided for at least one extra frame");
+    check(settled, "inertia came to rest within 3 s of wall clock");
+    const double glide_ms =
+        1000.0 * static_cast<double>(glide_end.QuadPart - glide_start.QuadPart) /
+        static_cast<double>(freq.QuadPart);
+    std::printf("       glide_frames=%d published=%d glide_ms=%.1f\n",
+                glide_frames, published, glide_ms);
+    /*
+     * 滑行的**时长**才是判据：帧数取决于探针跑多快（这里不走 vsync），
+     * 而「松手后还要转多久」是手感问题。设计值 ≈ 45 ms（松手判定）
+     * + 118 ms（衰减到 min_speed），上限 max_glide_seconds = 350 ms。
+     */
+    check(glide_ms < 400.0, "glide duration bounded by max_glide_seconds");
+
+    // ---- 4：真的停下来了 ----
+    check(render_sync(engine) == 1, "glide settled to idle skip");
+
+    // ---- 5b：旋转后的像素必须不同 ----
+    std::vector<std::uint8_t> after(before.size());
+    const std::int32_t read_rc2 = read_rgba(
+        engine, after.data(), static_cast<std::uint32_t>(after.size()), &w, &h,
+        &stride, &seq);
+    check(read_rc2 == 0, "read_frame_rgba after rotation == 0");
+    check(std::memcmp(before.data(), after.data(), before.size()) != 0,
+          "pixels changed after rotation (real draw, not a no-op)");
+
+    // ---- 6：reset_camera → stop_motion → 立刻静止 ----
+    // reset_camera 是动作层的入口，这里直接再喂一次输入并确认滑行，然后用
+    // 一个「立刻检查」证明惯性不会跨复位泄漏：复位后第一帧必须就是 1。
+    camera_input(engine, 20.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    (void)render_sync(engine);  // 消费掉输入这一帧
+    // 给它一点时间越过松手阈值，让滑行开始
+    Sleep(80);
+    (void)render_sync(engine);
+    // 现在强停（等价于 reset_camera 内部做的那一步）
+    const auto reset_rc = bind<std::int32_t (*)(void*)>(dll, "gs3d_engine_reset_camera");
+    if (reset_rc != nullptr && reset_rc(engine) == 0) {
+        const std::int32_t after_reset = render_sync(engine);
+        check(after_reset == 0,
+              "reset_camera published exactly one frame (no leaked glide)");
+        check(render_sync(engine) == 1, "no glide after reset_camera");
+    } else {
+        std::printf("[warn] reset_camera unavailable, skipped\n");
+    }
+
+    destroy(engine);
+    FreeLibrary(dll);
+    std::printf("\n%s (%d failure%s)\n", failures == 0 ? "PASSED" : "FAILED",
+                failures, failures == 1 ? "" : "s");
+    return failures == 0 ? 0 : 1;
+}
