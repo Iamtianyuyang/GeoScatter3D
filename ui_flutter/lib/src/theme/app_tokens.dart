@@ -288,9 +288,29 @@ class AppTypographyTokens {
 class AppMotionTokens {
   const AppMotionTokens();
 
+  /// 按下反馈。必须短于感知阈值（约 100 ms），否则按下像是「卡了一下」。
   final Duration fast = const Duration(milliseconds: 110);
+  /// 常规状态切换（悬停、选中、面板内容替换）。
   final Duration base = const Duration(milliseconds: 190);
+  /// 交叉淡入：内容整体换掉、但没有方向性位移时用。
   final Duration crossfade = const Duration(milliseconds: 140);
+  /// 一次性高亮闪烁（拾取标记等）。
   final Duration flash = const Duration(milliseconds: 180);
-  final Curve standard = Curves.easeOutCubic;
+
+  /*
+   * 曲线。
+   *
+   * 内置的 `Curves.easeOut` 系列前段太接近线性：在 150–200 ms 这个量级里
+   * 肉眼分辨不出「先快后慢」，于是面板看起来像匀速平移，也就是「没有质感」。
+   * 这里换成 Apple 在《Designing Fluid Interfaces》里给的强 ease-out
+   * （cubic-bezier(0.23, 1, 0.32, 1)）：开头抢眼、尾部收得很轻。
+   *
+   * 三条各有分工，不要互相替代：
+   * - [standard]：屏幕上已有元素的位移/形态变化。
+   * - [enter]：从屏幕外滑入，尾部再软一档，落地不「砸」。
+   * - [exit]：用户已经在做决定，退出要干脆，缓尾只会拖慢下一次操作。
+   */
+  final Curve standard = const Cubic(0.23, 1, 0.32, 1);
+  final Curve enter = const Cubic(0.16, 1, 0.3, 1);
+  final Curve exit = const Cubic(0.4, 0.0, 1, 1);
 }

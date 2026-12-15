@@ -34,6 +34,12 @@ class _TracingEngine extends FakeEngine {
     calls.add('request');
     super.requestFrame();
   }
+
+  @override
+  bool renderFrameSync() {
+    calls.add('sync');
+    return super.renderFrameSync();
+  }
 }
 
 void main() {
@@ -109,7 +115,7 @@ void main() {
     },
   );
   test(
-    'no new sequence means no read and no error, only a new request',
+    'no new sequence means no read and no error, only a sync render',
     () async {
       final engine = FakeEngine()..stallFrames = true;
       final service = GeoScatter3dService(engine: engine);
@@ -121,8 +127,12 @@ void main() {
       expect(engine.readCount, 0);
       expect(service.error, isNull);
       expect(service.frame, isNull);
-      // 每个 tick 都向渲染线程预约下一帧（内核侧会合并重复请求）。
-      expect(engine.requestCount, requests + 2);
+      /*
+       * 回读通路每个 tick 都同步试画一帧（静止时内核直接返回「无变化」，
+       * 一个像素都不画），但**不再**异步预约——那正是白送一个垂直同步的旧行为。
+       */
+      expect(engine.syncFrameCount, 2);
+      expect(engine.requestCount, requests);
     },
   );
   test('published frame is decoded once and updates telemetry', () async {
@@ -144,8 +154,9 @@ void main() {
     expect(engine.readCount, 1);
     expect(service.frame, isNotNull);
     expect(service.frameNumber, 1);
-    // 消耗一帧后立即预约下一帧（initialize + 帧后各一次）。
-    expect(engine.requestCount, greaterThanOrEqualTo(2));
+    // 每个 tick 同步画一帧：解码一次、不重复读。
+    expect(engine.syncFrameCount, 1);
+    expect(engine.readCount, 1);
     // 帧所有权归服务：由 service.dispose() 释放，测试不重复 dispose。
   });
   test('pause and in-flight guard prevent extra frame reads', () async {
@@ -247,9 +258,10 @@ void main() {
         'frame_time_ms': 17.1,
       };
       await service.renderNextFrame();
+      // 顺序反映真实调用序：先同步出帧，再（按需）回读诊断快照。
       expect(engine.calls, [
+        'sync',
         if (frame == 1 || frame == 30) 'diagnostics',
-        'request',
       ], reason: '第 $frame 帧');
       expect(service.frameNumber, frame);
       expect(service.pointCount, frame < 30 ? 1 : 30);

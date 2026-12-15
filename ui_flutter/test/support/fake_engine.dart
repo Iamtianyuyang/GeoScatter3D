@@ -6,6 +6,8 @@ import 'package:ui_flutter/src/ffi/gs3d_engine.dart';
 class FakeEngine implements Gs3dEngine {
   int disposeCount = 0, loadCount = 0, renderCount = 0, resetCount = 0;
   int requestCount = 0, readCount = 0;
+  /// 同步出帧被调用的次数（回读通路每 tick 一次）。
+  int syncFrameCount = 0;
   int sampleResult = 0;
   int? syntheticPoints;
   int? pointBudget;
@@ -117,6 +119,16 @@ class FakeEngine implements Gs3dEngine {
   void requestFrame() {
     requestCount++;
     if (!stallFrames) _sequence++;
+  }
+
+  /// 同步出帧：与真引擎同构——画出了一帧就推进序号并返回 true，
+  /// 「静止跳帧」（[stallFrames]）时不推进、返回 false。
+  @override
+  bool renderFrameSync() {
+    syncFrameCount++;
+    if (stallFrames) return false;
+    _sequence++;
+    return true;
   }
 
   @override

@@ -970,6 +970,9 @@ void HeadlessRenderKernel::reset_camera_to_bounds_locked() {
         {dataset_.bbox_max_x(), dataset_.bbox_max_y(), push_.height_offset + hi * height_mult_},
     };
     auto_fit_camera_ = true;
+    // 复位是「一次全新的构图」：正在滑行的动量必须丢掉，否则复位后画面还会
+    // 自己继续转——那是明确的功能错误，不是手感问题。
+    camera_controller_.stop_motion();
     camera_controller_.set_bounds(bounds);
     camera_controller_.clear_orbit_pivot();
     camera_.set_viewport(config_.width, config_.height);
@@ -1439,6 +1442,7 @@ int HeadlessRenderKernel::present_frame() {
             return -2;  // 交换链刚重建：跳过本帧
         }
 
+        advance_camera_inertia_locked();
         update_push_from_camera();
         update_tile_streaming_locked();
 
@@ -1542,6 +1546,35 @@ int HeadlessRenderKernel::present_frame() {
 void HeadlessRenderKernel::update_push_from_camera() {
     const auto mvp = camera_.view_projection_matrix();
     std::memcpy(push_.mvp, mvp.data(), sizeof(float) * 16);
+}
+
+void HeadlessRenderKernel::advance_camera_inertia_locked() {
+    /*
+     * 相机惯性：每帧推进「松手后的动量」。
+     *
+     * 为什么必须在出帧路径里而不是输入动作里：惯性按定义发生在**没有输入**的
+     * 时候。放在动作入口（camera.input）里只会在有指针事件时推进，松手后画面
+     * 立刻就停——这正是「像块石头」的来源。
+     *
+     * 步长用真实时间差并夹到 [0, 50] ms：掉帧或断点后不能一步积分半个滑行。
+     */
+    const auto now = std::chrono::steady_clock::now();
+    float dt = 0.0f;
+    if (last_advance_time_.time_since_epoch().count() != 0) {
+        dt = std::clamp(
+            std::chrono::duration<float>(now - last_advance_time_).count(),
+            0.0f,
+            0.050f
+        );
+    }
+    last_advance_time_ = now;
+    if (dt <= 0.0f) {
+        return;
+    }
+    if (camera_controller_.advance(camera_, dt, config_.width, config_.height)) {
+        // 惯性改了画面：必须计入场景版本，否则静止跳帧会把滑行截断在一帧。
+        touch_scene();
+    }
 }
 
 void HeadlessRenderKernel::set_point_size(float size) {
@@ -1712,6 +1745,7 @@ int HeadlessRenderKernel::render_rgba(
         ensure_frame_resources(bytes);
         const VkDevice device = context_->device();
 
+        advance_camera_inertia_locked();
         update_push_from_camera();
         // 先更新覆盖范围再选层，避免静止跳帧保留上一帧的底图精度。
         update_tile_streaming_locked();

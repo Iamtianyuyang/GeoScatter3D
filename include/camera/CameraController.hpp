@@ -39,6 +39,36 @@ struct CameraInput {
     }
 };
 
+/*
+ * 相机惯性（松手后的动量）。
+ *
+ * 依据 WWDC18《Designing Fluid Interfaces》：手势结束时动画必须以手指的**那一刻
+ * 速度**继续，否则能看见接缝；落点用动量投影而不是「离松手点最近」。三维视口
+ * 没有吸附目标，因此等价实现是「速度指数衰减 + 位置积分」：
+ *
+ *   v(t) = v₀ · rate^(t_ms)          τ = −1 / ln(rate)
+ *   总滑行距离 = v₀ · τ
+ *
+ * 取 rate = 0.975 → τ ≈ 40 ms。2500 px/s 的快速甩动只再滑约 100 px：
+ * 有惯性、但不会把模型甩出视野（测绘/制图场景精度优先，不用 Apple 那个
+ * 0.998 的滚动衰减率——那个是整页列表的观感）。
+ *
+ * 可打断性：任何新的指针输入立刻把 [glide_seconds_left_] 归零，
+ * 速度也当场按新输入重算，因此「抓住正在滑动的画面」不会跳变。
+ */
+struct CameraMotionConfig {
+    bool inertia_enabled = true;
+
+    /// 每毫秒保留的速度比例（见上方公式）。
+    float deceleration_rate = 0.975f;
+    /// 低于该速度（像素/秒）直接停，避免无限微动。
+    float min_speed = 40.0f;
+    /// 单次滑行的最长时间（秒）。
+    float max_glide_seconds = 0.35f;
+    /// 两次输入间隔超过该值即视为松手（秒）。
+    float release_idle_seconds = 0.045f;
+};
+
 struct CameraControllerConfig {
     float rotate_speed = 1.0f;
     float pan_speed    = 1.0f;
@@ -100,11 +130,55 @@ public:
         const CameraInput& input
     ) noexcept;
 
+    void set_motion_config(const CameraMotionConfig& config) noexcept;
+
+    [[nodiscard]]
+    const CameraMotionConfig& motion_config() const noexcept {
+        return motion_;
+    }
+
+    /// 丢弃所有惯性（相机被外部重置、换数据集、切视角时调用）。
+    void stop_motion() noexcept;
+
+    /*
+     * 每帧推进惯性。返回 true 表示本帧改动了相机（调用方需要重算 MVP）。
+     *
+     * 必须由渲染循环每帧调用——只在输入事件里推进就无法产生「松手后继续滑」，
+     * 这也是它和 [update] 分开的原因：[update] 的语义是「响应一次输入」。
+     */
+    [[nodiscard]]
+    bool advance(
+        Camera& camera,
+        float dt_seconds,
+        std::uint32_t viewport_width,
+        std::uint32_t viewport_height
+    ) noexcept;
+
+private:
+    void apply_rotate(
+        Camera& camera,
+        float delta_x,
+        float delta_y,
+        float viewport_height
+    ) noexcept;
+
+    void track_drag_velocity(float delta_x, float delta_y, float dt) noexcept;
+
 private:
     CameraControllerConfig config_{};
+    CameraMotionConfig motion_{};
     CameraBounds bounds_{};
     bool has_bounds_ = false;
     std::optional<Vec3> orbit_pivot_{};
+
+    // --- 惯性状态（见 CameraMotionConfig）---
+    float drag_velocity_x_ = 0.0f;
+    float drag_velocity_y_ = 0.0f;
+    /// 当前拖拽走的是平移而不是旋转；滑行必须复用同一条通道。
+    bool pan_gesture_ = false;
+    bool dragging_ = false;
+    float glide_seconds_left_ = 0.0f;
+    std::chrono::steady_clock::time_point last_input_time_{};
 
     // Focus animation: smooth camera transition so tile changes spread
     // across frames instead of all at once (ponytail: avoids multi-frame

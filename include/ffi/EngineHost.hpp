@@ -52,6 +52,18 @@ public:
     /// 请求渲染一帧；渲染中重复请求返回 0 且不重复排队。
     int request_frame();
 
+    /**
+     * 同步渲染一帧：在调用线程上等渲染线程画完并发布。
+     *
+     * 返回 0 = 已发布新帧，1 = 静止跳过（无变化），负值 = 失败。
+     *
+     * 与 [request_frame] 的分工：异步通路是「本帧 request、下帧才 read」，
+     * 每个交互白送一个垂直同步；同步通路把这段延迟收回来，代价是 UI 线程
+     * 阻塞一次绘制。**只能用于回读通路**——纹理呈现通路的 present_frame
+     * 有 100 ms 的 acquire 超时，同步等它会卡死 UI 线程。
+     */
+    int render_frame_sync();
+
     /// 读取最近完成帧（不触发 Vulkan）。0 成功、-1 容量不足、-2 尚无帧。
     int read_frame_rgba(
         std::uint8_t* out,
@@ -91,6 +103,8 @@ public:
 private:
     void worker_loop();
     bool post(std::function<void()> job);
+    /// 出帧的公共实现；返回 0 = 已发布、1 = 静止跳过、负值 = 失败。
+    int publish_frame();
     void render_pending_frame();
     void set_error(const std::string& message);
 

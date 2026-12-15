@@ -542,9 +542,16 @@ class _MainShellState extends State<MainShell> {
           width: g.compact ? g.size.width : g.panelWidth,
           height: !sheetFocus && g.compact ? g.sheetHeight : null,
           child: AnimatedSwitcher(
-            duration: resolveMotion(context, t.motion.base),
-            switchInCurve: t.motion.standard,
-            switchOutCurve: t.motion.standard,
+            /*
+             * 「减少动效」不是「关掉动效」：位移/缩放要去掉，但交叉淡入必须
+             * 保留——它是理解「这里的内容换了」的唯一线索（WWDC：gentler,
+             * not zero）。所以时长走 crossfade，位移走条件分支。
+             */
+            duration: prefersReducedMotion(context)
+                ? t.motion.crossfade
+                : t.motion.base,
+            switchInCurve: t.motion.enter,
+            switchOutCurve: t.motion.exit,
             layoutBuilder: (current, previous) => Stack(
               fit: StackFit.expand,
               children: [
@@ -554,15 +561,19 @@ class _MainShellState extends State<MainShell> {
             ),
             transitionBuilder: (child, animation) => FadeTransition(
               opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: g.compact
-                      ? const Offset(0, 0.05)
-                      : const Offset(0.035, 0),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
+              child: prefersReducedMotion(context)
+                  ? child
+                  : SlideTransition(
+                      // 位移量要「看得见才叫位移」：窄面板上 3.5% 只有约
+                      // 11 px，和纯淡入没有区别，面板因此显得没有来处。
+                      position: Tween<Offset>(
+                        begin: g.compact
+                            ? const Offset(0, 0.05)
+                            : const Offset(0.05, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
             ),
             child: domain == null
                 ? const SizedBox.shrink(key: ValueKey('inspector_closed'))

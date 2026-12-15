@@ -173,6 +173,9 @@ typedef DartControlStop = void Function(Gs3dEnginePtr e);
 typedef CRequestFrame = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartRequestFrame = int Function(Gs3dEnginePtr e);
 
+typedef CRenderFrameSync = ffi.Int32 Function(Gs3dEnginePtr e);
+typedef DartRenderFrameSync = int Function(Gs3dEnginePtr e);
+
 typedef CReadFrameRgba =
     ffi.Int32 Function(
       Gs3dEnginePtr e,
@@ -233,6 +236,7 @@ class Gs3dBindings {
   late final DartSetBackground setBackground;
   late final DartRenderRgba renderRgba;
   late final DartRequestFrame requestFrame;
+  late final DartRenderFrameSync renderFrameSync;
   late final DartReadFrameRgba readFrameRgba;
   late final DartFrameSequence frameSequence;
   late final DartLastRenderMs lastRenderMs;
@@ -302,6 +306,9 @@ class Gs3dBindings {
     );
     requestFrame = lib.lookupFunction<CRequestFrame, DartRequestFrame>(
       'gs3d_engine_request_frame',
+    );
+    renderFrameSync = lib.lookupFunction<CRenderFrameSync, DartRenderFrameSync>(
+      'gs3d_engine_render_frame_sync',
     );
     readFrameRgba = lib.lookupFunction<CReadFrameRgba, DartReadFrameRgba>(
       'gs3d_engine_read_frame_rgba',

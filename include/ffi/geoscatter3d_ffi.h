@@ -186,6 +186,14 @@ GS3D_FFI_API int32_t gs3d_engine_render_rgba(
 /// 返回 0 表示请求已受理或已被合并，负值为失败。
 GS3D_FFI_API int32_t gs3d_engine_request_frame(gs3d_engine* e);
 
+/// 同步绘制一帧：调用线程等渲染线程画完并发布。
+/// 返回 0 = 已发布新帧，1 = 静止跳过（画面无变化），负值 = 失败。
+///
+/// 与 request_frame 的取舍：异步通路是「本帧请求、下帧才读」，每个交互白送
+/// 一个垂直同步；同步通路把这段延迟收回来，代价是调用线程阻塞一次绘制。
+/// **只用于回读通路**——纹理呈现通路的 present 有 100 ms 的 acquire 超时。
+GS3D_FFI_API int32_t gs3d_engine_render_frame_sync(gs3d_engine* e);
+
 /// 拷贝最近一次完成的帧（不触发 Vulkan、不等待渲染）。
 /// 0 成功；-1 容量不足（仍回填实际宽高，调用方扩容重试）；-2 尚无帧。
 /// out_stride/out_sequence 可为 NULL。

@@ -410,6 +410,24 @@ class Gs3dEngine {
     }
   }
 
+  /// 同步绘制一帧：等到渲染线程画完并发布。
+  ///
+  /// 返回 `true` 表示发布了新帧（应立刻 [readFrame]），`false` 表示画面无变化
+  /// （静止跳帧）。失败抛 [StateError]。
+  ///
+  /// 与 [requestFrame] 的取舍：异步通路是「本帧请求、下帧才读」，每个交互
+  /// 白送一个垂直同步；同步通路把这段延迟收回来，代价是阻塞一次绘制。
+  /// **只用于回读通路**——纹理呈现通路的 present 有 100 ms 的 acquire 超时，
+  /// 同步等它会卡死 UI 线程。
+  bool renderFrameSync() {
+    _checkDisposed();
+    final rc = _bindings.renderFrameSync(_ptr);
+    if (rc < 0) {
+      throw StateError('同步出帧失败 (rc=$rc): $lastError');
+    }
+    return rc == 0;
+  }
+
   /// 读取最近完成帧并转码为 ui.Image；尚无帧时返回 null。
   ///
   /// 该调用不触发 Vulkan、也不等待渲染线程，等待代价上限是一次 memcpy。

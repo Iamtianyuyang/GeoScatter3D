@@ -173,16 +173,16 @@ int EngineHost::request_frame() {
     return 0;
 }
 
-void EngineHost::render_pending_frame() {
+int EngineHost::publish_frame() {
     if (!kernel_) {
-        return;
+        return -2;
     }
     try {
         // 卸载与异步出帧可能交错，空场景由外壳提供文件入口。
-        if (!kernel_->has_dataset()) return;
+        if (!kernel_->has_dataset()) return -2;
         // 上次由本通路发布的帧才算有效。控制面直接截图、同步取帧都不推进它。
         const auto revision = kernel_->output_revision();
-        if (revision != 0 && published_revision_ == revision) return;
+        if (revision != 0 && published_revision_ == revision) return 1;
         /*
          * 窗口呈现模式：直接画进交换链并 present，不做任何回读。
          * 一帧被跳过（交换链刚重建）不算失败。
@@ -196,18 +196,19 @@ void EngineHost::render_pending_frame() {
                 ).count()
             );
             if (present_rc == -2) {
-                return;
+                return 0;  // 交换链刚重建：本帧没有任何像素发布，但请求已消费
             }
             if (present_rc != 0) {
                 set_error(kernel_->last_error());
+                return -3;
             } else {
                 published_revision_ = kernel_->output_revision();
             }
-            return;
+            return 0;
         }
         const auto viewport = kernel_->viewport_state();
         if (viewport.width == 0 || viewport.height == 0) {
-            return;
+            return 0;
         }
         const std::size_t bytes =
             static_cast<std::size_t>(viewport.width) * viewport.height * 4u;
@@ -233,7 +234,7 @@ void EngineHost::render_pending_frame() {
 
         if (rc != 0) {
             set_error(kernel_->last_error());
-            return;
+            return -3;
         }
         // 发布只交换前后缓冲，保留计时以便识别与读帧线程争用锁的开销。
         const auto publish_started = std::chrono::steady_clock::now();
@@ -244,11 +245,35 @@ void EngineHost::render_pending_frame() {
                 std::chrono::steady_clock::now() - publish_started
             ).count()
         );
+        return 0;
     } catch (const std::exception& ex) {
         set_error(ex.what());
+        return -3;
     } catch (...) {
         set_error("unknown error while rendering frame");
+        return -3;
     }
+}
+
+void EngineHost::render_pending_frame() { (void)publish_frame(); }
+
+int EngineHost::render_frame_sync() {
+    if (!running()) {
+        return -2;
+    }
+    /*
+     * 同步出帧：在调用线程上等渲染线程画完并发布，返回 publish_frame 的状态
+     * （0 = 已发布新帧，1 = 静止跳过，负值 = 失败）。
+     *
+     * 为什么需要它：异步通路是「本帧 request、下帧才 read」，等于每个交互
+     * 白送一个垂直同步（60 Hz 下 16.7 ms）。而相机输入的响应时间直接决定
+     * 「跟手」的感觉，16 ms 已经能被用户看见。同步出帧把这段延迟收回来，
+     * 代价是 UI 线程阻塞一次绘制（实测 1.4 ms / 1196×591，约占 60 Hz 预算 8%）。
+     *
+     * 只在回读通路上使用：纹理呈现通路的 present_frame 有 100 ms 的
+     * acquire 超时，同步等它会直接卡死 UI 线程。
+     */
+    return invoke([this](HeadlessRenderKernel&) { return publish_frame(); });
 }
 
 int EngineHost::read_frame_rgba(

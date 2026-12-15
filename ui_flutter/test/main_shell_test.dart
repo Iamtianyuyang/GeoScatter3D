@@ -463,19 +463,32 @@ void main() {
     return values.reduce((a, b) => a < b ? a : b);
   }
 
-  testWidgets('减少动效：一帧就到位，读数一条不少', (tester) async {
+  testWidgets('减少动效：去掉位移只留交叉淡入，读数一条不少', (tester) async {
+    /*
+     * 「减少动效」不是「关掉动效」：位移、缩放、弹簧一律去掉，但交叉淡入要
+     * 保留——它是「这里的内容换了」的唯一线索，硬切反而更吓人
+     * （WWDC18《Designing Fluid Interfaces》：gentler, not zero）。
+     *
+     * 因此本用例断言的是「没有位移动画」，而不是「一帧到位」。
+     */
     await pumpReduced(tester, reduce: true);
     await tester.pump();
     expect(
       entranceOpacity(tester, 'top_bar'),
       1.0,
-      reason: '降级必须是静态替换，不是"很快的动画"',
+      reason: '首帧就该是静态的，不能有入场动画',
     );
     expect(find.text('GeoScatter 3D'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rail_data')));
     await tester.pump();
     expect(find.byKey(const ValueKey('inspector_panel')), findsOneWidget);
+    /*
+     * 面板入场必须是**短交叉淡入**：一个交叉淡入时长（140 ms）之内就到 1.0。
+     * 这条同时钉住「降级成静态替换」的旧行为和「降级成很长动画」的退路——
+     * 前者没有理解性线索，后者等于没有尊重系统的减少动效设置。
+     */
+    await tester.pump(const Duration(milliseconds: 160));
     expect(entranceOpacity(tester, 'inspector_panel'), 1.0);
     for (final probe in ['数据与导出', '数据概览', '源点数', 'terrain.gs3d']) {
       expect(

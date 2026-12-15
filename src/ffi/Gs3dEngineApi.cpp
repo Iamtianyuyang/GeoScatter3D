@@ -439,6 +439,11 @@ int32_t gs3d_engine_present_frame(gs3d_engine* e) {
     });
 }
 
+int32_t gs3d_engine_render_frame_sync(gs3d_engine* e) {
+    if (e == nullptr) return -1;
+    return e->host.render_frame_sync();
+}
+
 int32_t gs3d_engine_has_surface(gs3d_engine* e) {
     if (e == nullptr) return 0;
     return e->host.invoke([](gs3d::ffi::HeadlessRenderKernel& k) {

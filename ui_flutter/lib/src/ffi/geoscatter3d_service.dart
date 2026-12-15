@@ -989,11 +989,30 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         }
       }
 
+      /*
+       * 回读通路改成**同帧出帧**。
+       *
+       * 旧实现是「本 tick 只 requestFrame()，下个 tick 才 readFrame()」：
+       * 请求投递到渲染线程后，本帧拿不到像素，必须等下一个垂直同步。于是
+       * 指针事件 → 画面之间恒定多出 16.7 ms（60 Hz），拖动时模型总比光标
+       * 慢一拍——这正是「感觉不到流畅」里最直观的那部分。
+       *
+       * 现在同一 tick 内同步画完再读：少一个垂直同步，UI 线程只多阻塞一次
+       * 绘制（1196×591 实测 1.4 ms）。静止时 renderFrameSync() 返回 false，
+       * 一个像素都不画，停表逻辑（B2b）不受影响。
+       */
+      /*
+       * 同步画一帧，但**仍然按帧序号判断有没有新帧**。
+       *
+       * 为什么不能只看 renderFrameSync 的返回值：换场景/改参数时服务会
+       * `requestFrame()` 紧急预约一帧（见 _replaceScene），那帧可能已经由
+       * 异步通路发布；此时同步出帧按「场景版本未变」跳过，但帧是新的。
+       * 只看返回值就会把这一帧永久丢掉——画面停在旧内容上。
+       */
+      _engine!.renderFrameSync();
       final sequence = _engine!.frameSequence;
       if (sequence == _lastSequence) {
-        // 尚无新帧：请求下一帧并让本 tick 提前返回（请求会被内核合并）。
-        _engine!.requestFrame();
-        return;
+        return;  // 画面确实无变化
       }
 
       final version = _sceneVersion;
@@ -1020,8 +1039,8 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       // 停表（B2b）拿到，因此回滚；而且那次拆分还引入过"动作不刷新界面"的回归。
       notifyListeners();
       previous?.dispose();
-      // 立即预约下一帧，避免等下一个 tick 才启动渲染。
-      _engine!.requestFrame();
+      // 不再预约下一帧：下一个 tick 会自己同步出帧。预约反而会多画一帧、
+      // 把这一帧刚省下的延迟又还回去。
     } catch (error) {
       _fail(error);
     } finally {

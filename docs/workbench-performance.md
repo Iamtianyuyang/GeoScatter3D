@@ -105,6 +105,40 @@
 
 两版的 `count`、`mean`、`std_dev` 和五档直方图逐位一致；分块索引路径与全扫描路径也仍然逐位对齐（`compare_region` 直接比较 `==`）。用 `scripts/benchmark_workbench.py` 的 `whole_stats` 与 `center_stats` 两项即可复测。
 
+## 交互延迟与动效
+
+「不流畅」的主因不是缓动曲线，而是**输入到像素的链路**。这一轮按 Apple WWDC18《Designing Fluid Interfaces》与 Emil Kowalski 的动效判据逐条对照后，改了三处结构性成本。
+
+### 1. 回读通路改成同帧出帧
+
+Windows 桌面没有 Flutter 外部纹理通路（`defaultPresentSurfaceBinder` 在非 Android 上返回 `UnsupportedPresentSurfaceBinder`），每帧走「离屏渲染 → 回读 → 解码成 `ui.Image`」。旧实现是「本 tick 只 `requestFrame()`，下个 tick 才 `readFrame()`」——请求投递到渲染线程后本帧拿不到像素，于是指针事件到画面之间恒定多出一个垂直同步。
+
+现在 `renderNextFrame` 先同步画完再读（新增 FFI `gs3d_engine_render_frame_sync`）。静止时内核直接返回「无变化」，一个像素都不画，停表逻辑不受影响。代价是 UI 线程每帧多阻塞一次绘制（1196 × 591 实测 1.4 ms，约占 60 Hz 预算 8%）。
+
+保留帧序号判断（而不是只看同步出帧的返回值）：换场景时仍会 `requestFrame()` 紧急预约一帧，那一帧可能已由异步通路发布——只看返回值会把它永久丢掉。
+
+### 2. 相机惯性
+
+`CameraController` 新增 `advance()`，由渲染循环每帧推进（放在动作入口里只会「有输入时推进」，松手即停——这正是「像块石头」的来源）。速度用「距上次输入的时间」判定松手，与输入协议解耦。
+
+`rate = 0.975`（每毫秒保留），时间常数 τ ≈ 40 ms：2500 px/s 的快速甩动只再滑约 100 px。**没有**用 Apple 那个 0.998 的整页滚动衰减率——测绘场景精度优先，而且 0.998 会把模型甩出视野。任何新输入立刻把滑行时长归零并重算速度，所以「抓住正在滑动的画面」不跳变；`reset_camera_to_bounds_locked` 里调 `stop_motion()`，复位后不会自己继续转。
+
+### 3. 相机输入逐帧合并
+
+Windows 鼠标以 500–1000 Hz 上报，一次拖拽每秒上千个 pointer 事件，每个都同步穿一次 FFI（JSON 编码 → 跨线程 invoke → 解码）。现在 `ViewportCanvas` 把旋转/平移/滚轮量攒到下一个 tick 一次性下发。**不增加延迟**——攒下来的量在下一个 tick 开头下发，而那一帧本来就是第一个可能显示它的帧。
+
+滚轮刻意保持 1:1（不做「先吃 60%、剩下逐帧追」）：尾随量依赖帧间隔，帧越快追得越慢，高刷屏上缩放明显滞后。`ViewportCameraSystemTests` 有一条用例用「一次下发」与「分两次下发」逐位对比钉住这一点。
+
+### 4. 动效细节
+
+- 曲线从 `Curves.easeOutCubic` 换成 `Cubic(0.23, 1, 0.32, 1)`（Apple 建议的强 ease-out）。内置 ease-out 前段太接近线性，在 200 ms 量级里看不出「先快后慢」，面板就像匀速平移。另外拆出 `enter`（从屏幕外滑入）与 `exit`（退出要干脆，缓尾只会拖慢下一次操作）。
+- 面板横向位移从 3.5% 提到 5%：窄面板上 3.5% 只有约 11 px，和纯淡入没有区别。
+- 「减少动效」从 `Duration.zero`（硬切）改成**短交叉淡入 + 去掉位移**。减少动效不是关掉动效：交叉淡入是「内容换了」的唯一线索，硬切反而更吓人。
+
+### 还没做的
+
+**Windows 真正的零拷贝呈现**（Vulkan ↔ D3D11 外部内存 + `FlutterDesktopTextureRegistrar`）没有进这次提交。它是独立工程量（约 500 行跨 API 同步代码），且无法在没有可交互显示器的环境里验证——盲写有把 Windows 渲染整体弄坏的风险。现在每帧仍然有：一次 `vkWaitForFences`（全设备同步）、两次整帧 `memcpy`、一次 `decodeImageFromPixels` 纹理上传。这一项做完才能把单帧从约 1.6 ms 压到 0.3 ms 以下。
+
 ## 复现步骤
 
 从仓库根目录运行 PowerShell 7。先准备两版完整的 Windows 发行目录，将基线放在 `tmp/baseline/GeoScatter3D`，新版放在 `ui_flutter/build/windows/x64/runner/Release`。可用 `./scripts/test_workbench.ps1 -Offline` 构建新版、生成数据包并执行完整验证。基准脚本不会覆盖已有的输出 JSON。

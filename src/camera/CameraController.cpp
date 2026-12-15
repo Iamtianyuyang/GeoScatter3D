@@ -200,6 +200,16 @@ bool CameraController::update(
     const float viewport_height =
         static_cast<float>(input.viewport_height);
 
+    // --- 输入速度记账（松手后的动量用）---
+    // 单次事件间隔过小会让速度爆表（高回报鼠标），夹到 4–50 ms。
+    const auto now = std::chrono::steady_clock::now();
+    const float event_dt = std::clamp(
+        std::chrono::duration<float>(now - last_input_time_).count(),
+        0.004f,
+        0.050f
+    );
+    last_input_time_ = now;
+
     // --- Rotation: incremental rigid orbit around the orbit pivot ---
     // An explicitly selected world-space focus point wins. Otherwise use
     // the geometric centre of the data bounds so panning changes only the
@@ -210,95 +220,11 @@ bool CameraController::update(
 
     if (input.rotate &&
         (input.delta_x != 0.0f || input.delta_y != 0.0f)) {
-
-        // Per-frame mouse delta → spherical angle delta.
-        constexpr float kTwoPi = 2.0f * PI;
-        float angle_h = -kTwoPi * input.delta_x / viewport_height
-                      * config_.rotate_speed;
-        // Mouse Y grows downward. Three.js stores polar angle (down from the
-        // up axis), while this controller stores elevation above the XY
-        // plane, so the equivalent elevation delta has the opposite sign.
-        float angle_v = kTwoPi * input.delta_y / viewport_height
-                      * config_.rotate_speed;
-        if (config_.invert_rotate_x) angle_h = -angle_h;
-        if (config_.invert_rotate_y) angle_v = -angle_v;
-
-        const Vec3 default_pivot = has_bounds_
-            ? Vec3{
-                  0.5f * (bounds_.min.x + bounds_.max.x),
-                  0.5f * (bounds_.min.y + bounds_.max.y),
-                  0.5f * (bounds_.min.z + bounds_.max.z)
-              }
-            : camera.target();
-        const Vec3 pivot = orbit_pivot_.value_or(default_pivot);
-
-        Vec3 position_offset = sub(camera.position(), pivot);
-        Vec3 target_offset = sub(camera.target(), pivot);
-        const float orbit_radius = length(position_offset);
-        if (orbit_radius > 1.0e-8f) {
-            const Vec3 world_up{0.0f, 0.0f, 1.0f};
-
-            const auto rotate_axis =
-                [&](const Vec3& value, const Vec3& axis, float angle) {
-                    const float c = std::cos(angle);
-                    const float s = std::sin(angle);
-                    return add(
-                        add(
-                            mul(value, c),
-                            mul(cross(axis, value), s)
-                        ),
-                        mul(axis, dot(axis, value) * (1.0f - c))
-                    );
-                };
-
-            Vec3 forward = normalize(
-                sub(camera.target(), camera.position()));
-            Vec3 right = normalize(cross(forward, camera.up()));
-            if (length(right) < 1.0e-6f) {
-                right = {1.0f, 0.0f, 0.0f};
-            }
-            Vec3 screen_up = normalize(cross(right, forward));
-
-            // Turntable yaw around the fixed world-up axis.
-            position_offset =
-                rotate_axis(position_offset, world_up, angle_h);
-            target_offset =
-                rotate_axis(target_offset, world_up, angle_h);
-            forward = rotate_axis(forward, world_up, angle_h);
-            right = rotate_axis(right, world_up, angle_h);
-            screen_up = rotate_axis(screen_up, world_up, angle_h);
-
-            // Vertical mouse motion is defined in screen space. Clamp the
-            // camera viewing elevation, then pitch the complete camera frame
-            // around its screen-right axis through the selected pivot. Unlike
-            // cross(position - pivot, world_up), this axis does not change
-            // merely because the user panned an off-centre locked point.
-            const float current_pitch = std::asin(std::clamp(
-                -forward.z, -1.0f, 1.0f));
-            const float clamped_pitch = std::clamp(
-                current_pitch + angle_v,
-                config_.min_pitch,
-                config_.max_pitch
-            );
-            const float pitch_delta = clamped_pitch - current_pitch;
-
-            const Vec3 pitch_axis = mul(right, -1.0f);
-
-            position_offset =
-                rotate_axis(position_offset, pitch_axis, pitch_delta);
-            target_offset =
-                rotate_axis(target_offset, pitch_axis, pitch_delta);
-            screen_up =
-                rotate_axis(screen_up, pitch_axis, pitch_delta);
-
-            camera.look_at(
-                add(pivot, position_offset),
-                add(pivot, target_offset),
-                screen_up
-            );
-            adjust_near_far(camera);
-            rotated_this_frame = true;
-        }
+        apply_rotate(camera, input.delta_x, input.delta_y, viewport_height);
+        adjust_near_far(camera);
+        rotated_this_frame = true;
+        pan_gesture_ = false;
+        track_drag_velocity(input.delta_x, input.delta_y, event_dt);
     }
 
     if (rotated_this_frame) {
@@ -315,9 +241,23 @@ bool CameraController::update(
         );
         adjust_near_far(camera);
         changed = true;
+        pan_gesture_ = true;
+        track_drag_velocity(input.delta_x, input.delta_y, event_dt);
     }
 
     if (input.scroll_y != 0.0f) {
+        /*
+         * 缩放一律 1:1 立即生效，**不做**「先吃一部分、剩下的逐帧追」。
+         *
+         * 为什么否掉那个看起来更「顺」的做法：拆分后的尾随量依赖帧间隔，
+         * 帧越快追得越慢；回放测试里连续 8 帧（亚毫秒）几乎推不动，真实
+         * 高刷屏上也会让缩放明显滞后于滚轮。Apple 的判据是反馈必须在交互
+         * **过程中**连续，而不是只在结束时到位——延迟应用就是延迟反馈。
+         *
+         * 滚轮真正需要的平滑不在这里：一次滚轮会产生一串事件，每个都走一次
+         * 同步 FFI；按帧合并（见 ViewportCanvas 的 _flushCameraInput）才是
+         * 既省开销又不变语义的做法。
+         */
         zoom_view(
             camera,
             input.scroll_y,
@@ -328,6 +268,182 @@ bool CameraController::update(
             input.mouse_position_valid
         );
         changed = true;
+    }
+
+    return changed;
+}
+
+void CameraController::apply_rotate(
+    Camera& camera,
+    float delta_x,
+    float delta_y,
+    float viewport_height
+) noexcept {
+    // Per-frame mouse delta → spherical angle delta.
+    constexpr float kTwoPi = 2.0f * PI;
+    float angle_h = -kTwoPi * delta_x / viewport_height
+                  * config_.rotate_speed;
+    // Mouse Y grows downward. Three.js stores polar angle (down from the
+    // up axis), while this controller stores elevation above the XY
+    // plane, so the equivalent elevation delta has the opposite sign.
+    float angle_v = kTwoPi * delta_y / viewport_height
+                  * config_.rotate_speed;
+    if (config_.invert_rotate_x) angle_h = -angle_h;
+    if (config_.invert_rotate_y) angle_v = -angle_v;
+
+    const Vec3 default_pivot = has_bounds_
+        ? Vec3{
+              0.5f * (bounds_.min.x + bounds_.max.x),
+              0.5f * (bounds_.min.y + bounds_.max.y),
+              0.5f * (bounds_.min.z + bounds_.max.z)
+          }
+        : camera.target();
+    const Vec3 pivot = orbit_pivot_.value_or(default_pivot);
+
+    Vec3 position_offset = sub(camera.position(), pivot);
+    Vec3 target_offset = sub(camera.target(), pivot);
+    const float orbit_radius = length(position_offset);
+    if (!(orbit_radius > 1.0e-8f)) {
+        return;
+    }
+
+    const Vec3 world_up{0.0f, 0.0f, 1.0f};
+
+    const auto rotate_axis =
+        [&](const Vec3& value, const Vec3& axis, float angle) {
+            const float c = std::cos(angle);
+            const float s = std::sin(angle);
+            return add(
+                add(
+                    mul(value, c),
+                    mul(cross(axis, value), s)
+                ),
+                mul(axis, dot(axis, value) * (1.0f - c))
+            );
+        };
+
+    Vec3 forward = normalize(
+        sub(camera.target(), camera.position()));
+    Vec3 right = normalize(cross(forward, camera.up()));
+    if (length(right) < 1.0e-6f) {
+        right = {1.0f, 0.0f, 0.0f};
+    }
+    Vec3 screen_up = normalize(cross(right, forward));
+
+    // Turntable yaw around the fixed world-up axis.
+    position_offset =
+        rotate_axis(position_offset, world_up, angle_h);
+    target_offset =
+        rotate_axis(target_offset, world_up, angle_h);
+    forward = rotate_axis(forward, world_up, angle_h);
+    right = rotate_axis(right, world_up, angle_h);
+    screen_up = rotate_axis(screen_up, world_up, angle_h);
+
+    // Vertical mouse motion is defined in screen space. Clamp the
+    // camera viewing elevation, then pitch the complete camera frame
+    // around its screen-right axis through the selected pivot. Unlike
+    // cross(position - pivot, world_up), this axis does not change
+    // merely because the user panned an off-centre locked point.
+    const float current_pitch = std::asin(std::clamp(
+        -forward.z, -1.0f, 1.0f));
+    const float clamped_pitch = std::clamp(
+        current_pitch + angle_v,
+        config_.min_pitch,
+        config_.max_pitch
+    );
+    const float pitch_delta = clamped_pitch - current_pitch;
+
+    const Vec3 pitch_axis = mul(right, -1.0f);
+
+    position_offset =
+        rotate_axis(position_offset, pitch_axis, pitch_delta);
+    target_offset =
+        rotate_axis(target_offset, pitch_axis, pitch_delta);
+    screen_up =
+        rotate_axis(screen_up, pitch_axis, pitch_delta);
+
+    camera.look_at(
+        add(pivot, position_offset),
+        add(pivot, target_offset),
+        screen_up
+    );
+}
+
+void CameraController::track_drag_velocity(
+    float delta_x,
+    float delta_y,
+    float dt
+) noexcept {
+    // 每次新输入都重算速度并清空滑行：这就是「抓取正在滑动的画面」的实现，
+    // 画面从当前值继续，不会跳。
+    drag_velocity_x_ = delta_x / dt;
+    drag_velocity_y_ = delta_y / dt;
+    dragging_ = true;
+    glide_seconds_left_ = 0.0f;
+}
+
+void CameraController::set_motion_config(
+    const CameraMotionConfig& config
+) noexcept {
+    motion_ = config;
+}
+
+void CameraController::stop_motion() noexcept {
+    drag_velocity_x_ = 0.0f;
+    drag_velocity_y_ = 0.0f;
+    dragging_ = false;
+    glide_seconds_left_ = 0.0f;
+}
+
+bool CameraController::advance(
+    Camera& camera,
+    float dt_seconds,
+    std::uint32_t viewport_width,
+    std::uint32_t viewport_height
+) noexcept {
+    if (!motion_.inertia_enabled || dt_seconds <= 0.0f ||
+        viewport_width == 0 || viewport_height == 0) {
+        return false;
+    }
+    const float viewport_h = static_cast<float>(viewport_height);
+    const auto now = std::chrono::steady_clock::now();
+    const bool has_input = last_input_time_.time_since_epoch().count() != 0;
+    const float idle = has_input
+        ? std::chrono::duration<float>(now - last_input_time_).count()
+        : 1.0f;
+
+    // 松手判定用「距上次输入的时间」而不是显式的抬键事件：指针事件一旦停止，
+    // 一个多帧间隔就足以确认。这样与后端的输入协议解耦，跨平台都成立。
+    if (dragging_ && idle > motion_.release_idle_seconds) {
+        dragging_ = false;
+        glide_seconds_left_ = motion_.max_glide_seconds;
+    }
+
+    bool changed = false;
+    if (!dragging_ && glide_seconds_left_ > 0.0f) {
+        const float speed = std::hypot(drag_velocity_x_, drag_velocity_y_);
+        if (speed < motion_.min_speed) {
+            glide_seconds_left_ = 0.0f;
+            drag_velocity_x_ = 0.0f;
+            drag_velocity_y_ = 0.0f;
+        } else {
+            const float step = std::min(dt_seconds, glide_seconds_left_);
+            const float dx = drag_velocity_x_ * step;
+            const float dy = drag_velocity_y_ * step;
+            // 复用与拖拽完全相同的通道：枢轴、俯仰限位、近远平面都不会走样。
+            if (pan_gesture_) {
+                pan_view(camera, dx, dy, viewport_h);
+            } else {
+                apply_rotate(camera, dx, dy, viewport_h);
+            }
+            adjust_near_far(camera);
+            const float decay =
+                std::pow(motion_.deceleration_rate, step * 1000.0f);
+            drag_velocity_x_ *= decay;
+            drag_velocity_y_ *= decay;
+            glide_seconds_left_ -= step;
+            changed = true;
+        }
     }
 
     return changed;

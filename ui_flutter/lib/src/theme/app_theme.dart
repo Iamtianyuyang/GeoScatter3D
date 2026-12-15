@@ -128,9 +128,17 @@ SystemUiOverlayStyle appOverlayStyle(AppTokens tokens, Brightness brightness) {
   );
 }
 
+/// 系统是否要求「减少动效」（iOS/Android 的无障碍开关，桌面等于关）。
+///
+/// 与 [resolveMotion] 的分工：[resolveMotion] 只处理**时长**，本函数处理
+/// **位移**。只把时长归零是不够的——那等于硬切；正确做法是保留淡入淡出、
+/// 去掉位移和缩放（见下方两个 AnimatedSwitcher 的用法）。
+bool prefersReducedMotion(BuildContext context) =>
+    MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
 /// 动效时长裁剪：系统开启「减少动效」时一律退化为 0。
 Duration resolveMotion(BuildContext context, Duration duration) {
-  if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+  if (prefersReducedMotion(context)) {
     return Duration.zero;
   }
   return duration;

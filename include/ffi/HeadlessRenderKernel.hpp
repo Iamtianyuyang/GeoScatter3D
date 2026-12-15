@@ -20,6 +20,7 @@
 #include "render/TileSelection.hpp"
 #include "render/VulkanContext.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -493,6 +494,8 @@ private:
     [[nodiscard]] std::size_t choose_lod_index() const;
     void set_error(const std::string& message);
     void reset_camera_to_bounds_locked();
+    /// 每帧推进相机惯性（松手后的动量），见 CameraMotionConfig。
+    void advance_camera_inertia_locked();
     void track_frame_timing_locked();
     float span_or_default() const;
 
@@ -606,6 +609,13 @@ private:
     // 帧计时（简单 fps 估计）
     std::int64_t last_frame_tick_ = 0;
     float estimated_fps_ = 0.0f;
+    /*
+     * 相机惯性的积分步长来源。
+     *
+     * 用 time_point 而不是上面的毫秒计数：弹簧/衰减在高帧率下要亚毫秒精度，
+     * 毫秒取整会让 120/144 Hz 的滑行速度被量化成阶梯。
+     */
+    std::chrono::steady_clock::time_point last_advance_time_{};
     /*
      * 场景版本与静止跳帧判定（见 can_skip_frame）。
      *

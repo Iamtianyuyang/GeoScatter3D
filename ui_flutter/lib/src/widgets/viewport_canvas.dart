@@ -60,6 +60,26 @@ class _ViewportCanvasState extends State<ViewportCanvas>
   int _lastFrameNumber = 0;
   Timer? _idlePumpTimer;
 
+  /*
+   * 相机输入的逐帧合并。
+   *
+   * 为什么需要它：Windows 上鼠标以 500–1000 Hz 上报，一次拖拽每秒会产生
+   * 上千个 pointer 事件。每个事件都同步穿一次 FFI（JSON 编码 → 跨线程 invoke
+   * → 解码 state），光这一项就能吃掉几个百分点的 UI 线程预算，而画面上本来
+   * 一个 vsync 只可能显示一个增量。
+   *
+   * 合并**不增加延迟**：攒下来的量在下一个 tick 开头一次下发，而那一帧本来就是
+   * 第一个可能显示它的帧。语义也完全等价——旋转/平移角度是线性可加的
+   * （见 CameraController 的增量实现），滚轮是对数可加的。
+   */
+  double _pendingRotDx = 0.0;
+  double _pendingRotDy = 0.0;
+  double _pendingPanDx = 0.0;
+  double _pendingPanDy = 0.0;
+  double _pendingScroll = 0.0;
+  bool _pendingRotate = false;
+  bool _pendingPan = false;
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +99,8 @@ class _ViewportCanvasState extends State<ViewportCanvas>
   }
 
   void _onTick(Duration elapsed) {
+    // 先下发上一帧累积的相机输入，再出帧——否则这一帧画的还是旧相机。
+    _flushCameraInput();
     _service.renderNextFrame();
     final advanced = _service.frameNumber != _lastFrameNumber;
     if (advanced) {
@@ -106,6 +128,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
       _ticker.stop();
     }
     _idlePumpTimer ??= Timer.periodic(_idleHeartbeat, (_) {
+      _flushCameraInput();
       _service.renderNextFrame();
       if (_service.frameNumber != _lastFrameNumber) {
         // 心跳真的拉到了新帧（典型：控制面从外部改了相机/参数）→ 回到满速。
@@ -142,6 +165,60 @@ class _ViewportCanvasState extends State<ViewportCanvas>
   /// 后者靠人记得，新增一个相机入口就可能漏一个。
   void _cameraInput([Map<String, double> values = const {}]) {
     _service.invalidatePickMarker();
+    _action('camera.input', values);
+  }
+
+  /// 累积一次相机输入，等本帧 tick 再统一下发（见 [_pendingRotDx] 的注释）。
+  void _queueCameraInput({
+    double rotDx = 0.0,
+    double rotDy = 0.0,
+    double panDx = 0.0,
+    double panDy = 0.0,
+    double scroll = 0.0,
+  }) {
+    if (!_service.ready) return;
+    _resumePump();
+    _service.invalidatePickMarker();
+    _pendingRotDx += rotDx;
+    _pendingRotDy += rotDy;
+    _pendingPanDx += panDx;
+    _pendingPanDy += panDy;
+    _pendingScroll += scroll;
+    if (rotDx != 0.0 || rotDy != 0.0) _pendingRotate = true;
+    if (panDx != 0.0 || panDy != 0.0) _pendingPan = true;
+  }
+
+  /// 把累积的相机输入合并成**一次** `camera.input`。
+  ///
+  /// 原生侧旋转/平移是排他语义（rotate 与 pan 不能同时为真），所以两类手势
+  /// 并存时按「谁先开始」只发一个：三指缩放期间同时拖动的场景极少，而发两次
+  /// 会被原生拒绝（invalid_params），那才是真的丢输入。
+  void _flushCameraInput() {
+    if (!_pendingRotate && !_pendingPan && _pendingScroll == 0.0) return;
+    final rotDx = _pendingRotDx;
+    final rotDy = _pendingRotDy;
+    final panDx = _pendingPanDx;
+    final panDy = _pendingPanDy;
+    final scroll = _pendingScroll;
+    final rotate = _pendingRotate;
+    final pan = _pendingPan;
+    _pendingRotDx = 0.0;
+    _pendingRotDy = 0.0;
+    _pendingPanDx = 0.0;
+    _pendingPanDy = 0.0;
+    _pendingScroll = 0.0;
+    _pendingRotate = false;
+    _pendingPan = false;
+
+    final values = <String, double>{};
+    if (pan && !rotate) {
+      values['panDx'] = panDx;
+      values['panDy'] = panDy;
+    } else if (rotate) {
+      values['rotDx'] = rotDx;
+      values['rotDy'] = rotDy;
+    }
+    if (scroll != 0.0) values['scrollY'] = scroll;
     _action('camera.input', values);
   }
 
@@ -274,7 +351,7 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                 onPointerCancel: _finishPointer,
                 onPointerSignal: (event) {
                   if (event is PointerScrollEvent) {
-                    _cameraInput({'scrollY': -event.scrollDelta.dy / 40});
+                    _queueCameraInput(scroll: -event.scrollDelta.dy / 40);
                   }
                 },
                 child: GestureDetector(
@@ -294,21 +371,24 @@ class _ViewportCanvasState extends State<ViewportCanvas>
                   onScaleUpdate: (details) {
                     if (!details.scale.isFinite || details.scale <= 0) return;
                     if (_mousePanPointer != null) {
-                      _cameraInput({
-                        'panDx': details.focalPointDelta.dx,
-                        'panDy': details.focalPointDelta.dy,
-                      });
+                      _queueCameraInput(
+                        panDx: details.focalPointDelta.dx,
+                        panDy: details.focalPointDelta.dy,
+                      );
                     } else if (details.pointerCount == 1) {
-                      _cameraInput({
-                        'rotDx': details.focalPointDelta.dx,
-                        'rotDy': details.focalPointDelta.dy,
-                      });
+                      _queueCameraInput(
+                        rotDx: details.focalPointDelta.dx,
+                        rotDy: details.focalPointDelta.dy,
+                      );
                     } else {
-                      _cameraInput({
-                        'panDx': details.focalPointDelta.dx,
-                        'panDy': details.focalPointDelta.dy,
-                        'scrollY': math.log(details.scale / _lastScale) * 10,
-                      });
+                      _queueCameraInput(
+                        panDx: details.focalPointDelta.dx,
+                        panDy: details.focalPointDelta.dy,
+                        scroll: math.log(
+                              details.scale / _lastScale,
+                            ) *
+                            10,
+                      );
                     }
                     _lastScale = details.scale;
                   },
