@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -104,6 +105,36 @@ TEST_CASE("Region stats reports no points instead of fabricating zeros", "[data]
     CHECK(stats.max == 0.0f);
     CHECK(stats.std_dev == 0.0f);
     std::filesystem::remove(path);
+}
+
+TEST_CASE("Region stats stays precise on a large offset", "[data][region_stats]") {
+    /*
+     * 两趟实现以 [min,max] 的中点为位移量。这条用例钉住位移的正确性：
+     * 若退回「直接累计 Σx²」，1e6 量级的平方和会吃掉千分之一的离差，
+     * 方差出现可见偏差（float 累计则直接归零）。
+     */
+    constexpr std::size_t kCount = 4096;
+    std::vector<Gs3dPoint> points;
+    points.reserve(kCount);
+    long double sum = 0.0L;
+    long double sum_sq = 0.0L;
+    for (std::size_t i = 0; i < kCount; ++i) {
+        const float value = static_cast<float>(1'000'000.0 + static_cast<double>(i % 7));
+        points.push_back({static_cast<float>(i), 0.0f, 0.0f, value});
+        sum += static_cast<long double>(value);
+        sum_sq += static_cast<long double>(value) * static_cast<long double>(value);
+    }
+    const long double mean = sum / static_cast<long double>(kCount);
+    const long double variance = sum_sq / static_cast<long double>(kCount) - mean * mean;
+    const auto expected_std_dev = static_cast<float>(std::sqrt(variance));
+
+    RegionStats stats;
+    REQUIRE(compute_region_stats(
+        points, RegionRect{-1.0, 1.0e7, -1.0, 1.0}, stats
+    ));
+    CHECK(stats.count == kCount);
+    CHECK(stats.mean == Catch::Approx(static_cast<float>(mean)).epsilon(1e-7));
+    CHECK(stats.std_dev == Catch::Approx(expected_std_dev).epsilon(1e-6));
 }
 
 TEST_CASE("Region stats tolerates a missing dataset path", "[data][region_stats]") {
