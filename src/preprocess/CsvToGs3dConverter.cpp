@@ -220,12 +220,34 @@ CsvToGs3dConverter::CsvToGs3dConverter(
 {
 }
 
+Gs3dDataset CsvToGs3dConverter::load(const std::filesystem::path& path) const {
+    auto [stats, dataset] = convert_impl(path, {});
+    if (stats.invalid_records != 0) {
+        throw std::runtime_error("存在 " + std::to_string(stats.invalid_records) +
+                                 " 行无效点，请修正后重新打开");
+    }
+    return std::move(dataset);
+}
+
 std::pair<CsvConvertResult, Gs3dDataset> CsvToGs3dConverter::convert(
+    const std::filesystem::path& csv_path,
+    const std::filesystem::path& gs3d_path
+) const {
+    if (gs3d_path.empty()) throw std::invalid_argument("GS3D 输出路径不能为空");
+    return convert_impl(csv_path, gs3d_path);
+}
+
+std::pair<CsvConvertResult, Gs3dDataset> CsvToGs3dConverter::convert_impl(
     const std::filesystem::path& csv_path,
     const std::filesystem::path& gs3d_path
 ) const {
     gs3d::data::CsvSniffer sniffer(config_);
     const auto sniff = sniffer.sniff(csv_path);
+    const auto& schema = sniff.resolved_schema;
+    if (gs3d_path.empty() && (sniff.header_fields.size() < 3 || schema.z_col == schema.x_col ||
+        schema.z_col == schema.y_col)) {
+        throw std::runtime_error("请检查表头，至少需要 X、Y 和高程三列");
+    }
 
     const auto chunks = gs3d::data::CsvChunkPlanner::plan(
         csv_path,
@@ -340,7 +362,7 @@ std::pair<CsvConvertResult, Gs3dDataset> CsvToGs3dConverter::convert_sequential(
 
     // Phase 4: bulk-write .gs3d (header + all points in one write call).
     gs3d::util::Stopwatch write_timer;
-    write_gs3d(gs3d_path, header, points);
+    if (!gs3d_path.empty()) write_gs3d(gs3d_path, header, points);
     const double write_seconds = write_timer.elapsed_seconds();
 
     const std::uint64_t output_bytes =
@@ -554,7 +576,7 @@ std::pair<CsvConvertResult, Gs3dDataset> CsvToGs3dConverter::convert_parallel(
     }
 
     gs3d::util::Stopwatch write_timer;
-    write_gs3d(gs3d_path, header, points);
+    if (!gs3d_path.empty()) write_gs3d(gs3d_path, header, points);
     const double write_seconds = write_timer.elapsed_seconds();
 
     CsvConvertResult result;

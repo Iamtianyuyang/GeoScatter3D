@@ -1,10 +1,10 @@
+#include "CsvNumber.hpp"
 #include "data/CsvChunkReader.hpp"
 
 #include "data/Delimiter.hpp"
 #include "data/DataSchema.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cctype>
 #include <fstream>
 #include <limits>
@@ -34,35 +34,11 @@ bool is_comment_line(
 }
 
 bool parse_float(std::string_view text, float& value) {
-    const auto trimmed = Delimiter::trim_view(text);
-    if (trimmed.empty()) {
-        return false;
-    }
-
-    const auto result = std::from_chars(
-        trimmed.data(),
-        trimmed.data() + trimmed.size(),
-        value
-    );
-
-    return result.ec == std::errc{} &&
-           result.ptr == trimmed.data() + trimmed.size();
+    return parse_csv_number(text, value);
 }
 
 bool parse_double(std::string_view text, double& value) {
-    const auto trimmed = Delimiter::trim_view(text);
-    if (trimmed.empty()) {
-        return false;
-    }
-
-    const auto result = std::from_chars(
-        trimmed.data(),
-        trimmed.data() + trimmed.size(),
-        value
-    );
-
-    return result.ec == std::errc{} &&
-           result.ptr == trimmed.data() + trimmed.size();
+    return parse_csv_number(text, value);
 }
 
 struct RequiredFieldViews {

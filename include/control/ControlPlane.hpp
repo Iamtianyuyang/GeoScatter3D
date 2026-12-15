@@ -20,6 +20,7 @@
  * 渲染结果，不会截到上一帧。
  */
 
+#include "command/ActionRegistry.hpp"
 #include "control/CapturedImage.hpp"
 #include "control/ComponentRegistry.hpp"
 #include "control/JsonRpc.hpp"
@@ -57,12 +58,18 @@ struct ControlResponse {
  * 纯逻辑分发器：请求行 → 响应。不碰 socket，可单测。
  * 支持方法：list_components / get_state / execute / toggle / set_value /
  * click / screenshot / ping / quit。
+ *
+ * 语义命令层（可选）：传入 [ActionRegistry] 后额外提供
+ * actions.list / actions.describe / actions.invoke。这三个方法的语义完全
+ * 来自注册表——本层不做参数翻译，也不维护第二份动作表（见
+ * docs/architecture-target.md §3）。
  */
 class ControlDispatcher {
 public:
     explicit ControlDispatcher(
         ComponentRegistry& registry,
-        CaptureCallbacks capture = {}
+        CaptureCallbacks capture = {},
+        command::ActionRegistry* actions = nullptr
     );
 
     // 处理一条请求行，返回应立即回送的响应（通知无 id 时返回 nullopt）。
@@ -85,8 +92,13 @@ private:
         const JsonRpcRequest& request
     );
 
+    /// actions.* 只在挂载了注册表时可用；否则报 method_not_found。
+    void require_actions(const std::string& method) const;
+
     ComponentRegistry& registry_;
     CaptureCallbacks capture_;
+    /// 可为空（旧路径只有组件控制）。非空时 actions.* 可用。
+    command::ActionRegistry* actions_ = nullptr;
 
     bool quit_requested_ = false;
 
@@ -104,7 +116,8 @@ class ControlPlane {
 public:
     explicit ControlPlane(
         ComponentRegistry& registry,
-        CaptureCallbacks capture = {}
+        CaptureCallbacks capture = {},
+        command::ActionRegistry* actions = nullptr
     );
     ~ControlPlane();
 
@@ -123,7 +136,8 @@ public:
     [[nodiscard]] std::uint16_t bound_port() const noexcept { return bound_port_; }
 
     // 主线程每帧调用：处理待执行请求 + 投递已完成的截图响应。
-    void poll();
+    // 若提供跨线程退出标记，在成功响应加入发送队列之前发布，指针仅在本次调用内使用。
+    void poll(std::atomic<bool>* quit_signal = nullptr);
 
     [[nodiscard]] bool quit_requested() const noexcept {
         return dispatcher_.quit_requested();

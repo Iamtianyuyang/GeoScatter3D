@@ -1,13 +1,25 @@
 # GeoScatter3D
 
-GeoScatter3D 是一个面向大规模三维散点/点云数据的 C++20 桌面查看器。项目使用
-Vulkan 渲染、GLFW 管理窗口、Dear ImGui 提供 docking UI，并使用自定义 GS3D、
-LOD 和 tile 文件支持分级与局部加载。
+GeoScatter3D 提供 Windows、Android 手机和平板上的本地点云工作台，以及保留多视图和预处理能力的 C++ 桌面版。两个入口共用 C++20 数据处理与 Vulkan 渲染代码。
 
-## 当前能力
+## Windows 和 Android 工作台
+
+[多端工作台使用与构建说明](docs/workbench.md) 包含安装、数据格式、触控手势、快捷键和发布流程。工作台可以本地打开 CSV、DAT、GS3D v2 或数据包，按高程和属性调色，拾取原始坐标，统计 XY 区域，保存分析 CSV 或导出全量点云 CSV、PLY。界面源码在 `ui_flutter/`，原生接口在 `src/ffi/`。
+
+工作台默认使用浅色界面，雾白画布衬托地形色带。点击顶栏的月亮可切换深色界面，画布背景可在「显示」中单独调整。桌面和平板用侧栏切换工具，手机竖屏将工具放在底部，调色和拾取时画面对准剩余绘图区。字号、触控范围与深浅主题配色详见 [工作台设计规范](DESIGN.md)。
+
+Windows 可用 PowerShell 7 运行 `./scripts/build_workbench.ps1 -Platform Windows`。打包后的多视图操作和样例用法见[经典桌面版手册](docs/classic-portable.md)。同时生成 Android 本地试用版时使用 `-Platform All -AndroidPreview`。本地打包产物和 SHA-256 校验文件保存在 `artifacts/`。
+
+### 用 25 个点核对操作
+
+把 [示例 CSV](examples/sample-points.csv) 保存在电脑或手机上，点击工作台顶部的文件夹打开。将「显示」里的着色依据切换为「属性值」，选择一个色带。点选中间的散点可读到 X 50、Y 50、Z 114、属性值 25。若点太小，可在「显示」中调大点尺寸。
+
+在「分析」里找到「区域统计」，手机竖屏点「设置统计范围」。默认全部 25 点的属性均值为 14.92。将 X 和 Y 的下界都填为 25、上界都填为 75，重新统计应有 9 点，均值约 18.89。用「导出分析 CSV」保存读数，用「数据」的 CSV、PLY 导出保存全部 25 个点。
+
+## 原生桌面版能力
 
 - CSV 并行解析并转换为 GS3D 二进制数据。
-- GS3D v2 使用固定小端字段编码；读取端兼容既有 v1 文件，并校验头部、长度和点数据。
+- GS3D v2 使用固定小端字段编码。原生桌面版数据读取器兼容历史 GS3D v1 点云。跨端工作台要求 GS3D v2。旧版 LOD v1 需要重建。
 - 全量点云、LOD 点云和局部 tile 三种 GPU 数据路径。
 - 基于屏幕空间的 tile 选择、后台读取、CPU 缓存和主线程 GPU 上传。
 - Vulkan 点渲染、点大小调整、`value`/`z` 属性着色切换。
@@ -39,6 +51,7 @@ LOD 和 tile 文件支持分级与局部加载。
 - 支持 C++20 的编译器
 - Vulkan SDK/开发包
 - GLFW 3
+- nlohmann/json 头文件（vcpkg 包名为 `nlohmann-json`）
 - 线程库（Linux 上为 pthreads，Windows 使用系统原生线程）
 - Git submodule 中的 Dear ImGui 与 Catch2
 - Python 3（配置期硬性依赖：`find_package(Python3 REQUIRED)`，用于 include
@@ -58,12 +71,12 @@ Catch2，可按标签或原有测试函数名单独运行，例如
 `./build/GeoScatter3DGs3dV2Tests "[gs3d]"` 或
 `./build/GeoScatter3DRuntimeLogicTests test_resize_debounce`。
 
-Windows 可用 vcpkg 安装 `glfw3`、`vulkan-headers`、`vulkan-loader` 和
+Windows 可用 vcpkg 安装 `nlohmann-json`、`glfw3`、`vulkan-headers`、`vulkan-loader` 和
 `glslang[tools]`，配置时传入 vcpkg toolchain 即可。`glslangValidator` 会通过
 toolchain 的工具目录被自动发现，无需手动指定：
 
 ```powershell
-vcpkg install glfw3:x64-windows vulkan-headers:x64-windows vulkan-loader:x64-windows glslang[tools]:x64-windows
+vcpkg install glfw3:x64-windows vulkan-headers:x64-windows vulkan-loader:x64-windows nlohmann-json:x64-windows glslang[tools]:x64-windows
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure

@@ -19,8 +19,7 @@ add_library(gs3d_render STATIC
     VulkanContext.cpp
     VulkanDepthBuffer.cpp
     VulkanGpuInfo.cpp
-    VulkanRenderer.cpp
-    VulkanSwapchain.cpp
+    PresentSurface.cpp
 )
 
 target_include_directories(gs3d_render PUBLIC
@@ -34,6 +33,11 @@ target_link_libraries(gs3d_render PUBLIC
     gs3d_platform
     Vulkan::Vulkan
 )
+
+if(ANDROID)
+    return()
+endif()
+target_sources(gs3d_render PRIVATE GlfwContext.cpp VulkanRenderer.cpp VulkanSwapchain.cpp)
 
 # Viewport LOD Controller
 add_library(gs3d_viewport_lod STATIC

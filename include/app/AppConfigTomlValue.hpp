@@ -1,5 +1,7 @@
 #pragma once
 
+#include "util/PathUtf8.hpp"
+
 #include <toml++/toml.hpp>
 
 #include <array>
@@ -17,7 +19,7 @@ namespace gs3d::app::detail {
     const std::filesystem::path& default_value
 ) {
     if (const auto value = table[key].value<std::string>()) {
-        return std::filesystem::path(*value);
+        return util::path_from_utf8(*value);
     }
     return default_value;
 }

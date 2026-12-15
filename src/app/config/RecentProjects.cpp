@@ -162,8 +162,8 @@ void remember_recent_project(
         return;
     }
 
-    const auto temporary_path =
-        storage_path.string() + ".tmp";
+    auto temporary_path = storage_path;
+    temporary_path += ".tmp";
     {
         std::ofstream output(
             temporary_path,
@@ -179,6 +179,11 @@ void remember_recent_project(
                 << entry.path.generic_string()
                 << '\n';
         }
+        output.close();
+        if (!output) {
+            std::filesystem::remove(temporary_path, ec);
+            return;
+        }
     }
 
     std::filesystem::rename(
@@ -187,13 +192,8 @@ void remember_recent_project(
         ec
     );
     if (ec) {
-        std::filesystem::remove(storage_path, ec);
-        ec.clear();
-        std::filesystem::rename(
-            temporary_path,
-            storage_path,
-            ec
-        );
+        // 只清理本次写入的临时文件，替换失败时保留已有历史。
+        std::filesystem::remove(temporary_path, ec);
     }
 }
 

@@ -1,7 +1,7 @@
+#include "CsvNumber.hpp"
 #include "data/CsvStreamReader.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <fstream>
 #include <stdexcept>
 #include <system_error>
@@ -49,6 +49,7 @@ CsvReadStats CsvStreamReader::read(
 
     while (std::getline(file, line)) {
         ++stats.total_lines;
+        if (stats.total_lines == 1 && line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
 
         if (config_.skip_empty_lines && is_blank_line(line)) {
             continue;
@@ -141,43 +142,11 @@ bool CsvStreamReader::is_comment_line(const std::string& line) const {
 }
 
 bool CsvStreamReader::parse_float(std::string_view text, float& value) {
-    const auto trimmed = Delimiter::trim_view(text);
-
-    if (trimmed.empty()) {
-        return false;
-    }
-
-    const auto result = std::from_chars(
-        trimmed.data(),
-        trimmed.data() + trimmed.size(),
-        value
-    );
-
-    if (result.ec != std::errc{}) {
-        return false;
-    }
-
-    return result.ptr == trimmed.data() + trimmed.size();
+    return parse_csv_number(text, value);
 }
 
 bool CsvStreamReader::parse_double(std::string_view text, double& value) {
-    const auto trimmed = Delimiter::trim_view(text);
-
-    if (trimmed.empty()) {
-        return false;
-    }
-
-    const auto result = std::from_chars(
-        trimmed.data(),
-        trimmed.data() + trimmed.size(),
-        value
-    );
-
-    if (result.ec != std::errc{}) {
-        return false;
-    }
-
-    return result.ptr == trimmed.data() + trimmed.size();
+    return parse_csv_number(text, value);
 }
 
 std::unordered_map<std::string, std::size_t> CsvStreamReader::build_field_map(

@@ -7,9 +7,6 @@ add_library(gs3d_control STATIC
     ComponentRegistry.cpp
     ControlPlane.cpp
     JsonRpc.cpp
-    MenuComponents.cpp
-    PanelComponents.cpp
-    ToolbarComponents.cpp
 )
 
 target_include_directories(gs3d_control PUBLIC
@@ -18,10 +15,15 @@ target_include_directories(gs3d_control PUBLIC
 )
 
 target_link_libraries(gs3d_control PUBLIC
-    gs3d_app_support
+    gs3d_command
     gs3d_platform
     Threads::Threads
 )
+
+if(NOT ANDROID)
+    target_sources(gs3d_control PRIVATE MenuComponents.cpp PanelComponents.cpp ToolbarComponents.cpp)
+    target_link_libraries(gs3d_control PUBLIC gs3d_app_support)
+endif()
 
 if(WIN32)
     target_link_libraries(gs3d_control PRIVATE ws2_32)

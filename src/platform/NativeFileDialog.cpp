@@ -125,6 +125,9 @@ NativeFileDialogResult choose_windows_raw_file()
     if (GetOpenFileNameW(&dialog) != FALSE) {
         return {std::filesystem::path(path_buffer), {}};
     }
+    if (const auto error = CommDlgExtendedError(); error != 0) {
+        return {{}, "系统文件对话框失败 (" + std::to_string(error) + ")"};
+    }
     return {};
 }
 
@@ -210,12 +213,10 @@ NativeFileDialogResult choose_project_directory()
 
 #if !defined(__APPLE__)
 
-namespace {
-
 NativeFileDialogResult choose_save_file_blocking(
     const std::string& default_filename,
     const std::string& title,
-    const std::string& /*filters*/
+    const std::string& filters
 ) {
 #if defined(_WIN32)
     const std::wstring wide_default = utf8_to_wide(default_filename);
@@ -233,10 +234,13 @@ NativeFileDialogResult choose_save_file_blocking(
     dialog.lStructSize = sizeof(dialog);
     dialog.lpstrFile = path_buffer;
     dialog.nMaxFile = static_cast<DWORD>(std::size(path_buffer));
-    dialog.lpstrFilter = kPngFilter;
+    static constexpr wchar_t kCsvFilter[] = L"CSV (*.csv)\0*.csv\0\0";
+    static constexpr wchar_t kPlyFilter[] = L"PLY (*.ply)\0*.ply\0\0";
+    dialog.lpstrFilter = filters == "csv" ? kCsvFilter :
+                         filters == "ply" ? kPlyFilter : kPngFilter;
     dialog.nFilterIndex = 1;
     dialog.lpstrTitle = wide_title.c_str();
-    dialog.lpstrDefExt = L"png";
+    dialog.lpstrDefExt = filters == "csv" ? L"csv" : filters == "ply" ? L"ply" : L"png";
     dialog.Flags =
         OFN_OVERWRITEPROMPT |
         OFN_NOCHANGEDIR |
@@ -245,6 +249,9 @@ NativeFileDialogResult choose_save_file_blocking(
 
     if (GetSaveFileNameW(&dialog) != FALSE) {
         return {std::filesystem::path(path_buffer), {}};
+    }
+    if (const auto error = CommDlgExtendedError(); error != 0) {
+        return {{}, "系统文件对话框失败 (" + std::to_string(error) + ")"};
     }
     return {};
 #else
@@ -279,8 +286,6 @@ NativeFileDialogResult choose_save_file_blocking(
     };
 #endif
 }
-
-} // namespace
 
 struct NativeSavePanel::Impl {
     std::future<NativeFileDialogResult> task;

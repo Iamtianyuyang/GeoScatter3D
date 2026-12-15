@@ -1,8 +1,6 @@
 #include "render/VulkanContext.hpp"
 #include "util/Log.hpp"
 
-#include <GLFW/glfw3.h>
-
 #include <algorithm>
 #include <cstring>
 #include <iostream>
@@ -24,25 +22,76 @@ void check_vk(VkResult result, const char* message) {
 
 } // namespace
 
-VulkanContext::VulkanContext(
-    const gs3d::platform::Window& window,
-    VulkanContextConfig config
-)
+std::uint32_t negotiate_vulkan_instance_api_version() {
+    // vkEnumerateInstanceVersion 是 Vulkan 1.1 的 loader 入口；通过
+    // vkGetInstanceProcAddr 获取，避免依赖平台直接导出该符号。
+    std::uint32_t loader_api_version = VK_API_VERSION_1_0;
+    const auto enumerate_instance_version =
+        reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+            vkGetInstanceProcAddr(
+                VK_NULL_HANDLE,
+                "vkEnumerateInstanceVersion"
+            )
+        );
+
+    if (enumerate_instance_version != nullptr) {
+        const VkResult result =
+            enumerate_instance_version(&loader_api_version);
+        if (result != VK_SUCCESS) {
+            throw std::runtime_error(
+                "VulkanContext: failed to query Vulkan loader version"
+            );
+        }
+    }
+
+    if (loader_api_version < kMinimumVulkanApiVersion) {
+        throw std::runtime_error(
+            std::string("VulkanContext: loader does not satisfy ") +
+            kVulkanProfileName
+        );
+    }
+
+    // Profile 是最低稳定契约；不向 loader 请求高于当前平台 Profile 的
+    // 版本，避免 Android 驱动/系统组合因过高 apiVersion 创建失败。
+    return std::min(loader_api_version, kMinimumVulkanApiVersion);
+}
+
+VulkanContext::VulkanContext(VulkanContextConfig config)
     : config_(std::move(config))
 {
 #ifndef NDEBUG
-    config_.enable_validation_layers = config_.enable_validation_layers;
+    // Debug 构建保留调用方的 validation 请求。
 #else
     config_.enable_validation_layers = false;
 #endif
 
-    create_instance();
-    create_surface(window);
-    pick_physical_device();
-    create_logical_device();
+    if (!config_.headless && !config_.surface_provider.valid()) {
+        throw std::invalid_argument(
+            "VulkanContext: a surface provider is required for a "
+            "non-headless context"
+        );
+    }
+
+    try {
+        create_instance();
+        if (!config_.headless) {
+            create_surface();
+        }
+        pick_physical_device();
+        create_logical_device();
+    } catch (...) {
+        // 构造函数抛异常时析构函数不会运行，因此必须在这里回收已创建的
+        // instance/surface/device，避免设备选择或 surface 创建失败泄漏。
+        cleanup();
+        throw;
+    }
 }
 
 VulkanContext::~VulkanContext() {
+    cleanup();
+}
+
+void VulkanContext::cleanup() noexcept {
     if (device_ != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(device_);
         vkDestroyDevice(device_, nullptr);
@@ -66,6 +115,10 @@ VkInstance VulkanContext::instance() const noexcept {
 
 VkSurfaceKHR VulkanContext::surface() const noexcept {
     return surface_;
+}
+
+bool VulkanContext::headless() const noexcept {
+    return config_.headless;
 }
 
 VkPhysicalDevice VulkanContext::physical_device() const noexcept {
@@ -114,7 +167,7 @@ void VulkanContext::create_instance() {
     app_info.applicationVersion = config_.application_version;
     app_info.pEngineName = "GeoScatter3D";
     app_info.engineVersion = VK_MAKE_VERSION(0, 1, 0);
-    app_info.apiVersion = VK_API_VERSION_1_2;
+    app_info.apiVersion = negotiate_vulkan_instance_api_version();
 
     const auto extensions = required_instance_extensions();
 
@@ -142,18 +195,40 @@ void VulkanContext::create_instance() {
     );
 }
 
-void VulkanContext::create_surface(
-    const gs3d::platform::Window& window
-) {
-    check_vk(
-        glfwCreateWindowSurface(
-            instance_,
-            window.native_handle(),
-            nullptr,
-            &surface_
-        ),
-        "VulkanContext: failed to create GLFW Vulkan surface"
+void VulkanContext::create_surface() {
+    if (config_.headless) {
+        return;
+    }
+
+    const auto& provider = config_.surface_provider;
+    if (!provider.valid()) {
+        throw std::logic_error(
+            "VulkanContext: cannot create a surface without a provider"
+        );
+    }
+
+    std::uint64_t surface_handle = 0;
+    const std::int32_t create_result = provider.create_surface(
+        reinterpret_cast<void*>(instance_),
+        provider.user_data,
+        &surface_handle
     );
+    if (create_result != 0) {
+        throw std::runtime_error(
+            "VulkanContext: platform failed to create Vulkan surface (code " +
+            std::to_string(create_result) + ")"
+        );
+    }
+    // 整个内核里唯一一处 uint64 → VkSurfaceKHR 的转换：平台句柄不穿透 ABI。
+    surface_ = reinterpret_cast<VkSurfaceKHR>(
+        static_cast<std::uintptr_t>(surface_handle)
+    );
+
+    if (surface_ == VK_NULL_HANDLE) {
+        throw std::runtime_error(
+            "VulkanContext: platform returned a null Vulkan surface"
+        );
+    }
 }
 
 void VulkanContext::pick_physical_device() {
@@ -168,9 +243,13 @@ void VulkanContext::pick_physical_device() {
     const auto selection = select_gpu(gpu_list_, config_.preferred_gpu);
 
     if (!selection.index.has_value()) {
-        throw std::runtime_error(
-            "VulkanContext: no suitable physical device found"
-        );
+        std::string err = "VulkanContext: no suitable physical device found (found " +
+                          std::to_string(gpu_list_.size()) + " GPUs: ";
+        for (const auto& g : gpu_list_) {
+            err += "[" + g.name + " (" + g.rejection_reason + ")] ";
+        }
+        err += ")";
+        throw std::runtime_error(err);
     }
 
     active_gpu_index_ = *selection.index;
@@ -195,7 +274,7 @@ void VulkanContext::pick_physical_device() {
         active_gpu_is_preferred_ = true;
     }
 
-    gs3d::util::log::error()
+    gs3d::util::log::info()
         << "[VULKAN] Selected GPU:\n"
         << "  name=" << gpu.name << '\n'
         << "  uuid=" << gpu.device_uuid << '\n'
@@ -266,18 +345,22 @@ void VulkanContext::create_logical_device() {
     device_features.independentBlend =
         supported_features_.independentBlend;
 
-    // ImGui 多视口副窗口与主窗口共用 dynamic rendering 管线，
-    // 由此副窗口交换链能继承主交换链的 sRGB 格式（配色一致）。
+    // 仅在非 headless（即使用 VulkanRenderer 交换链渲染）时启用 dynamic rendering。
+    // 离屏渲染（HeadlessRenderKernel）通过 OffscreenFramebuffer + VkRenderPass 工作，
+    // 无需也不依赖 VK_KHR_dynamic_rendering，兼容 Android 移动端与模拟器。
     VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamic_rendering_features{};
     dynamic_rendering_features.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
     dynamic_rendering_features.dynamicRendering = VK_TRUE;
 
-    const auto device_extensions = required_device_extensions();
+    const auto device_extensions =
+        required_device_extensions(physical_device_, config_.headless);
 
     VkDeviceCreateInfo create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    create_info.pNext = &dynamic_rendering_features;
+    if (!config_.headless) {
+        create_info.pNext = &dynamic_rendering_features;
+    }
 
     create_info.queueCreateInfoCount =
         static_cast<std::uint32_t>(queue_create_infos.size());
@@ -310,20 +393,46 @@ void VulkanContext::create_logical_device() {
 }
 
 std::vector<const char*> VulkanContext::required_instance_extensions() const {
-    std::uint32_t glfw_extension_count = 0;
-    const char** glfw_extensions =
-        glfwGetRequiredInstanceExtensions(&glfw_extension_count);
+    if (config_.headless) {
+        // 离屏内核：不依赖窗口系统扩展。
+        return {};
+    }
 
-    if (!glfw_extensions || glfw_extension_count == 0) {
-        throw std::runtime_error(
-            "VulkanContext: GLFW did not return required Vulkan extensions"
+    std::vector<const char*> extensions;
+    extensions.reserve(
+        1 + config_.surface_provider.instance_extension_count
+    );
+    extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+
+    const auto& provider = config_.surface_provider;
+    if (provider.instance_extension_count > 0 &&
+        provider.instance_extensions == nullptr) {
+        throw std::invalid_argument(
+            "VulkanContext: surface extension array is null"
         );
     }
 
-    std::vector<const char*> extensions(
-        glfw_extensions,
-        glfw_extensions + glfw_extension_count
-    );
+    for (std::uint32_t i = 0;
+         i < provider.instance_extension_count;
+         ++i) {
+        const char* extension = provider.instance_extensions[i];
+        if (extension == nullptr) {
+            throw std::invalid_argument(
+                "VulkanContext: surface extension name is null"
+            );
+        }
+
+        const bool duplicate = std::any_of(
+            extensions.begin(),
+            extensions.end(),
+            [extension](const char* existing) {
+                return std::strcmp(existing, extension) == 0;
+            }
+        );
+        if (!duplicate) {
+            extensions.push_back(extension);
+        }
+    }
 
     return extensions;
 }
@@ -374,18 +483,24 @@ QueueFamilyIndices VulkanContext::find_queue_families(
 
         if (queue_family.queueFlags & VK_QUEUE_GRAPHICS_BIT) {
             indices.graphics_family = i;
+            if (config_.headless || surface_ == VK_NULL_HANDLE) {
+                // 无 surface：呈现队列与图形队列共用。
+                indices.present_family = i;
+            }
         }
 
-        VkBool32 present_supported = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(
-            device,
-            i,
-            surface_,
-            &present_supported
-        );
+        if (!config_.headless && surface_ != VK_NULL_HANDLE) {
+            VkBool32 present_supported = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(
+                device,
+                i,
+                surface_,
+                &present_supported
+            );
 
-        if (present_supported == VK_TRUE) {
-            indices.present_family = i;
+            if (present_supported == VK_TRUE) {
+                indices.present_family = i;
+            }
         }
 
         if (indices.complete()) {
@@ -396,16 +511,53 @@ QueueFamilyIndices VulkanContext::find_queue_families(
     return indices;
 }
 
-std::vector<const char*> VulkanContext::required_device_extensions() {
-    return {
-        VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-        VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME
-    };
+bool VulkanContext::device_advertises_extension(
+    VkPhysicalDevice device, const char* name) {
+    if (device == VK_NULL_HANDLE || name == nullptr) {
+        return false;
+    }
+    std::uint32_t count = 0;
+    if (vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr) !=
+        VK_SUCCESS) {
+        return false;
+    }
+    std::vector<VkExtensionProperties> available(count);
+    if (vkEnumerateDeviceExtensionProperties(
+            device, nullptr, &count, available.data()) != VK_SUCCESS) {
+        return false;
+    }
+    return std::any_of(
+        available.begin(), available.end(),
+        [name](const VkExtensionProperties& extension) {
+            return std::strcmp(extension.extensionName, name) == 0;
+        });
+}
+
+std::vector<const char*> VulkanContext::required_device_extensions(
+    VkPhysicalDevice device, bool headless) {
+    if (headless) {
+        return {};
+    }
+
+    // 窗口呈现必然需要 swapchain。
+    std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+
+    /*
+     * VK_KHR_dynamic_rendering 在 Vulkan 1.3 被提升为核心，驱动可以选择不再
+     * advertise 该扩展名（真机 Adreno 650 即如此）。因此这里按「设备是否声称
+     * 支持」来启用：声称就启用扩展（1.1/1.2 设备必须如此），否则依赖 1.3 的
+     * 核心功能（create_device 中通过 VkPhysicalDeviceVulkan13Features 打开）。
+     * 旧 VulkanRenderer 的 vkCmdBeginRenderingKHR 也走同一条规则。
+     */
+    if (device_advertises_extension(device, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) {
+        extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+    }
+    return extensions;
 }
 
 bool VulkanContext::device_extensions_supported(
     VkPhysicalDevice device
-) {
+) const {
     std::uint32_t extension_count = 0;
     vkEnumerateDeviceExtensionProperties(
         device,
@@ -427,7 +579,8 @@ bool VulkanContext::device_extensions_supported(
 
     std::set<std::string> required_extensions;
 
-    for (const auto* extension : required_device_extensions()) {
+    for (const auto* extension :
+         required_device_extensions(device, config_.headless)) {
         required_extensions.insert(extension);
     }
 

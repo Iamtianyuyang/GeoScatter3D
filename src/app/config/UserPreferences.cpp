@@ -48,7 +48,9 @@ std::filesystem::path user_config_directory()
 [[nodiscard]]
 toml::table load_existing(const std::filesystem::path& p)
 {
-    try { return toml::parse_file(p.string()); }
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec) && !ec) return {};
+    try { return toml::parse_file(p.u8string()); }
     catch (const std::exception& e) {
         gs3d::util::log::warning()
             << "[WARN] Ignoring invalid preferences at "
@@ -58,7 +60,7 @@ toml::table load_existing(const std::filesystem::path& p)
 }
 
 // 原子写整份偏好文件：先写临时文件再重命名，中断不会留下截断文件。
-// Windows 无法直接 rename 覆盖已存在文件，先移除旧文件重试。
+// 替换失败时保留原文件，避免删除旧设置后重命名再次失败。
 bool write_preferences(
     const std::filesystem::path& p,
     const toml::table& root
@@ -72,7 +74,8 @@ bool write_preferences(
         return false;
     }
 
-    const auto tmp = std::filesystem::path(p.string() + ".tmp");
+    auto tmp = p;
+    tmp += ".tmp";
     {
         std::ofstream out(tmp, std::ios::trunc);
         if (!out) {
@@ -82,6 +85,7 @@ bool write_preferences(
             return false;
         }
         out << root;
+        out.close();
         if (!out.good()) {
             gs3d::util::log::warning()
                 << "[WARN] Failed while writing user preferences at "
@@ -93,16 +97,10 @@ bool write_preferences(
     std::filesystem::rename(tmp, p, ec);
     if (!ec) return true;
 
-    // Windows cannot replace an existing file with rename(). Retry after
-    // removing the old file, matching the existing recent-projects storage.
-    std::filesystem::remove(p, ec);
-    ec.clear();
-    std::filesystem::rename(tmp, p, ec);
-    if (!ec) return true;
-
     gs3d::util::log::warning()
         << "[WARN] Failed to finalize user preferences at "
         << p << ": " << ec.message() << '\n';
+    std::filesystem::remove(tmp, ec);
     return false;
 }
 
@@ -110,7 +108,7 @@ toml::table* ensure_table(toml::table& root, std::string_view section)
 {
     auto* t = root[section].as_table();
     if (!t) {
-        root.insert(section, toml::table{});
+        root.insert_or_assign(section, toml::table{});
         t = root[section].as_table();
     }
     return t;

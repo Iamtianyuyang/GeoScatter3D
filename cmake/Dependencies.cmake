@@ -3,8 +3,15 @@
 # ---------------------------------------------------------------------------
 
 find_package(Vulkan REQUIRED)
-find_package(glfw3 REQUIRED)
 find_package(Threads REQUIRED)
+if(ANDROID)
+    # NDK 只构建无窗口引擎。着色器在主机编译并随 Flutter 资源部署。
+    if(NOT EXISTS "${NLOHMANN_JSON_INCLUDE_DIR}/nlohmann/json.hpp")
+        message(FATAL_ERROR "NLOHMANN_JSON_INCLUDE_DIR must contain nlohmann/json.hpp")
+    endif()
+    return()
+endif()
+find_package(glfw3 REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # TIA-109: 控制面 JSON 依赖（header-only nlohmann/json）。

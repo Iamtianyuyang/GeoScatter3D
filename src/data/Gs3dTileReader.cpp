@@ -32,6 +32,16 @@ std::vector<Gs3dTileRecord> read_tile_records(
         );
     }
 
+    // 分配内存前用真实文件长度限定记录数，损坏的计数不能触发超大分配。
+    const auto begin = file.tellg();
+    file.seekg(0, std::ios::end);
+    const auto end = file.tellg();
+    if (begin < 0 || end < begin ||
+        static_cast<std::uint64_t>(end - begin) / sizeof(Gs3dTileRecord) != tile_count ||
+        (end - begin) % sizeof(Gs3dTileRecord) != 0) {
+        throw std::runtime_error("瓦片索引长度与记录数不匹配，请重建数据包");
+    }
+    file.seekg(begin);
     std::vector<Gs3dTileRecord> records;
     records.reserve(
         static_cast<std::size_t>(tile_count)
@@ -133,6 +143,10 @@ void validate_records_against_headers(
             data_header.point_stride
         );
 
+        if (record.point_count > data_header.total_point_count - accumulated_points ||
+            record.point_data_bytes > data_header.total_point_bytes - accumulated_bytes) {
+            throw std::runtime_error("瓦片范围超出文件边界，请重建数据包");
+        }
         accumulated_points += record.point_count;
         accumulated_bytes += record.point_data_bytes;
 
@@ -235,6 +249,13 @@ Gs3dTileDataFileHeader read_data_header(
         data_header
     );
 
+    const auto size = file_size_or_zero(data_path);
+    if (size < sizeof(Gs3dTileDataFileHeader) ||
+        size - sizeof(Gs3dTileDataFileHeader) != data_header.total_point_bytes ||
+        data_header.total_point_bytes / data_header.point_stride != data_header.total_point_count ||
+        data_header.total_point_bytes % data_header.point_stride != 0) {
+        throw std::runtime_error("瓦片文件长度与点数不匹配，请重建数据包");
+    }
     return data_header;
 }
 

@@ -1,7 +1,6 @@
 #include "render/OffscreenFramebuffer.hpp"
 #include "util/Log.hpp"
 
-#include "backends/imgui_impl_vulkan.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -239,7 +238,7 @@ bool OffscreenFramebuffer::valid() const noexcept {
            pick_depth_image_ != VK_NULL_HANDLE &&
            framebuffer_      != VK_NULL_HANDLE &&
            render_pass_      != VK_NULL_HANDLE &&
-           imgui_descriptor_ != VK_NULL_HANDLE;
+           (!context_->textures().add || imgui_descriptor_ != VK_NULL_HANDLE);
 }
 
 // ─── Private helpers ─────────────────────────────────────────────────────────
@@ -584,15 +583,14 @@ void OffscreenFramebuffer::create_framebuffer() {
 }
 
 void OffscreenFramebuffer::register_imgui_texture() {
-    imgui_descriptor_ = ImGui_ImplVulkan_AddTexture(
-        color_view_,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    );
+    if (auto add = context_->textures().add) {
+        imgui_descriptor_ = add(color_view_);
+    }
 }
 
 void OffscreenFramebuffer::unregister_imgui_texture() noexcept {
     if (imgui_descriptor_ != VK_NULL_HANDLE) {
-        ImGui_ImplVulkan_RemoveTexture(imgui_descriptor_);
+        context_->textures().remove(imgui_descriptor_);
         imgui_descriptor_ = VK_NULL_HANDLE;
     }
 }

@@ -1,7 +1,9 @@
 #include "data/Gs3dLodReader.hpp"
 #include "util/Log.hpp"
 
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -134,6 +136,15 @@ Gs3dLodReadResult Gs3dLodReader::read(
         );
     }
 
+    // 按实际剩余字节校验，再分配每层的存储。用除法避免乘法溢出。
+    const auto file_bytes = file_size_or_zero(path);
+    if (file_bytes < sizeof(Gs3dLodFileHeader)) {
+        throw std::runtime_error("LOD 文件头不完整，请重建数据包");
+    }
+    auto remaining = file_bytes - sizeof(Gs3dLodFileHeader);
+    if (file_header.level_count > remaining / (sizeof(Gs3dLodLevelHeader) + sizeof(Gs3dPoint))) {
+        throw std::runtime_error("LOD 层数与文件长度不符，请重建数据包");
+    }
     std::vector<Gs3dLodLevel> levels;
 
     if (file_header.level_count >
@@ -169,6 +180,12 @@ Gs3dLodReadResult Gs3dLodReader::read(
             level_header
         );
 
+        if (remaining < sizeof(Gs3dLodLevelHeader) ||
+            !std::isfinite(level_header.voxel_size) ||
+            level_header.point_count > (remaining - sizeof(Gs3dLodLevelHeader)) / sizeof(Gs3dPoint)) {
+            throw std::runtime_error("LOD 层级或点数无效，请重建数据包");
+        }
+        remaining -= sizeof(Gs3dLodLevelHeader) + level_header.point_data_bytes;
         Gs3dLodLevel level;
         level.name =
             "lod_" +
@@ -198,16 +215,23 @@ Gs3dLodReadResult Gs3dLodReader::read(
                 level_header.point_data_bytes
             );
 
+        for (const auto& point : level.points) {
+            if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+                !std::isfinite(point.z) || !std::isfinite(point.value)) {
+                throw std::runtime_error("LOD 点数据含无效数值，请重建数据包");
+            }
+        }
         stats.total_points += level.point_count();
         stats.total_point_bytes += level.point_bytes();
 
         levels.push_back(std::move(level));
     }
 
+    if (remaining != 0) {
+        throw std::runtime_error("LOD 数据长度异常，请重建数据包");
+    }
     file.close();
-
-    stats.file_bytes =
-        file_size_or_zero(path);
+    stats.file_bytes = file_bytes;
 
     stats.success = true;
 

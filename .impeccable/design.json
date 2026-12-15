@@ -1,0 +1,744 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T07:26:34.075Z",
+  "title": "Design System: GeoScatter3D",
+  "extensions": {
+    "colorMeta": {
+      "viewport": {
+        "role": "neutral",
+        "displayName": "雾白画布",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242527",
+          "#404245",
+          "#5F6165",
+          "#818286",
+          "#A4A5A8",
+          "#C8C9CB",
+          "#EEEEEF"
+        ]
+      },
+      "plate": {
+        "role": "neutral",
+        "displayName": "雾白面板",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242526",
+          "#414243",
+          "#606163",
+          "#818284",
+          "#A4A5A6",
+          "#C8C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "bar": {
+        "role": "neutral",
+        "displayName": "浅灰工具栏",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242526",
+          "#414243",
+          "#606163",
+          "#818284",
+          "#A4A5A6",
+          "#C8C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "白色字段",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "细银灰分隔线",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242528",
+          "#404246",
+          "#5F6165",
+          "#808286",
+          "#A3A5A8",
+          "#C8C9CB",
+          "#EEEEEF"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "银灰轮廓",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#404247",
+          "#5F6167",
+          "#808288",
+          "#A3A5AA",
+          "#C8C9CC",
+          "#EEEEEF"
+        ]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "墨黑主字",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252526",
+          "#424244",
+          "#616163",
+          "#828284",
+          "#A5A5A7",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "text-secondary": {
+        "role": "neutral",
+        "displayName": "深灰标签",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#23252B",
+          "#3F424A",
+          "#5E616A",
+          "#7F828B",
+          "#A2A5AD",
+          "#C7C9CE",
+          "#EEEEF0"
+        ]
+      },
+      "text-muted": {
+        "role": "neutral",
+        "displayName": "灰色注释",
+        "tonalRamp": [
+          "#090B0F",
+          "#22252C",
+          "#3E424B",
+          "#5C616C",
+          "#7D828D",
+          "#A1A5AE",
+          "#C6C9CF",
+          "#EDEEF0"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "系统蓝",
+        "tonalRamp": [
+          "#000A21",
+          "#002352",
+          "#003E88",
+          "#005CC3",
+          "#3180EA",
+          "#68A6FE",
+          "#A8CBFF",
+          "#E5EFFF"
+        ]
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "白色按钮字",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "浅蓝选中底色",
+        "tonalRamp": [
+          "#070B11",
+          "#1E2630",
+          "#384352",
+          "#566273",
+          "#778494",
+          "#9BA6B4",
+          "#C3CAD3",
+          "#ECEFF2"
+        ]
+      },
+      "accent-warm": {
+        "role": "secondary",
+        "displayName": "深琥珀",
+        "tonalRamp": [
+          "#170600",
+          "#3D1A00",
+          "#673100",
+          "#954900",
+          "#B86D36",
+          "#D5946A",
+          "#EABFA4",
+          "#FAEBE2"
+        ]
+      },
+      "status-ready": {
+        "role": "secondary",
+        "displayName": "就绪绿",
+        "tonalRamp": [
+          "#000F08",
+          "#002D1F",
+          "#004F38",
+          "#107255",
+          "#449476",
+          "#76B49B",
+          "#ADD4C2",
+          "#E6F2EC"
+        ]
+      },
+      "error": {
+        "role": "secondary",
+        "displayName": "错误红",
+        "tonalRamp": [
+          "#1F0001",
+          "#4D0003",
+          "#81000A",
+          "#B21E1F",
+          "#D64E46",
+          "#F07F74",
+          "#FFB3AA",
+          "#FFE9E6"
+        ]
+      },
+      "dark-viewport": {
+        "role": "neutral",
+        "displayName": "深灰画布",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#222528",
+          "#3E4346",
+          "#5D6266",
+          "#7E8387",
+          "#A2A6A9",
+          "#C7C9CB",
+          "#EEEEEF"
+        ]
+      },
+      "dark-plate": {
+        "role": "neutral",
+        "displayName": "炭灰面板",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242528",
+          "#414246",
+          "#606166",
+          "#818287",
+          "#A4A5A9",
+          "#C8C9CC",
+          "#EEEEEF"
+        ]
+      },
+      "dark-bar": {
+        "role": "neutral",
+        "displayName": "深灰工具栏",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242528",
+          "#414246",
+          "#606166",
+          "#818287",
+          "#A4A5A9",
+          "#C8C9CC",
+          "#EEEEEF"
+        ]
+      },
+      "dark-field": {
+        "role": "neutral",
+        "displayName": "深灰字段",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242528",
+          "#414246",
+          "#606166",
+          "#818287",
+          "#A4A5A9",
+          "#C8C9CC",
+          "#EEEEEF"
+        ]
+      },
+      "dark-divider": {
+        "role": "neutral",
+        "displayName": "暗灰分隔线",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242528",
+          "#414246",
+          "#606165",
+          "#818286",
+          "#A4A5A8",
+          "#C8C9CB",
+          "#EEEEEF"
+        ]
+      },
+      "dark-border": {
+        "role": "neutral",
+        "displayName": "中灰轮廓",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#23252A",
+          "#404249",
+          "#5F6169",
+          "#80828A",
+          "#A3A5AC",
+          "#C8C9CD",
+          "#EEEEF0"
+        ]
+      },
+      "dark-text-primary": {
+        "role": "neutral",
+        "displayName": "亮白主字",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#252526",
+          "#424243",
+          "#616163",
+          "#828284",
+          "#A5A5A6",
+          "#C9C9CA",
+          "#EEEEEF"
+        ]
+      },
+      "dark-text-secondary": {
+        "role": "neutral",
+        "displayName": "淡灰标签",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#242529",
+          "#404247",
+          "#5F6167",
+          "#808288",
+          "#A3A5AA",
+          "#C8C9CC",
+          "#EEEEEF"
+        ]
+      },
+      "dark-text-muted": {
+        "role": "neutral",
+        "displayName": "浅灰注释",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#23252B",
+          "#3F424A",
+          "#5D616B",
+          "#7F828C",
+          "#A2A5AD",
+          "#C7C9CE",
+          "#EEEEF0"
+        ]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "明蓝",
+        "tonalRamp": [
+          "#000B1D",
+          "#00254A",
+          "#0D4377",
+          "#2B639F",
+          "#5185C0",
+          "#7EA9DA",
+          "#B0CCED",
+          "#E6F0FA"
+        ]
+      },
+      "dark-on-accent": {
+        "role": "primary",
+        "displayName": "深蓝按钮字",
+        "tonalRamp": [
+          "#040B17",
+          "#16263B",
+          "#2D4360",
+          "#4A6384",
+          "#6C84A6",
+          "#92A7C3",
+          "#BDCADD",
+          "#EAEFF5"
+        ]
+      },
+      "dark-accent-soft": {
+        "role": "primary",
+        "displayName": "深蓝选中底色",
+        "tonalRamp": [
+          "#040C17",
+          "#13263C",
+          "#2A4362",
+          "#476386",
+          "#6985A7",
+          "#90A7C5",
+          "#BBCBDE",
+          "#EAEFF5"
+        ]
+      },
+      "dark-accent-warm": {
+        "role": "secondary",
+        "displayName": "浅琥珀",
+        "tonalRamp": [
+          "#130900",
+          "#352000",
+          "#5B3A00",
+          "#835710",
+          "#A4793E",
+          "#C29E6F",
+          "#DDC5A7",
+          "#F5EDE3"
+        ]
+      },
+      "dark-status-ready": {
+        "role": "secondary",
+        "displayName": "亮青绿",
+        "tonalRamp": [
+          "#000F0B",
+          "#002C26",
+          "#004E43",
+          "#007262",
+          "#009784",
+          "#5EB8A6",
+          "#A0D6CA",
+          "#E2F3EF"
+        ]
+      },
+      "dark-error": {
+        "role": "secondary",
+        "displayName": "浅珊瑚红",
+        "tonalRamp": [
+          "#1D0102",
+          "#480A0E",
+          "#732123",
+          "#9B3F3F",
+          "#BE6461",
+          "#DA8D89",
+          "#EEBAB7",
+          "#FBEAE8"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "micro": {
+        "displayName": "小字",
+        "purpose": "诊断区短文字。"
+      },
+      "meta": {
+        "displayName": "辅助读数",
+        "purpose": "色标、刻度、点数和数值提示。使用等宽数字。"
+      },
+      "status": {
+        "displayName": "状态条",
+        "purpose": "就绪状态和底栏读数。使用等宽数字。"
+      },
+      "nav-label": {
+        "displayName": "导航强调",
+        "purpose": "选中导航、分段和顶栏主按钮。"
+      },
+      "label": {
+        "displayName": "标签",
+        "purpose": "字段名、常规导航和分段。"
+      },
+      "body": {
+        "displayName": "正文",
+        "purpose": "说明、导出与常规操作。"
+      },
+      "row-value": {
+        "displayName": "字段值",
+        "purpose": "坐标、属性值和数值输入。使用等宽数字。"
+      },
+      "value": {
+        "displayName": "当前值",
+        "purpose": "滑杆右侧的参数和色表名。使用等宽数字。"
+      },
+      "section-title": {
+        "displayName": "分组标题",
+        "purpose": "检查器内的分区名称。"
+      },
+      "panel-title": {
+        "displayName": "面板标题",
+        "purpose": "检查器标题和空视口标题。"
+      },
+      "shell-brand": {
+        "displayName": "产品名",
+        "purpose": "常规顶栏中的 GeoScatter 3D。"
+      },
+      "crumb-current": {
+        "displayName": "当前文件",
+        "purpose": "顶栏文件名使用这一字阶并加粗。使用等宽数字。"
+      },
+      "metric-unit": {
+        "displayName": "分组状态",
+        "purpose": "与标题并排的命中状态或色表数量。"
+      },
+      "metric": {
+        "displayName": "统计值",
+        "purpose": "源点数、绘制点数和诊断帧耗时。使用等宽数字。"
+      },
+      "metric-hero": {
+        "displayName": "诊断帧率",
+        "purpose": "性能诊断中的 FPS。使用等宽数字。"
+      },
+      "gizmo-label": {
+        "displayName": "方向标签",
+        "purpose": "六向导航中的轴名与正负号。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "tool-group",
+        "value": "0 1px 3px rgba(0,0,0,0.045)",
+        "purpose": "顶栏工具按钮组。"
+      },
+      {
+        "name": "control",
+        "value": "0 1px 2px #00000010",
+        "purpose": "常规按钮和色表选择器，禁用或高对比度时移除。"
+      },
+      {
+        "name": "segment",
+        "value": "0 1px 3px #00000022",
+        "purpose": "分段中唯一的选中底板。"
+      },
+      {
+        "name": "slider-thumb",
+        "value": "0 1px 2.8px rgba(0,0,0,0.16)",
+        "purpose": "白色滑块，原生模糊标准差为 1.4 px。"
+      },
+      {
+        "name": "slider-thumb-pressed",
+        "value": "0 1.5px 2.8px rgba(0,0,0,0.21)",
+        "purpose": "滑块按下时的柔影。"
+      },
+      {
+        "name": "readout",
+        "value": "0 2px 10px rgba(0,0,0,0.075)",
+        "purpose": "浮动色标和拾取摘要。"
+      },
+      {
+        "name": "diagnostics",
+        "value": "0 4px 16px rgba(0,0,0,0.14)",
+        "purpose": "性能诊断浮层。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "fast",
+        "value": "110ms",
+        "purpose": "分段选择面滑到当前项，文字和触控区固定。"
+      },
+      {
+        "name": "base",
+        "value": "190ms",
+        "purpose": "检查器滑入淡显，视口同步平移和等比缩放。"
+      },
+      {
+        "name": "crossfade",
+        "value": "140ms",
+        "purpose": "检查器正文切换。"
+      },
+      {
+        "name": "flash",
+        "value": "180ms",
+        "purpose": "命中圆环收缩并淡出。"
+      },
+      {
+        "name": "standard",
+        "value": "cubic-bezier(0.215,0.61,0.355,1)",
+        "purpose": "分段、检查器进出、视口和命中标记采用 Curves.easeOutCubic。"
+      },
+      {
+        "name": "reduced",
+        "value": "0ms",
+        "purpose": "系统减少动效时移除以上过渡。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-width",
+        "value": "720px"
+      },
+      {
+        "name": "narrow-width",
+        "value": "1100px"
+      },
+      {
+        "name": "short-height",
+        "value": "600px"
+      },
+      {
+        "name": "landscape-min-width",
+        "value": "560px"
+      },
+      {
+        "name": "landscape-max-height-exclusive",
+        "value": "540px"
+      },
+      {
+        "name": "inspector-focus-max-height-exclusive",
+        "value": "320px"
+      },
+      {
+        "name": "compact-mark-min-width",
+        "value": "350px"
+      },
+      {
+        "name": "full-toolbar-scaled-min-width",
+        "value": "620px"
+      },
+      {
+        "name": "centered-title-scaled-min-width",
+        "value": "870px"
+      },
+      {
+        "name": "field-row-scaled-min-width",
+        "value": "238px"
+      },
+      {
+        "name": "swatch-row-scaled-min-width",
+        "value": "230px"
+      },
+      {
+        "name": "full-legend-min-width",
+        "value": "320px"
+      },
+      {
+        "name": "legend-min-width",
+        "value": "145px"
+      },
+      {
+        "name": "legend-min-height",
+        "value": "190px"
+      },
+      {
+        "name": "legend-with-selection-min-height",
+        "value": "256px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "打开点云",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "常规顶栏中的主操作，悬停时提亮上沿，按下时加深。",
+      "html": "<button type=\"button\" class=\"ds-open\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.5 20Q2 20 2 17.5V6.5Q2 4 4.5 4H9L11.5 6.6H19.5Q22 6.6 22 9.1V17.5Q22 20 19.5 20ZM2 9.8H22\"/></svg>打开点云</button>",
+      "css": ".ds-open{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border-radius:9px;font:700 13px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;min-height:34px;padding:0 12px;border:0;color:#FFFFFF;background:#0064D3;background-image:linear-gradient(#1470D7,#0060CA);box-shadow:0 1px 2px rgba(0,100,211,.38)}.ds-open:hover:enabled{background-image:linear-gradient(#297DDA,#0064D3)}.ds-open:focus-visible{outline:2px solid #0064D3;outline-offset:2px}.ds-open:active:enabled{background-image:linear-gradient(#0059BC,#0054B1)}.ds-open:disabled{color:#606570;background:#F4F5F7;box-shadow:none;cursor:default}"
+    },
+    {
+      "name": "导出点云",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "常规按钮采用白底和细轮廓，禁用时去掉投影。",
+      "html": "<button type=\"button\" class=\"ds-export\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4\"/></svg>导出 CSV</button>",
+      "css": ".ds-export{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border-radius:9px;background:#FFFFFF;color:#1D1D1F;border:1px solid #CACDD4;box-shadow:0 1px 2px #00000010;font:400 14px/1.45 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;min-height:34px;padding:4px 12px}.ds-export:enabled svg{color:#0064D3}.ds-export:hover:enabled{background-image:linear-gradient(rgba(29,29,31,.07),rgba(29,29,31,.07))}.ds-export:focus-visible{outline:2px solid #0064D3;outline-offset:1px}.ds-export:active:enabled{background-image:linear-gradient(rgba(29,29,31,.09),rgba(29,29,31,.09))}.ds-export:disabled{color:#606570;background:#F4F5F7;box-shadow:none;cursor:default}@media(pointer:coarse){.ds-export{min-height:48px}}@media(prefers-contrast:more){.ds-export{border-color:#444750;box-shadow:none}}"
+    },
+    {
+      "name": "检查器开关",
+      "kind": "button",
+      "refersTo": "tool-selected",
+      "description": "蓝色已选图标置于浅蓝底板上，触控区保持 48 px 见方。",
+      "html": "<button type=\"button\" class=\"ds-inspector\" aria-label=\"收起检查器\" aria-pressed=\"true\"><span class=\"ds-tool\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"1.8\" y=\"4\" width=\"20.4\" height=\"16\" rx=\"3.6\"/><path d=\"M14.6 4v16m2.9-11.5h1.8m-1.8 3.5h1.8\"/></svg></span></button>",
+      "css": ".ds-inspector{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border-radius:9px;padding:6px;background:#FFFFFF;color:#1D1D1F;border:0}.ds-tool{display:grid;place-items:center;width:36px;height:36px;border-radius:9px}.ds-inspector[aria-pressed=true] .ds-tool{background:#DCEBFF;color:#0064D3}.ds-inspector:hover:enabled{background-image:linear-gradient(rgba(29,29,31,.055),rgba(29,29,31,.055))}.ds-inspector:focus-visible{outline:2px solid #0064D3;outline-offset:1px}.ds-inspector:active:enabled{background-image:linear-gradient(rgba(29,29,31,.12),rgba(29,29,31,.12))}.ds-inspector:disabled{color:#606570;background:#F4F5F7;box-shadow:none;cursor:default}"
+    },
+    {
+      "name": "统计范围",
+      "kind": "input",
+      "refersTo": "field-number",
+      "description": "输入框外保留坐标与边界名称，聚焦时显示蓝色轮廓。",
+      "html": "<label class=\"ds-bound\">X 下界<input class=\"ds-number\" inputmode=\"decimal\" value=\"-20.0\" placeholder=\"—\"></label>",
+      "css": ".ds-bound{display:grid;gap:4px;max-width:154px;padding:12px 16px;background:#F8F9FB;color:#606570;font:400 12px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;font-variant-numeric:tabular-nums}.ds-number{min-width:0;padding:8px 12px;border:1px solid #CACDD4;border-radius:9px;color:#1D1D1F;background:#FFFFFF;caret-color:#0064D3;font:400 14px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;font-variant-numeric:tabular-nums}.ds-number::placeholder{color:#606570}.ds-number:hover{border-color:#444750}.ds-number:active,.ds-number:focus,.ds-number:focus-visible{border-color:#0064D3;outline:1.5px solid #0064D3;outline-offset:-1.5px}.ds-number::selection{background:rgba(0,100,211,.28)}@media(pointer:coarse){.ds-number{min-height:30px}}@media(prefers-contrast:more){.ds-number{border-color:#444750}}"
+    },
+    {
+      "name": "底部工具栏",
+      "kind": "nav",
+      "refersTo": "nav-selected",
+      "description": "紧凑布局的三项工具等宽排列，当前项的图标与名称一起变蓝。",
+      "html": "<nav class=\"ds-nav\" aria-label=\"工作台工具\"><button class=\"ds-item\" type=\"button\" aria-label=\"数据\" aria-pressed=\"false\"><svg width=\"23\" height=\"23\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 8 12 2.8 22 8 12 13.2ZM2 12.1 12 17.3 22 12.1M2 16.2 12 21.4 22 16.2\"/></svg><span>数据</span></button><button class=\"ds-item\" type=\"button\" aria-label=\"显示\" aria-pressed=\"true\"><svg width=\"23\" height=\"23\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2.5 5H5.75M10.25 5H21.5\"/><circle cx=\"8\" cy=\"5\" r=\"2.25\"/><path d=\"M2.5 12H13.75M18.25 12H21.5\"/><circle cx=\"16\" cy=\"12\" r=\"2.25\"/><path d=\"M2.5 19H7.75M12.25 19H21.5\"/><circle cx=\"10\" cy=\"19\" r=\"2.25\"/></svg><span>显示</span></button><button class=\"ds-item\" type=\"button\" aria-label=\"分析\" aria-pressed=\"false\"><svg width=\"23\" height=\"23\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"13.5\" width=\"4\" height=\"7\" rx=\"1.15\"/><rect x=\"10\" y=\"3.5\" width=\"4\" height=\"17\" rx=\"1.15\"/><rect x=\"17.5\" y=\"8.5\" width=\"4\" height=\"12\" rx=\"1.15\"/></svg><span>分析</span></button></nav>",
+      "css": ".ds-nav{display:flex;gap:12px;max-width:402px;padding:4px 6px;background:#F8F9FB;box-shadow:inset 0 1px #DEE0E5;container-type:inline-size}.ds-item{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border-radius:9px;border-radius:12px;font:400 13px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;min-height:48px;flex:1;min-width:0;padding:0 4px;background:transparent;border:0;color:#444750}.ds-item[aria-pressed=true]{background:#DCEBFF;font-weight:700;color:#0064D3}.ds-item:hover:enabled{background-image:linear-gradient(rgba(29,29,31,.055),rgba(29,29,31,.055))}.ds-item:focus-visible{outline:2px solid #0064D3;outline-offset:1px}.ds-item:active:enabled{background-image:linear-gradient(rgba(29,29,31,.1),rgba(29,29,31,.1))}.ds-item:disabled{color:#606570;background:#F4F5F7;box-shadow:none;cursor:default}@container(max-width:210px){.ds-item span{display:none}}"
+    },
+    {
+      "name": "着色字段",
+      "kind": "chip",
+      "refersTo": "segment-selected",
+      "description": "同一个白色选择面在两项之间平移，名称和触控区保持固定。",
+      "html": "<div class=\"ds-group\" role=\"radiogroup\" aria-label=\"着色字段\"><label class=\"ds-segment\"><input type=\"radio\" name=\"ds-field\" checked><span>高程 Z</span></label><label class=\"ds-segment\"><input type=\"radio\" name=\"ds-field\"><span>属性值</span></label></div>",
+      "css": ".ds-group{position:relative;display:flex;padding:2px;background:linear-gradient(rgba(29,29,31,.075),rgba(29,29,31,.075)) #F8F9FB;border-radius:9px;max-width:312px}.ds-group:before{content:\"\";position:absolute;inset:2px 50% 2px 2px;background:#FFFFFF;border-radius:7px;box-shadow:inset 0 0 0 1px rgba(29,29,31,.07),0 1px 3px #00000022;transition:transform 110ms cubic-bezier(.215,.61,.355,1)}.ds-group:has(.ds-segment:last-child input:checked):before{transform:translateX(100%)}.ds-segment{position:relative;flex:1;cursor:pointer}.ds-segment input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer;margin:0}.ds-segment span{display:grid;place-items:center;font:400 13px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;min-height:32px;border-radius:7px;color:#444750}.ds-segment input:checked+span{font-weight:700;color:#1D1D1F}.ds-segment:hover span{background:rgba(29,29,31,.07)}.ds-segment input:focus-visible+span{outline:2px solid #0064D3}.ds-segment:active span{background:rgba(29,29,31,.09)}@media(prefers-reduced-motion:reduce){.ds-group:before{transition:none}}@media(pointer:coarse){.ds-segment span{min-height:48px}}@media(prefers-contrast:more){.ds-group:before{outline:1px solid #0064D3;outline-offset:-1px}}"
+    },
+    {
+      "name": "色表选择器",
+      "kind": "custom",
+      "refersTo": "map-selector",
+      "description": "Windows 常规窗口中并列显示色带、名称和索引。",
+      "html": "<div class=\"ds-menu\"><button class=\"ds-map\" type=\"button\" aria-haspopup=\"menu\"><span class=\"ds-band\"></span><span class=\"ds-map-name\">地形 色表</span><span class=\"ds-index\">索引 9</span><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 8l3-3 3 3m-6 8 3 3 3-3\"/></svg></button></div>",
+      "css": ".ds-menu{container-type:inline-size;max-width:316px}.ds-map{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border-radius:9px;background:#FFFFFF;color:#1D1D1F;border:1px solid #CACDD4;box-shadow:0 1px 2px #00000010;font:700 14px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;font-variant-numeric:tabular-nums;width:100%;padding:8px 12px;min-height:38px}.ds-band{flex:1;min-width:24px;height:18px;background:linear-gradient(to right,#2B5575,#297485,#309591,#5EB2A0,#94C3A6,#C6CCA1,#E3C491,#EACDA9,#F1E2CC,#FCFAEF);box-shadow:inset 0 0 0 1px rgba(29,29,31,.1);border-radius:6px;margin-right:4px}.ds-index{font:400 12px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;font-variant-numeric:tabular-nums;color:#606570}.ds-map-name{min-width:0}.ds-map svg{color:#444750;margin-left:-4px}.ds-map:hover:enabled{background-image:linear-gradient(rgba(29,29,31,.07),rgba(29,29,31,.07))}.ds-map:focus-visible{outline:2px solid #0064D3;outline-offset:1px}.ds-map:active:enabled{background-image:linear-gradient(rgba(29,29,31,.09),rgba(29,29,31,.09))}.ds-map:disabled{color:#606570;background:#F4F5F7;box-shadow:none;cursor:default}@container(max-width:255px){.ds-map{display:grid;grid-template-columns:1fr auto;text-align:left}.ds-band{grid-area:2/1}.ds-index{grid-area:2/2}.ds-map svg{justify-self:end}}@media(pointer:coarse){.ds-map{min-height:48px}}@media(prefers-contrast:more){.ds-map{border-color:#444750;box-shadow:none}}"
+    },
+    {
+      "name": "视口色标",
+      "kind": "card",
+      "refersTo": "legend",
+      "description": "内置示例的高程范围。紧凑布局下，面板展开、空间不足、空画布或色阶无效时开关灰显。恢复后保留此前的显隐选择。",
+      "html": "<div class=\"ds-legend\"><div class=\"ds-title\"><b>高程 Z</b><span>地形</span></div><div class=\"ds-ramp\"></div><div class=\"ds-ticks\"><i></i><i></i><i></i><i></i><i></i></div><div class=\"ds-labels\"><span>-1.165</span><span>4.621</span><span>10.408</span></div></div>",
+      "css": ".ds-legend{font:400 12px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;font-variant-numeric:tabular-nums;max-width:222px;padding:8px 12px;border:1px solid rgba(202,205,212,.68);background:#FFFFFF;color:#1D1D1F;border-radius:9px;box-shadow:0 2px 10px rgba(0,0,0,0.075);pointer-events:none}.ds-title,.ds-ticks,.ds-labels{display:flex;justify-content:space-between}.ds-title span{color:#606570}.ds-ramp{height:8px;margin-top:8px;border-radius:2px;background:linear-gradient(to right,#2B5575,#297485,#309591,#5EB2A0,#94C3A6,#C6CCA1,#E3C491,#EACDA9,#F1E2CC,#FCFAEF)}.ds-ticks i{width:1px;height:5px;background:#606570}.ds-ticks i:nth-child(even){height:3px;background:#CACDD4}.ds-labels span{flex:1}.ds-labels span:nth-child(2){text-align:center}.ds-labels span:last-child{text-align:right}"
+    },
+    {
+      "name": "分区状态",
+      "kind": "chip",
+      "refersTo": "status-tag",
+      "description": "分组标题和命中状态分别靠左、靠右，空间不足时换行。",
+      "html": "<div class=\"ds-section\">单点读数<span class=\"ds-status\">已命中</span></div>",
+      "css": ".ds-section{font:700 15px/1.28 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;max-width:316px;padding:12px 16px;background:#F8F9FB;color:#1D1D1F}.ds-status{font:400 12px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0.08px;color:#0064D3}"
+    },
+    {
+      "name": "点大小滑杆",
+      "kind": "input",
+      "refersTo": "slider-track",
+      "description": "白色滑块在蓝灰轨道上滑动。范围以像素标注，初始点大小为 2.0 px。",
+      "html": "<label class=\"ds-size\">点大小<input class=\"ds-range\" aria-label=\"点大小，单位为像素\" type=\"range\" min=\"0.5\" max=\"8\" step=\"0.1\" value=\"2\"><span class=\"ds-ends\"><span>0.5 px</span><span>8 px</span></span></label>",
+      "css": ".ds-size{display:grid;max-width:316px;padding:12px 16px;background:#F8F9FB;font:400 14px/1.45 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;color:#444750}.ds-range{appearance:none;min-width:0;height:32px;cursor:pointer;accent-color:#0064D3;margin:0;background:linear-gradient(#CACDD4,#CACDD4) center/100% 4px no-repeat}.ds-range:focus-visible{outline:2px solid #0064D3;outline-offset:1px;border-radius:9px}.ds-range::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:#FFFFFF;border:0;box-shadow:inset 0 0 0 .75px rgba(29,29,31,.18),0 1px 2.8px rgba(0,0,0,0.16);box-shadow:inset 0 0 0 .75px rgba(29,29,31,.18),0 1px 2.8px rgba(0,0,0,0.16),-322px 0 0 314px #0064D3;clip-path:polygon(-700px calc(50% - 2px),-4px calc(50% - 2px),-4px -5px,calc(100% + 5px) -5px,calc(100% + 5px) calc(100% + 6px),-4px calc(100% + 6px),-4px calc(50% + 2px),-700px calc(50% + 2px))}.ds-range{overflow:hidden}.ds-range::-moz-range-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:#FFFFFF;border:0;box-shadow:inset 0 0 0 .75px rgba(29,29,31,.18),0 1px 2.8px rgba(0,0,0,0.16)}.ds-range::-moz-range-progress{height:4px;border-radius:2px;background:#0064D3}.ds-range:hover{cursor:grab}.ds-range:active{cursor:grabbing}.ds-range:active::-webkit-slider-thumb{box-shadow:inset 0 0 0 .75px rgba(29,29,31,.18),0 1.5px 2.8px rgba(0,0,0,0.21),-322px 0 0 314px #0064D3}.ds-range:active::-moz-range-thumb{box-shadow:inset 0 0 0 .75px rgba(29,29,31,.18),0 1.5px 2.8px rgba(0,0,0,0.21)}.ds-ends{display:flex;justify-content:space-between;font:400 12px/1.35 GeoSans,NotoSansCJKsc,\"Microsoft YaHei\",sans-serif;letter-spacing:0px;font-variant-numeric:tabular-nums;color:#606570}@media(pointer:coarse){.ds-range{height:48px}.ds-range::-webkit-slider-thumb{width:20px;height:20px}.ds-range::-moz-range-thumb{width:20px;height:20px}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "浅色制图工作台",
+    "overview": "GeoScatter3D 的 Flutter 界面采用 Mac 风格的浅色工具栏和检查器。雾白画布衬出地形，深灰文字标清参数，系统蓝标明操作和当前位置。宽屏把文件名与源点数放在窗口中轴，用户调整参数时仍能确认正在看的数据。\n\nWindows 和 Android 共用一套字阶、读数和操作顺序。手机把常用工具移到拇指可及的底部，平板和宽窗口在视口两侧安排导航与检查器。用户可切换深色外观。经典 Windows 多视图模式单独维护。",
+    "keyCharacteristics": [
+      "工具栏以浅灰渐变和细线划分边界，等高线标记与打开操作共用蓝色。",
+      "检查器在同一块浅色底板上排列分组，白色分段选择面和滑块提示可调位置。",
+      "数值使用等宽数字，视口色标与检查器共用着色字段和范围。"
+    ],
+    "rules": [
+      {
+        "name": "界面与场景分色",
+        "body": "切换外观时保留场景背景、色表与数值范围。筛选只改变点的可见性，色标沿用全局范围。",
+        "section": "colors"
+      },
+      {
+        "name": "读数可核对",
+        "body": "分开标注源点数与当前绘制点数。缺少读数时显示“—”，正在拖动的参数标明“草稿”。",
+        "section": "typography"
+      },
+      {
+        "name": "浮动读数实底",
+        "body": "色标、拾取摘要和性能诊断使用不透明的字段底色，保持文字在明暗地形上都清晰。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "保持“数据、显示、分析”的顺序，空间不足时保留图标和可访问名称。",
+      "在导出操作附近写明文件内容，区分全部源点和分析结果。",
+      "用文字区分“未命中”和“查询失败”，失败时给出原因。"
+    ],
+    "donts": [
+      "不要用界面蓝色替换数据色带，或随主题切换场景背景。",
+      "不要把未回读的数值写成零，或把内置示例标作用户文件。",
+      "不要为适应窄屏而拉伸点云或压缩数字字宽。"
+    ]
+  }
+}

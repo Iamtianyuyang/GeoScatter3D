@@ -40,39 +40,39 @@ ResolvedDataSchema DataSchema::resolve(
     resolved.x_col = find_required(x_field);
     resolved.y_col = find_required(y_field);
 
-    // Z and primary value: try the configured name first.
-    // If not found, fall back by position — column 2 (third) for Z,
-    // then the first unused column for the value.  This handles .dat
-    // files whose 3rd/4th column names vary (elevation / height / z,
-    // field_statics / fold / value / ...) without manual config.
-    {
-        const std::string z_key = normalize(z_field);
-        const auto z_it = field_to_column.find(z_key);
-        resolved.z_col = (z_it != field_to_column.end())
-            ? z_it->second
-            : (header_fields.size() > 2 ? std::size_t{2} : std::size_t{0});
+    // 配置项优先。内置模式先识别常用列名，最后再按未占用的列顺序回退。
+    // 例如 value,x,height,y 不能把 x 或 value 误判为高程。
+    const auto find_column = [&](const std::string& field) {
+        const auto it = field_to_column.find(normalize(field));
+        return it == field_to_column.end() ? header_fields.size() : it->second;
+    };
+    const auto missing = header_fields.size();
+    auto z = find_column(z_field);
+    auto value = find_column(primary_value_field);
+    if (z == missing && z_field == "elevation") {
+        z = find_column("z");
+        if (z == missing) z = find_column("height");
     }
-
-    {
-        std::size_t primary_col = resolved.z_col;
-        const std::string pv_key = normalize(primary_value_field);
-        const auto pv_it = field_to_column.find(pv_key);
-        if (pv_it != field_to_column.end()) {
-            primary_col = pv_it->second;
-        } else {
-            // First column that isn't x, y, or z.
-            for (std::size_t col = 0;
-                 col < header_fields.size(); ++col) {
-                if (col != resolved.x_col &&
-                    col != resolved.y_col &&
-                    col != resolved.z_col) {
-                    primary_col = col;
-                    break;
-                }
+    if (value == missing && primary_value_field == "fold") {
+        value = find_column("value");
+        if (value == missing) value = find_column("field_statics");
+    }
+    const auto first_unused = [&](std::size_t skip) {
+        for (std::size_t col = 0; col < missing; ++col) {
+            if (col != resolved.x_col && col != resolved.y_col && col != skip) {
+                return col;
             }
         }
-        resolved.primary_value_col = primary_col;
+        return missing;
+    };
+    if (z == missing) z = first_unused(value);
+    if (z == missing) z = value;
+    if (z == missing) {
+        throw std::runtime_error("请检查表头，至少需要 X、Y 和高程三列");
     }
+    if (value == missing) value = first_unused(z);
+    resolved.z_col = z;
+    resolved.primary_value_col = value == missing ? z : value;
 
     std::vector<std::size_t> used_columns = {
         resolved.x_col,

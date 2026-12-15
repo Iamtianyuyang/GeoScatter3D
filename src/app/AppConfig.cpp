@@ -277,11 +277,11 @@ AppConfig AppConfigLoader::load_from_file(
     toml::table root;
 
     try {
-        root = toml::parse_file(path.string());
+        root = toml::parse_file(path.u8string());
     } catch (const toml::parse_error& e) {
         throw std::runtime_error(
             "AppConfig: failed to parse TOML file: " +
-            path.string() +
+            util::path_to_utf8(path) +
             "\nReason: " +
             std::string(e.description())
         );
@@ -505,16 +505,16 @@ void AppConfigLoader::apply_command_line_overrides(
 
 void AppConfigPrinter::print(const AppConfig& config) {
     gs3d::util::log::info() << "[CONFIG] input.gs3d_path = "
-              << config.viewer.input.gs3d_path.string() << '\n';
+              << util::path_to_utf8(config.viewer.input.gs3d_path) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] input.mode = "
               << config.input_mode << '\n';
 
     gs3d::util::log::info() << "[CONFIG] input.csv_path = "
-              << config.csv_input_path.string() << '\n';
+              << util::path_to_utf8(config.csv_input_path) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] input.bundle_dir = "
-              << config.bundle_dir.string() << '\n';
+              << util::path_to_utf8(config.bundle_dir) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] csv_convert.num_threads = "
               << config.csv_convert.num_threads << '\n';
@@ -529,10 +529,10 @@ void AppConfigPrinter::print(const AppConfig& config) {
               << config.csv_convert.min_parallel_file_bytes << '\n';
 
     gs3d::util::log::info() << "[CONFIG] shader.vertex_shader_path = "
-              << config.viewer.graphics.vertex_shader_path.string() << '\n';
+              << util::path_to_utf8(config.viewer.graphics.vertex_shader_path) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] shader.fragment_shader_path = "
-              << config.viewer.graphics.fragment_shader_path.string() << '\n';
+              << util::path_to_utf8(config.viewer.graphics.fragment_shader_path) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] window.width = "
               << config.viewer.window.width << '\n';
@@ -547,7 +547,7 @@ void AppConfigPrinter::print(const AppConfig& config) {
               << (config.viewer.window.resizable ? "true" : "false") << '\n';
 
     gs3d::util::log::info() << "[CONFIG] window.ui_layout_ini_path = "
-              << config.viewer.window.ui_layout_ini_path.string() << '\n';
+              << util::path_to_utf8(config.viewer.window.ui_layout_ini_path) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] window.ui_scale_multiplier = "
               << config.viewer.window.ui_scale_multiplier << '\n';
@@ -564,7 +564,7 @@ void AppConfigPrinter::print(const AppConfig& config) {
               << '\n';
 
     gs3d::util::log::info() << "[CONFIG] debug.pick_debug_dump_dir = "
-              << config.viewer.pick_debug.dump_dir.string() << '\n';
+              << util::path_to_utf8(config.viewer.pick_debug.dump_dir) << '\n';
 
     gs3d::util::log::info() << "[CONFIG] debug.pick_debug_dump_once_on_hover = "
               << (config.viewer.pick_debug.dump_once_on_hover
@@ -647,7 +647,7 @@ void AppConfigPrinter::print(const AppConfig& config) {
           << (config.viewer.lod.keep_full_buffer ? "true" : "false")
           << '\n';
     gs3d::util::log::info() << "[CONFIG] lod.sidecar_path = "
-          << config.viewer.lod.sidecar_path.string()
+          << util::path_to_utf8(config.viewer.lod.sidecar_path)
           << '\n';
     gs3d::util::log::info() << "[CONFIG] lod.auto_load_sidecar = "
             << (config.viewer.lod.auto_load_sidecar ? "true" : "false")
@@ -708,11 +708,11 @@ void AppConfigPrinter::print(const AppConfig& config) {
               << '\n';
 
     gs3d::util::log::info() << "[CONFIG] tile.index_path = "
-              << config.viewer.tile.index_path.string()
+              << util::path_to_utf8(config.viewer.tile.index_path)
               << '\n';
 
     gs3d::util::log::info() << "[CONFIG] tile.data_path = "
-              << config.viewer.tile.data_path.string()
+              << util::path_to_utf8(config.viewer.tile.data_path)
               << '\n';
 
     gs3d::util::log::info() << "[CONFIG] tile.min_tile_pixel_size = "

@@ -40,6 +40,39 @@ Gs3dHeader Gs3dReader::read_header(const std::filesystem::path& path) {
     return header;
 }
 
+Gs3dReadResult Gs3dReader::read_preview(const std::filesystem::path& path, std::size_t limit) {
+    Gs3dReadResult result;
+    result.header = read_header(path);
+    if (std::filesystem::file_size(path) != Gs3dFormat::expected_file_size(result.header)) {
+        throw std::runtime_error("Gs3dReader: file size does not match GS3D header");
+    }
+    std::ifstream input(path, std::ios::binary);
+    input.seekg(static_cast<std::streamoff>(result.header.point_data_offset));
+    result.points.resize(static_cast<std::size_t>(std::min<std::uint64_t>(limit, result.header.point_count)));
+    if (!Gs3dFormat::read_points(input, result.header, result.points)) {
+        throw std::runtime_error("Gs3dReader: cannot read preview");
+    }
+    return result;
+}
+
+bool Gs3dReader::visit_points(const std::filesystem::path& path,
+    const std::function<bool(std::span<const Gs3dPoint>)>& visitor) {
+    const auto header = read_header(path);
+    if (std::filesystem::file_size(path) != Gs3dFormat::expected_file_size(header)) {
+        throw std::runtime_error("Gs3dReader: file size does not match GS3D header");
+    }
+    std::ifstream input(path, std::ios::binary);
+    input.seekg(static_cast<std::streamoff>(header.point_data_offset));
+    std::vector<Gs3dPoint> block;
+    for (std::uint64_t offset = 0; offset < header.point_count;) {
+        block.resize(static_cast<std::size_t>(std::min<std::uint64_t>(65536, header.point_count - offset)));
+        if (!Gs3dFormat::read_points(input, header, block)) throw std::runtime_error("Gs3dReader: truncated point block");
+        if (!visitor(block)) return false;
+        offset += block.size();
+    }
+    return true;
+}
+
 Gs3dReadResult Gs3dReader::read_all(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) {
@@ -95,12 +128,11 @@ Gs3dReadResult Gs3dReader::read_all(const std::filesystem::path& path) {
     const auto count = result.points.size();
 
     auto mmap = platform::MemoryMappedFile::open_read(path);
-    if (mmap && mmap->is_open() &&
+    if (count > 0 && mmap && mmap->is_open() &&
         result.header.point_data_offset + count * sizeof(Gs3dPoint) <= mmap->size()) {
         if constexpr (std::endian::native == std::endian::little) {
-            const auto* src = reinterpret_cast<const Gs3dPoint*>(
-                mmap->data() + result.header.point_data_offset
-            );
+            // 扩展头允许非对齐偏移，映射区只按字节访问。
+            const auto* src = mmap->data() + result.header.point_data_offset;
             const auto hw = std::thread::hardware_concurrency();
             if (count >= 500'000 && hw > 1) {
                 const unsigned int num_threads = std::min<unsigned int>(hw, 32);
@@ -114,7 +146,7 @@ Gs3dReadResult Gs3dReader::read_all(const std::filesystem::path& path) {
                         futures.push_back(std::async(std::launch::async, [&result, src, begin, end]() {
                             std::memcpy(
                                 result.points.data() + begin,
-                                src + begin,
+                                src + begin * sizeof(Gs3dPoint),
                                 (end - begin) * sizeof(Gs3dPoint)
                             );
                         }));

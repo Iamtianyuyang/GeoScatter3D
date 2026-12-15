@@ -1,7 +1,7 @@
 #pragma once
 
-#include "platform/Window.hpp"
 #include "render/VulkanGpuInfo.hpp"
+#include "render/VulkanSurface.hpp"
 
 #include <vulkan/vulkan.h>
 
@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace gs3d::platform { class Window; }
 
 namespace gs3d::render {
 
@@ -23,21 +25,32 @@ struct QueueFamilyIndices {
     }
 };
 
+// 桌面版可选的纹理桥。离屏引擎不加载 ImGui 后端。
+struct TextureBridge {
+    VkDescriptorSet (*add)(VkImageView) = nullptr;
+    void (*remove)(VkDescriptorSet) = nullptr;
+};
+
 struct VulkanContextConfig {
+    TextureBridge textures{};
     bool enable_validation_layers = true;
     std::string application_name = "GeoScatter3D";
     std::uint32_t application_version = VK_MAKE_VERSION(0, 1, 0);
     // "auto" or "uuid:<32-char-hex>"
     std::string preferred_gpu = "auto";
+    // true 时创建无 surface 的离屏上下文；false 时必须提供
+    // surface_provider，不能静默退回离屏模式。
+    bool headless = false;
+    VulkanSurfaceProvider surface_provider{};
 };
 
 class VulkanContext {
 public:
-    VulkanContext(
-        const gs3d::platform::Window& window,
-        VulkanContextConfig config = {}
-    );
+    // 无 surface 的离屏上下文（单进程 FFI 内核 / 多端）。
+    explicit VulkanContext(VulkanContextConfig config);
 
+    VulkanContext(const platform::Window& window, VulkanContextConfig config = {});
+    [[nodiscard]] const TextureBridge& textures() const noexcept { return config_.textures; }
     ~VulkanContext();
 
     VulkanContext(const VulkanContext&) = delete;
@@ -53,14 +66,11 @@ public:
     VkSurfaceKHR surface() const noexcept;
 
     [[nodiscard]]
+    bool headless() const noexcept;
+
+    [[nodiscard]]
     VkPhysicalDevice physical_device() const noexcept;
 
-    /*
-     * 物理设备是否支持 independentBlend（S2 修复，TIA-91）。
-     * PointPipeline 的 3 个 color attachment 使用不同 colorWriteMask
-     * （RGBA / R / R），仅在启用该 feature 时合法（否则违反
-     * VUID-VkPipelineColorBlendStateCreateInfo-pAttachments-00605）。
-     */
     [[nodiscard]]
     bool independent_blend_supported() const noexcept;
 
@@ -79,20 +89,15 @@ public:
     [[nodiscard]]
     std::string physical_device_name() const;
 
-    // All enumerated GPUs (populated after construction).
     [[nodiscard]]
     const std::vector<VulkanGpuInfo>& gpu_list() const noexcept;
 
-    // Index into gpu_list() of the actually-selected device.
     [[nodiscard]]
     std::size_t active_gpu_index() const noexcept;
 
-    // Whether the active GPU was selected by explicit UUID match
-    // (vs. auto-selection or fallback).
     [[nodiscard]]
     bool active_gpu_is_preferred() const noexcept;
 
-    // Human-readable summary of how the GPU was chosen.
     [[nodiscard]]
     const std::string& selection_summary() const noexcept;
 
@@ -104,7 +109,6 @@ private:
     VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
     VkDevice device_ = VK_NULL_HANDLE;
 
-    // 选中物理设备后查询一次，供 feature 启用决策（independentBlend）使用。
     VkPhysicalDeviceFeatures supported_features_{};
 
     VkQueue graphics_queue_ = VK_NULL_HANDLE;
@@ -119,9 +123,11 @@ private:
 
 private:
     void create_instance();
-    void create_surface(const gs3d::platform::Window& window);
+    void create_surface();
     void pick_physical_device();
     void create_logical_device();
+
+    void cleanup() noexcept;
 
     [[nodiscard]]
     std::vector<const char*> required_instance_extensions() const;
@@ -133,10 +139,15 @@ private:
     QueueFamilyIndices find_queue_families(VkPhysicalDevice device) const;
 
     [[nodiscard]]
-    static std::vector<const char*> required_device_extensions();
+    /// 设备是否 advertise 某扩展（1.3 起 dynamic rendering 等可为核心功能，
+    /// 驱动允许不再列出扩展名，因此必须按实际列表判断）。
+    static bool device_advertises_extension(
+        VkPhysicalDevice device, const char* name);
+    static std::vector<const char*> required_device_extensions(
+        VkPhysicalDevice device, bool headless);
 
     [[nodiscard]]
-    static bool device_extensions_supported(VkPhysicalDevice device);
+    bool device_extensions_supported(VkPhysicalDevice device) const;
 
     [[nodiscard]]
     static std::string device_name(VkPhysicalDevice device);

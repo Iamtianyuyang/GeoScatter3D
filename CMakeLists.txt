@@ -20,10 +20,15 @@ endif()
 include(cmake/Dependencies.cmake)
 
 # Shader compilation pipeline (GLSL -> SPIR-V)
-include(cmake/Shaders.cmake)
+if(NOT ANDROID)
+    include(cmake/Shaders.cmake)
+endif()
 
 # Source domain modules & executables (platform, data, render, ui, app, etc.)
 add_subdirectory(src)
+if(ANDROID)
+    return()
+endif()
 
 # ---------------------------------------------------------------------------
 # Testing Subsystem

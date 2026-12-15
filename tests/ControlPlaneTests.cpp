@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -318,32 +319,52 @@ std::string test_socket_receive_line(TestSocket socket, int timeout_ms) {
     return {};
 }
 
-TestSocket test_socket_connect(std::uint16_t port) {
-    const TestSocket socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (!socket) {
-        return kTestInvalidSocket;
+// 每个用例独占本地客户端，断言中途返回时也要关闭套接字。
+class TestConnection {
+public:
+    explicit TestConnection(const std::uint16_t port)
+        : socket_(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) {
+        if (socket_ == kTestInvalidSocket) return;
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(port);
+        if (connect(socket_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
+            close_socket();
+        }
     }
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = htons(port);
-    if (connect(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
-        return kTestInvalidSocket;
+    ~TestConnection() { close_socket(); }
+    TestConnection(const TestConnection&) = delete;
+    TestConnection& operator=(const TestConnection&) = delete;
+
+    [[nodiscard]] TestSocket get() const noexcept { return socket_; }
+
+private:
+    void close_socket() noexcept {
+        if (socket_ == kTestInvalidSocket) return;
+#ifdef _WIN32
+        closesocket(socket_);
+#else
+        ::close(socket_);
+#endif
+        socket_ = kTestInvalidSocket;
     }
-    return socket;
-}
+
+    TestSocket socket_;
+};
 
 // 模拟渲染循环：轮询 poll() 直到响应到达或超时。
 std::string poll_until_response(
     ControlPlane& plane,
     TestSocket socket,
-    const int timeout_ms = 2000
+    const int timeout_ms = 2000,
+    std::atomic<bool>* quit_signal = nullptr
 ) {
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::milliseconds(timeout_ms);
     std::string line;
     while (line.empty() && std::chrono::steady_clock::now() < deadline) {
-        plane.poll();
+        plane.poll(quit_signal);
         line = test_socket_receive_line(socket, 100);
     }
     return line;
@@ -360,7 +381,8 @@ TEST_CASE("TCP round trip: ping over 127.0.0.1", "[control_plane][tcp]") {
     REQUIRE(plane.running());
     REQUIRE(plane.bound_port() != 0);
 
-    const TestSocket socket = test_socket_connect(plane.bound_port());
+    const TestConnection client(plane.bound_port());
+    const TestSocket socket = client.get();
     REQUIRE(socket != kTestInvalidSocket);
 
     REQUIRE(test_socket_send(
@@ -377,6 +399,29 @@ TEST_CASE("TCP round trip: ping over 127.0.0.1", "[control_plane][tcp]") {
     plane.stop();
 }
 
+TEST_CASE("TCP quit publishes engine state before acknowledging the caller", "[control_plane][tcp]") {
+    AppState state;
+    ComponentRegistry registry = make_registry(state);
+    ControlPlane plane(registry);
+    std::string error;
+    REQUIRE(plane.start(0, error));
+    const TestConnection client(plane.bound_port());
+    const TestSocket socket = client.get();
+    REQUIRE(socket != kTestInvalidSocket);
+    std::atomic<bool> quit{false};
+    REQUIRE(test_socket_send(socket, R"({"jsonrpc":"2.0","id":1,"method":"ping"})" "\n"));
+    REQUIRE_FALSE(poll_until_response(plane, socket, 2000, &quit).empty());
+    CHECK_FALSE(quit.load());
+
+    REQUIRE(test_socket_send(socket, R"({"jsonrpc":"2.0","id":2,"method":"quit"})" "\n"));
+    const std::string line = poll_until_response(plane, socket, 2000, &quit);
+    REQUIRE_FALSE(line.empty());
+    CHECK(quit.load());
+    CHECK(plane.quit_requested());
+    CHECK(nlohmann::json::parse(line)["result"]["ok"] == true);
+    plane.stop();
+}
+
 TEST_CASE("TCP round trip: toggle panel and read state", "[control_plane][tcp]") {
     AppState state;
     ComponentRegistry registry = make_registry(state);
@@ -384,7 +429,8 @@ TEST_CASE("TCP round trip: toggle panel and read state", "[control_plane][tcp]")
     std::string error;
     REQUIRE(plane.start(0, error));
 
-    const TestSocket socket = test_socket_connect(plane.bound_port());
+    const TestConnection client(plane.bound_port());
+    const TestSocket socket = client.get();
     REQUIRE(socket != kTestInvalidSocket);
 
     REQUIRE(test_socket_send(

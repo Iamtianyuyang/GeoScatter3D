@@ -20,6 +20,14 @@ struct TileSelectionConfig {
      * 推荐范围：20–100。
      */
     float min_tile_pixel_size = 50.0f;
+    /*
+     * 渲染像素 / 逻辑像素之比（见 HeadlessRenderKernel::Config::view_scale）。
+     *
+     * [min_tile_pixel_size] 是「屏幕上多大才值得加载全精度」的视觉门槛，按逻辑
+     * 像素标定；物理像素纹理（dpr>1）下必须先除回来，否则阈值提前触发、
+     * 选取的瓦片翻几倍并撞上预算上限。
+     */
+    float view_scale = 1.0f;
     // Retained only for backwards-compatible configuration parsing. Visible
     // tiles are never truncated: a hard cap produces obvious block artifacts.
     std::uint32_t max_visible_tiles = 0;
@@ -45,6 +53,15 @@ struct TileSelectionResult {
 
     gs3d::core::Bounds3f query_bounds{};
     std::uint32_t total_candidate_tiles = 0;
+
+    /**
+     * 与视锥相交、但投影尺寸低于 `min_tile_pixel_size` 而**未**被选中的瓦片数。
+     *
+     * 这些区域只有底图（LOD）覆盖。底图选层必须知道这件事：瓦片层只要露出一块
+     * 可见面，底图就不能退回粗层，否则那块区域会稀疏到像「模型缺一半」
+     * （真机 1M / fov≈25°：瓦片只盖住近处一条带，远处那半屏只剩 6.3 万点底图）。
+     */
+    std::uint32_t tiles_below_threshold = 0;
 
     std::vector<std::uint64_t> tile_ids;
 };

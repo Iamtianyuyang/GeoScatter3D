@@ -1,12 +1,6 @@
-# Triage Labels
+# 历史任务标签
 
-> 状态: 历史记录 | 核对: 2026-08-14
-> 项目任务跟踪已迁移至 Multica 平台（GitHub Issues 不再使用），GitHub label
-> 映射表不再驱动工作流。Multica 侧对应状态: `todo` / `in_progress` /
-> `in_review` / `blocked` / `done` / `backlog` / `cancelled`，由
-> `multica issue status` 切换；阶段性代理任务（审查/提案）以评论交付。
-
-下表为迁移前 GitHub Issues 时代的角色映射，仅作历史参考：
+下表仅用于理解过去的记录，当前工作方式见[项目任务与交付](issue-tracker.md)。
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                   |
 | -------------------------- | -------------------- | ----------------------------------------- |

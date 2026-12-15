@@ -4,10 +4,13 @@
 
 add_library(gs3d_platform STATIC
     CpuInfo.cpp
-    Window.cpp
-    NativeFileDialog.cpp
     MemoryMappedFile.cpp
 )
+
+if(NOT ANDROID)
+    target_sources(gs3d_platform PRIVATE Window.cpp NativeFileDialog.cpp)
+    target_link_libraries(gs3d_platform PUBLIC glfw)
+endif()
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -40,6 +43,5 @@ target_include_directories(gs3d_platform PUBLIC
 )
 
 target_link_libraries(gs3d_platform PUBLIC
-    glfw
     Threads::Threads
 )

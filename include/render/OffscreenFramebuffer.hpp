@@ -2,7 +2,7 @@
 
 #include "render/VulkanContext.hpp"
 #include "render/VulkanDepthBuffer.hpp"
-#include "render/VulkanRenderer.hpp"
+#include "render/RenderTypes.hpp"
 
 #include <vulkan/vulkan.h>
 

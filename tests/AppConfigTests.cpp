@@ -77,7 +77,7 @@ TEST_CASE(
     const auto root = fixture.path() / "release";
     const auto config_path = root / "config" / "viewer.toml";
     const auto executable_path = root / "GeoScatter3D";
-    const auto csv_path = root / "data" / "input.csv";
+    const auto csv_path = root / "data" / u8"实测 点.csv";
     const auto vertex_shader = root / "assets" / "shaders" / "point.vert.spv";
     const auto fragment_shader = root / "assets" / "shaders" / "point.frag.spv";
     std::filesystem::create_directories(executable_path.parent_path());
@@ -93,7 +93,7 @@ TEST_CASE(
     const std::string toml =
         "[input]\n"
         "mode = \"csv\"\n"
-        "csv_path = \"data/input.csv\"\n"
+        "csv_path = \"data/实测 点.csv\"\n"
         "bundle_dir = \"data/output.gs3d.bundle\"\n"
         "\n"
         "[shader]\n"
@@ -144,6 +144,17 @@ TEST_CASE(
           gs3d::app::InteractiveDisplayMode::KeepStableHighQuality);
     CHECK_FALSE(config.viewer.graphics.enable_validation_layers);
     CHECK(read_file(config_path) == toml);
+}
+
+TEST_CASE(
+    "AppConfig reads UTF-8 paths under a Unicode installation directory",
+    "[app_config][paths]"
+) {
+    TemporaryDirectory fixture;
+    const auto config_path = fixture.path() / u8"发布 版" / u8"配置.toml";
+    write_file(config_path, "[input]\nmode = \"csv\"\ncsv_path = \"数据/点云.csv\"\n");
+    const auto config = gs3d::app::AppConfigLoader::load_from_file(config_path);
+    CHECK(config.csv_input_path == std::filesystem::path(u8"数据/点云.csv"));
 }
 
 TEST_CASE("AppConfig rejects invalid input modes", "[app_config][validation]")

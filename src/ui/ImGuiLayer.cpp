@@ -6,6 +6,7 @@
 #include "ui/UiPalette.hpp"
 #include "ui/IconFont.hpp"
 #include "ui/UiRoot.hpp"
+#include "util/PathUtf8.hpp"
 
 #include "backends/imgui_impl_glfw.h"
 #include "backends/imgui_impl_vulkan.h"
@@ -387,7 +388,7 @@ void merge_icon_font(
     cfg.PixelSnapH = true;
     cfg.GlyphMinAdvanceX = font_size; // Keep square advance for icons
     io.Fonts->AddFontFromFileTTF(
-        icon_font_path.string().c_str(),
+        gs3d::util::path_to_utf8(icon_font_path).c_str(),
         font_size,
         &cfg,
         icon_ranges
@@ -426,7 +427,7 @@ UiFonts load_ui_fonts(ImGuiIO& io,
     const auto icon_font_path = resolve_bundled_icon_font_path(ini_path);
 
     if (!selected_font_path.empty()) {
-        const std::string font_path = selected_font_path.string();
+        const std::string font_path = gs3d::util::path_to_utf8(selected_font_path);
         fonts.regular = load_font(io, font_path.c_str(), kRegularFontSize * ui_scale, glyph_ranges);
         merge_icon_font(io, icon_font_path, kRegularFontSize * ui_scale);
 
@@ -437,7 +438,7 @@ UiFonts load_ui_fonts(ImGuiIO& io,
             }
         );
         if (!bold_path.empty()) {
-            const auto path = bold_path.string();
+            const auto path = gs3d::util::path_to_utf8(bold_path);
             fonts.medium = load_font(
                 io,
                 path.c_str(),
@@ -453,7 +454,7 @@ UiFonts load_ui_fonts(ImGuiIO& io,
         // The bundled set intentionally contains only regular and bold.
         if (!bold_path.empty()) {
             fonts.panel_title = load_font(
-                io, bold_path.string().c_str(),
+                io, gs3d::util::path_to_utf8(bold_path).c_str(),
                 kPanelTitleFontSize * ui_scale, glyph_ranges);
         } else {
             fonts.panel_title = load_font(
@@ -500,7 +501,7 @@ UiFonts load_ui_fonts(ImGuiIO& io,
         static const ImWchar icon_ranges[] = { 0xE000, 0xF8FF, 0 };
         fonts.icons = load_font(
             io,
-            icon_font_path.string().c_str(),
+            gs3d::util::path_to_utf8(icon_font_path).c_str(),
             kRegularFontSize * ui_scale,
             icon_ranges
         );
@@ -574,7 +575,7 @@ void ImGuiLayer::init(
         if (!parent.empty()) {
             std::filesystem::create_directories(parent, ec);
         }
-        ini_path_storage_ = ini_path.string();
+        ini_path_storage_ = gs3d::util::path_to_utf8(ini_path);
         io.IniFilename = ini_path_storage_.c_str();
     }
 

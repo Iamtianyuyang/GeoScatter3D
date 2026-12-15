@@ -92,6 +92,7 @@ CsvSniffResult CsvSniffer::sniff(
             break;
         }
 
+        if (begin_offset == 0 && line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
         const auto end_stream_pos = file.tellg();
         const auto end_offset = end_stream_pos >= 0
             ? static_cast<std::uint64_t>(end_stream_pos)

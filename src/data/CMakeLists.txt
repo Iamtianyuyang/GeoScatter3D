@@ -12,6 +12,8 @@ add_library(gs3d_data STATIC
     Delimiter.cpp
     Gs3dFormat.cpp
     Gs3dReader.cpp
+    Gs3dExporter.cpp
+    RegionStats.cpp
     Gs3dVerifier.cpp
     Gs3dDataset.cpp
     Gs3dLodDataset.cpp

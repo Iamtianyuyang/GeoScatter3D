@@ -16,13 +16,7 @@ struct CsvConvertResult {
     std::uint64_t output_file_size = 0;
 };
 
-// Single-pass CSV → .gs3d converter.
-//
-// Reads the CSV exactly once: accumulates bounding-box statistics and
-// buffers all points in memory simultaneously.  After computing the
-// centroid origin, it transforms points in-place and writes the .gs3d
-// file in a single bulk write.  The resulting Gs3dDataset is returned
-// directly from the in-memory buffer (no file reload needed).
+// 两遍读取分别计算坐标原点并转换数据。查看模式保留在内存，预处理模式写入 v2 文件。
 class CsvToGs3dConverter {
 public:
     explicit CsvToGs3dConverter(
@@ -38,11 +32,20 @@ public:
         const std::filesystem::path& gs3d_path
     ) const;
 
+    // 直接查看文本时只在内存中构建点集，不在源文件旁写入中间文件。
+    [[nodiscard]] gs3d::data::Gs3dDataset load(
+        const std::filesystem::path& path) const;
+
 private:
     gs3d::data::CsvReadConfig config_;
     gs3d::data::CsvChunkPlanConfig chunk_plan_config_;
 
-private:
+    [[nodiscard]]
+    std::pair<CsvConvertResult, gs3d::data::Gs3dDataset> convert_impl(
+        const std::filesystem::path& csv_path,
+        const std::filesystem::path& gs3d_path
+    ) const;
+
     [[nodiscard]]
     std::pair<CsvConvertResult, gs3d::data::Gs3dDataset> convert_sequential(
         const std::filesystem::path& csv_path,

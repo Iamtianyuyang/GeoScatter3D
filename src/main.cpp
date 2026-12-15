@@ -625,7 +625,7 @@ int main(int argc, char** argv) {
             preprocess_csv_input(app_config);
             load_bundle_input(app_config);
 
-            if (!app_config.bundle_dir.empty()) {
+            if (app_config.viewer.window.visible && !app_config.bundle_dir.empty()) {
                 gs3d::app::remember_recent_project(
                     app_config.bundle_dir
                 );

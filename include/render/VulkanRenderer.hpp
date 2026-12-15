@@ -3,6 +3,7 @@
 #include "platform/Window.hpp"
 #include "render/GpuFrameTimer.hpp"
 #include "render/VulkanContext.hpp"
+#include "render/RenderTypes.hpp"
 #include "render/VulkanSwapchain.hpp"
 
 #include <vulkan/vulkan.h>
@@ -13,13 +14,6 @@
 #include <vector>
 
 namespace gs3d::render {
-
-struct ClearColor {
-    float r = 0.02f;
-    float g = 0.02f;
-    float b = 0.025f;
-    float a = 1.0f;
-};
 
 class VulkanRenderer {
 public:

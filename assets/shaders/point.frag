@@ -42,7 +42,7 @@ vec3 colormap_viridis(float t) {
     );
     float s = t * 5.0;
     int i = clamp(int(s), 0, 4);
-    return mix(cols[i], cols[i+1], fract(s));
+    return mix(cols[i], cols[i+1], s - float(i));
 }
 
 // ── Colormap 2: Jet (classic rainbow) ──
@@ -77,7 +77,7 @@ vec3 colormap_thermal(float t) {
     );
     float s = t * 4.0;
     int i = clamp(int(s), 0, 3);
-    return mix(cols[i], cols[i+1], fract(s));
+    return mix(cols[i], cols[i+1], s - float(i));
 }
 
 // ── Colormap 5: Coolwarm (blue-white-red, diverging) ──
@@ -92,7 +92,7 @@ vec3 colormap_coolwarm(float t) {
     );
     float s = t * 4.0;
     int i = clamp(int(s), 0, 3);
-    return mix(cols[i], cols[i+1], fract(s));
+    return mix(cols[i], cols[i+1], s - float(i));
 }
 
 // ── Colormap 6: Turbo ──
@@ -111,7 +111,7 @@ vec3 colormap_turbo(float t) {
     );
     float s = t * 7.0;
     int i = clamp(int(s), 0, 6);
-    return mix(cols[i], cols[i+1], fract(s));
+    return mix(cols[i], cols[i+1], s - float(i));
 }
 
 // ── Colormap 7: Plasma ──
@@ -127,7 +127,7 @@ vec3 colormap_plasma(float t) {
     );
     float s = t * 5.0;
     int i = clamp(int(s), 0, 4);
-    return mix(cols[i], cols[i+1], fract(s));
+    return mix(cols[i], cols[i+1], s - float(i));
 }
 
 
@@ -399,6 +399,25 @@ vec3 colormap_rainbow256(float t) {
     return kRainbow256[idx];
 }
 
+// 河谷地形色带。海拔升高时依次过渡到草甸、暖色岩层与浅色山顶。
+vec3 colormap_terrain(float t) {
+    vec3 cols[10] = vec3[10](
+        vec3(0.16863, 0.33333, 0.45882),
+        vec3(0.16078, 0.45490, 0.52157),
+        vec3(0.18824, 0.58431, 0.56863),
+        vec3(0.36863, 0.69804, 0.62745),
+        vec3(0.58039, 0.76471, 0.65098),
+        vec3(0.77647, 0.80000, 0.63137),
+        vec3(0.89020, 0.76863, 0.56863),
+        vec3(0.91765, 0.80392, 0.66275),
+        vec3(0.94510, 0.88627, 0.80000),
+        vec3(0.98824, 0.98039, 0.93725)
+    );
+    float s = clamp(t, 0.0, 1.0) * 9.0;
+    int i = min(int(s), 8);
+    return mix(cols[i], cols[i+1], s - float(i));
+}
+
 vec3 colormap_dispatch(float t, uint index) {
     // ponytail: switch in shader, if performance matters switch to 1D texture lookup
     switch (index) {
@@ -410,6 +429,7 @@ vec3 colormap_dispatch(float t, uint index) {
     case 6u:  return colormap_turbo(t);
     case 7u:  return colormap_plasma(t);
     case 8u:  return colormap_rainbow256(t);
+    case 9u:  return colormap_terrain(t);
     default:  return colormap_geo(t);
     }
 }

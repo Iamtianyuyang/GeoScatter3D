@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace {
@@ -52,4 +53,29 @@ TEST_CASE("UI prefs preserve GPU section", "[preferences]") {
     REQUIRE(gs3d::app::save_preferred_gpu_preference("auto"));
     auto p2 = gs3d::app::load_ui_preferences();
     REQUIRE(p2.has_value()); CHECK(p2->theme == "high-contrast");
+}
+
+TEST_CASE("Saving preferences repairs a scalar section without losing other settings", "[preferences]") {
+    ScopedConfig config(test_root());
+    const auto path = gs3d::app::user_preferences_path();
+    std::filesystem::create_directories(path.parent_path());
+    {
+        std::ofstream out(path);
+        REQUIRE(out.good());
+        out << "ui = 7\n[graphics]\npreferred_gpu = \"auto\"\n";
+    }
+    REQUIRE_FALSE(gs3d::app::load_ui_preferences().has_value());
+    REQUIRE(gs3d::app::save_ui_preferences({.theme="deep-graphite", .layout="workbench"}));
+    const auto saved = gs3d::app::load_ui_preferences();
+    REQUIRE(saved.has_value());
+    CHECK(saved->theme == "deep-graphite");
+    CHECK(gs3d::app::load_preferred_gpu_preference().value_or("") == "auto");
+}
+
+TEST_CASE("Saving preferences cannot remove an existing directory", "[preferences]") {
+    ScopedConfig config(test_root());
+    const auto path = gs3d::app::user_preferences_path();
+    REQUIRE(std::filesystem::create_directories(path));
+    CHECK_FALSE(gs3d::app::save_preferred_gpu_preference("auto"));
+    CHECK(std::filesystem::is_directory(path));
 }

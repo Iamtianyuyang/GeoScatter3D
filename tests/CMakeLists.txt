@@ -681,3 +681,21 @@ target_link_libraries(GeoScatter3DBenchmark PRIVATE
     gs3d_app
 )
 copy_runtime_assets(GeoScatter3DBenchmark)
+
+# 跨端入口与原桌面查看器共用同一批格式、渲染和交互测试。
+foreach(suite IN ITEMS ActionRegistry Gs3dExporter RegionStats EngineHost LodBuilder PresentSurface RenderThroughput)
+    set(target "GeoScatter3D${suite}Tests")
+    add_executable(${target} "${suite}Tests.cpp")
+    target_link_libraries(${target} PRIVATE gs3d_engine_core gs3d_command Catch2::Catch2WithMain)
+    target_compile_definitions(${target} PRIVATE
+        GS3D_TEST_SHADER_DIR="${GS3D_GENERATED_SHADER_DIR}"
+        GS3D_TEST_BENCH_BUNDLE="${PROJECT_SOURCE_DIR}/tmp/bench-bundle-1m"
+        GS3D_TEST_BENCH_DEV_BUNDLE="${PROJECT_SOURCE_DIR}/tmp/bench-dev"
+    )
+    add_dependencies(${target} gs3d_shaders)
+    add_test(NAME GeoScatter3D.${suite} COMMAND ${target})
+endforeach()
+
+add_executable(GeoScatter3DMcpFacadeTests McpFacadeTests.cpp)
+target_link_libraries(GeoScatter3DMcpFacadeTests PRIVATE gs3d_mcp_core Catch2::Catch2WithMain)
+add_test(NAME GeoScatter3D.McpFacade COMMAND GeoScatter3DMcpFacadeTests)

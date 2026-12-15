@@ -1,0 +1,1108 @@
+{
+  "viewport_gestures": {
+    "kind": "gesture-surface",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "dataset_menu": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "open_document": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "toggle_diagnostics": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "theme_mode_toggle": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "toggle_inspector": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "rail_data": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "rail_appearance": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "rail_analysis": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "camera_reset": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "camera_standard_view": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "toggle_status_strip": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0",
+      "toggle_diagnostics",
+      "toggle_status_strip"
+    ]
+  },
+  "gizmo_axis_4": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "gizmo_axis_5": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "gizmo_axis_0": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "gizmo_axis_1": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "gizmo_axis_2": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "gizmo_axis_3": {
+    "kind": "button",
+    "states": [
+      "collapsed",
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "inspector_close": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "inspector_scroll": {
+    "kind": "scroll-listener",
+    "states": [
+      "toggle_inspector",
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0",
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "segment_高程 Z": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "segment_属性值": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_toggle": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "slider_点大小": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "segment_方形": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "segment_圆形": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "segment_菱形": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "segment_三角": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "slider_高程夸张": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "advanced_toggle": {
+    "kind": "button",
+    "states": [
+      "toggle_inspector",
+      "rail_appearance",
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "region_min X": {
+    "kind": "field",
+    "states": [
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0"
+    ]
+  },
+  "region_max X": {
+    "kind": "field",
+    "states": [
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0"
+    ]
+  },
+  "region_min Y": {
+    "kind": "field",
+    "states": [
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0"
+    ]
+  },
+  "region_max Y": {
+    "kind": "field",
+    "states": [
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0"
+    ]
+  },
+  "btn_统计该区域": {
+    "kind": "button",
+    "states": [
+      "rail_analysis",
+      "row_X / Y / Z@rail_analysis",
+      "row_属性值@rail_analysis",
+      "rail_analysis+scroll0@0",
+      "rail_analysis+scroll1@0",
+      "rail_analysis+scroll2@0",
+      "rail_analysis+scroll3@0",
+      "rail_analysis+scroll4@0"
+    ]
+  },
+  "clip_enabled_switch": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "clip_field_下界": {
+    "kind": "field",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "clip_field_上界": {
+    "kind": "field",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "btn_应用": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "background_石墨": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "background_深场": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "background_中性": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "background_雾白": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "background_纯黑": {
+    "kind": "button",
+    "states": [
+      "advanced_toggle@rail_appearance",
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_close": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_0": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_1": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_2": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_3": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_4": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_5": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_6": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_7": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_8": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "swatch_option_9": {
+    "kind": "button",
+    "states": [
+      "swatch_toggle@rail_appearance",
+      "rail_appearance+scroll0@0",
+      "rail_appearance+scroll0@200",
+      "rail_appearance+scroll1@0",
+      "rail_appearance+scroll2@0",
+      "rail_appearance+scroll3@0"
+    ]
+  },
+  "btn_打开数据": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_打开数据包": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_载入示例": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_导出 CSV": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_导出 PLY": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "budget_field": {
+    "kind": "field",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_应用预算": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_重新读回": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  },
+  "btn_卸载": {
+    "kind": "button",
+    "states": [
+      "rail_data",
+      "row_LOD 摘要@rail_data",
+      "row_名称@rail_data",
+      "rail_data+scroll0@0",
+      "rail_data+scroll1@0"
+    ]
+  }
+}

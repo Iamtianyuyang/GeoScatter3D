@@ -13,13 +13,22 @@ namespace gs3d::render {
 
 namespace {
 
+/*
+ * 窗口呈现真正必需的扩展。VK_KHR_dynamic_rendering 自 Vulkan 1.3 起被提升为
+ * 核心，驱动可以不 advertise（真机 Adreno 650 就是这种情形），因此它不再属于
+ * 「必需扩展」——1.3 设备走核心 feature，1.1/1.2 设备由 has_required_extensions
+ * 单独按「扩展或核心」二者之一判定。
+ */
 constexpr const char* kRequiredDeviceExtensions[] = {
-    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-    VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME
+    VK_KHR_SWAPCHAIN_EXTENSION_NAME
 };
 
-bool has_required_extensions(VkPhysicalDevice device)
+bool has_required_extensions(VkPhysicalDevice device, bool headless)
 {
+    if (headless) {
+        // 离屏渲染使用标准 VkRenderPass / VkFramebuffer，无需交换链或 dynamic rendering 扩展
+        return true;
+    }
     std::uint32_t count = 0;
     vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
     std::vector<VkExtensionProperties> available(count);
@@ -52,16 +61,21 @@ bool has_graphics_and_present_queue(
         device, &count, families.data());
 
     bool graphics = false;
-    bool present = false;
+    bool present = surface == VK_NULL_HANDLE;
     for (std::uint32_t i = 0; i < count; ++i) {
         if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
             graphics = true;
+            if (surface == VK_NULL_HANDLE) {
+                present = true;
+            }
         }
-        VkBool32 supported = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(
-            device, i, surface, &supported);
-        if (supported == VK_TRUE) {
-            present = true;
+        if (surface != VK_NULL_HANDLE) {
+            VkBool32 supported = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(
+                device, i, surface, &supported);
+            if (supported == VK_TRUE) {
+                present = true;
+            }
         }
         if (graphics && present) {
             return true;
@@ -198,7 +212,22 @@ std::vector<VulkanGpuInfo> enumerate_gpus(
         id_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
 
         props2.pNext = &id_props;
+#if defined(__ANDROID__)
+        // Android：通过 vkGetInstanceProcAddr 动态加载 Vulkan 1.1 函数。
+        // enumerate_gpus 已有有效 instance，函数指针必须从该 instance 获取。
+        {
+            // 入口与当前 instance 绑定，不跨实例缓存可变函数指针。
+            const auto props2_fn = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+                vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceProperties2"));
+            if (props2_fn) {
+                props2_fn(device, &props2);
+            } else {
+                vkGetPhysicalDeviceProperties(device, &props2.properties);
+            }
+        }
+#else
         vkGetPhysicalDeviceProperties2(device, &props2);
+#endif
 
         info.name = props2.properties.deviceName;
         info.device_uuid = device_uuid_from_properties(id_props);
@@ -234,16 +263,19 @@ std::vector<VulkanGpuInfo> enumerate_gpus(
 
         // Suitability check
         info.suitable = true;
-        if (props2.properties.apiVersion < VK_API_VERSION_1_2) {
+        const bool headless = surface == VK_NULL_HANDLE;
+        if (props2.properties.apiVersion < kMinimumVulkanApiVersion) {
             info.suitable = false;
-            info.rejection_reason = "需要 Vulkan 1.2 或更高版本";
+            info.rejection_reason = std::string("需要 ") +
+                kVulkanProfileName + " (api=0x" +
+                std::to_string(props2.properties.apiVersion) + ")";
         } else if (!has_graphics_and_present_queue(device, surface)) {
             info.suitable = false;
             info.rejection_reason = "缺少图形或呈现队列支持";
-        } else if (!has_required_extensions(device)) {
+        } else if (!has_required_extensions(device, headless)) {
             info.suitable = false;
             info.rejection_reason = "缺少所需设备扩展 (swapchain, dynamic rendering)";
-        } else if (!has_swapchain_support(device, surface)) {
+        } else if (!headless && !has_swapchain_support(device, surface)) {
             info.suitable = false;
             info.rejection_reason = "交换链格式或呈现模式不兼容";
         }
