@@ -6,6 +6,36 @@ import 'package:ui_flutter/src/ffi/gs3d_engine.dart';
 import 'support/fake_engine.dart';
 import 'support/fake_present_surface.dart';
 
+/// 只跟踪会排入渲染队列的诊断、点数查询和帧请求，精确断言次数与顺序。
+class _TracingEngine extends FakeEngine {
+  final calls = <String>[];
+  Map<String, dynamic>? snapshot;
+
+  @override
+  Map<String, dynamic> get diagnostics {
+    calls.add('diagnostics');
+    return snapshot ?? super.diagnostics;
+  }
+
+  @override
+  int get sourcePointCount {
+    calls.add('source');
+    return super.sourcePointCount;
+  }
+
+  @override
+  int get drawnPointCount {
+    calls.add('drawn');
+    return super.drawnPointCount;
+  }
+
+  @override
+  void requestFrame() {
+    calls.add('request');
+    super.requestFrame();
+  }
+}
+
 void main() {
   test('factory failure is explicit, never ready or a fake frame', () async {
     final service = GeoScatter3dService(
@@ -134,12 +164,112 @@ void main() {
     completing.complete(null);
     await rendering;
   });
-  test('engine diagnostics expose the real GPU name', () async {
-    final engine = FakeEngine();
+  test('启动与换数据各读一次诊断，合法零值不触发回退或卸载后的帧请求', () async {
+    final engine = _TracingEngine();
     final service = GeoScatter3dService(engine: engine);
     addTearDown(service.dispose);
     await service.initialize();
     expect(service.gpuName, 'fixture GPU');
+    expect(service.fps, 0);
+    expect(engine.calls, ['diagnostics', 'request']);
+
+    engine.calls.clear();
+    engine.setLodScenario(source: 50000, drawn: 1500);
+    engine.extraActions['dataset.load_sample'] = {'ok': true};
+    expect(service.invoke('dataset.load_sample').ok, isTrue);
+    expect(service.sourcePointCount, 50000);
+    expect(service.pointCount, 1500);
+    expect(engine.calls, ['diagnostics', 'request']);
+
+    engine.calls.clear();
+    engine.snapshot = {
+      'lod': {'source_points': 0, 'drawn_points': 0},
+      'gpu': {'name': '  '},
+    };
+    engine.extraActions['dataset.unload'] = {'ok': true};
+    expect(service.invoke('dataset.unload').ok, isTrue);
+    expect(service.sourcePointCount, 0);
+    expect(service.pointCount, 0);
+    expect(service.gpuName, 'fixture GPU');
+    expect(engine.calls, ['diagnostics']);
+  });
+  test('诊断缺失或点数无效时逐项回读，摘要和调试行使用同一组点数', () async {
+    final engine = _TracingEngine()
+      ..setLodScenario(source: 200, drawn: 27)
+      ..snapshot = {
+        'lod': {'drawn_points': 50.0, 'level_count': 2},
+      };
+    final service = GeoScatter3dService(engine: engine);
+    addTearDown(service.dispose);
+    await service.initialize();
+    expect(engine.calls, ['diagnostics', 'source', 'request']);
+    expect(service.gpuName, isNull);
+    expect(service.lodSummary, '50 / 200 点 · LOD 1/2');
+
+    engine.extraActions['dataset.load_sample'] = {'ok': true};
+    for (final bad in ['27', -1, 2.5, double.nan, double.infinity]) {
+      engine.calls.clear();
+      engine.snapshot = {
+        'lod': {'source_points': 300, 'drawn_points': bad, 'level_count': 2},
+      };
+      expect(service.invoke('dataset.load_sample').ok, isTrue);
+      expect(engine.calls, ['diagnostics', 'drawn', 'request'], reason: '$bad');
+      expect(service.pointCount, 27);
+      expect(service.lodSummary, '27 / 300 点 · LOD 1/2');
+      expect(service.debugStats, endsWith('drawn=27'));
+    }
+
+    engine.calls.clear();
+    engine.snapshot = {};
+    expect(service.invoke('dataset.load_sample').ok, isTrue);
+    expect(engine.calls, ['diagnostics', 'source', 'drawn', 'request']);
+    expect(service.sourcePointCount, 200);
+    expect(service.pointCount, 27);
+    expect(service.lodSummary, isEmpty);
+    expect(service.debugStats, isEmpty);
+  });
+  test('RGBA 首帧与第 30 帧各采样一次，保持本地帧率和原生渲染耗时', () async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder);
+    final picture = recorder.endRecording();
+    final source = picture.toImageSync(2, 2);
+    picture.dispose();
+    addTearDown(source.dispose);
+    final engine = _TracingEngine()..render = () async => source.clone();
+    final service = GeoScatter3dService(engine: engine);
+    addTearDown(service.dispose);
+    await service.initialize();
+    for (var frame = 1; frame <= 30; frame++) {
+      engine.calls.clear();
+      engine.snapshot = {
+        'lod': {'source_points': 100, 'drawn_points': frame},
+        'fps': 9999,
+        'frame_time_ms': 17.1,
+      };
+      await service.renderNextFrame();
+      expect(engine.calls, [
+        if (frame == 1 || frame == 30) 'diagnostics',
+        'request',
+      ], reason: '第 $frame 帧');
+      expect(service.frameNumber, frame);
+      expect(service.pointCount, frame < 30 ? 1 : 30);
+      expect(service.renderTimeMs, 4.5);
+      expect(service.fps, isNot(9999));
+    }
+  });
+  test('回读失败后重试只请求当前场景，不重载样例或重新采样', () async {
+    final engine = _TracingEngine()
+      ..render = () async => throw StateError('解码失败');
+    final service = GeoScatter3dService(engine: engine);
+    addTearDown(service.dispose);
+    await service.initialize();
+    await service.renderNextFrame();
+    expect(service.error, contains('解码失败'));
+    engine.calls.clear();
+    await service.initialize();
+    expect(service.ready, isTrue);
+    expect(engine.loadCount, 1);
+    expect(engine.calls, ['request']);
   });
   test('lod summary appears only when the source is scaled down', () async {
     final engine = FakeEngine();
@@ -590,14 +720,8 @@ void main() {
       expect(service.error, isNull);
     });
 
-    test('present 模式周期性从诊断刷新遥测，不靠帧序号', () async {
-      final engine = FakeEngine();
-      engine.setLodScenario(
-        source: 1000000,
-        drawn: 79400,
-        level: 2,
-        levelCount: 3,
-      );
+    test('present 每 30 tick 在请求下一帧前读一次诊断，随后通知 UI', () async {
+      final engine = _TracingEngine();
       final binder = FakePresentSurfaceBinder();
       final service = GeoScatter3dService(
         engine: engine,
@@ -609,10 +733,25 @@ void main() {
       await service.renderNextFrame();
       expect(service.zeroCopyPresent, isTrue);
 
+      expect(engine.calls, ['diagnostics', 'request', 'request']);
+      engine.calls.clear();
+      engine.setLodScenario(
+        source: 1000000,
+        drawn: 79400,
+        level: 2,
+        levelCount: 3,
+      );
+      service.addListener(() => engine.calls.add('notify'));
       final frameNumber = service.frameNumber;
       for (var i = 0; i < kPresentTelemetryTicks; i++) {
         await service.renderNextFrame();
       }
+      expect(engine.calls, [
+        ...List.filled(kPresentTelemetryTicks - 1, 'request'),
+        'diagnostics',
+        'request',
+        'notify',
+      ]);
       // 遥测（fps / 绘制点数 / LOD 摘要 / 帧计数）必须真的在动。
       expect(service.frameNumber, frameNumber + 1);
       expect(service.fps, 58.5);
@@ -621,6 +760,42 @@ void main() {
       expect(service.sourcePointCount, 1000000);
       expect(service.lodSummary, contains('LOD 3/3'));
     });
+
+    for (final legacy in [false, true]) {
+      test(legacy ? '旧引擎沿用回读序号判断静止' : '纹理持续绘制时回读序号不变，帧率仍应更新', () async {
+        final engine = _TracingEngine();
+        final service = GeoScatter3dService(
+          engine: engine,
+          presentBinder: FakePresentSurfaceBinder(),
+        );
+        addTearDown(service.dispose);
+        await service.initialize();
+        service.requestSize(const ui.Size(320, 240));
+        await service.renderNextFrame();
+        expect(service.zeroCopyPresent, isTrue);
+        final snapshot = engine.diagnostics;
+
+        Future<double> sample(int completed) async {
+          engine.snapshot = {
+            ...snapshot,
+            'frame_sequence': legacy ? completed : 7,
+            if (!legacy) 'viewport': {'frames_rendered': completed},
+          };
+          // 暂停和恢复清空上一窗口的出帧记录，保留计数基线，无需等墙钟超时。
+          service.setPaused(true);
+          service.setPaused(false);
+          for (var i = 0; i < kPresentTelemetryTicks; i++) {
+            await service.renderNextFrame();
+          }
+          return service.fps;
+        }
+
+        expect(await sample(40), 58.5);
+        expect(await sample(41), 58.5);
+        expect(await sample(41), 0, reason: '静止后不能沿用诊断中的旧帧率');
+        expect(await sample(42), 58.5);
+      });
+    }
 
     test('纹理 id 0 是合法 id，必须接管而不是当成不可用', () async {
       // 回归：Flutter 纹理注册表的首个纹理 id 就是 0；若用 0 当「不可用」哨兵，

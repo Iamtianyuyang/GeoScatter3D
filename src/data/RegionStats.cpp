@@ -1,6 +1,7 @@
 #include "data/RegionStats.hpp"
 
 #include "data/Gs3dFormat.hpp"
+#include "data/PointBlockIndex.hpp"
 #include "data/Gs3dReader.hpp"
 
 #include <algorithm>
@@ -11,27 +12,56 @@ namespace gs3d::data {
 
 namespace {
 
-/// 两遍扫描的共用累加器：第一遍 accumulate()，第二遍按最终 [min,max] 分桶。
+/// 用 Welford 算法按源顺序累计，已有完整极值时可同时分桶。
 class RegionStatsAccumulator {
 public:
     explicit RegionStatsAccumulator(const RegionRect& rect)
         : x0_(std::min(rect.min_x, rect.max_x)),
           x1_(std::max(rect.min_x, rect.max_x)),
           y0_(std::min(rect.min_y, rect.max_y)),
-          y1_(std::max(rect.min_y, rect.max_y)) {}
+          y1_(std::max(rect.min_y, rect.max_y)),
+          ox_(rect.origin_x), oy_(rect.origin_y) {}
 
     [[nodiscard]] bool inside(const Gs3dPoint& point) const {
-        return point.x >= x0_ && point.x <= x1_ && point.y >= y0_ &&
-            point.y <= y1_ && std::isfinite(point.value);
+        // 与拾取对外提供的世界坐标逐位对齐，大原点下反减原点会漏掉边界点。
+        const double x = ox_ + point.x;
+        const double y = oy_ + point.y;
+        return x >= x0_ && x <= x1_ && y >= y0_ && y <= y1_ && std::isfinite(point.value);
     }
 
-    void accumulate(const Gs3dPoint& point) {
+    [[nodiscard]] bool intersects(const PointBlockBounds& bounds) const {
+        return ox_ + bounds.upper.x >= x0_ && ox_ + bounds.lower.x <= x1_ &&
+            oy_ + bounds.upper.y >= y0_ && oy_ + bounds.lower.y <= y1_;
+    }
+
+    [[nodiscard]] bool contains(const PointBlockBounds& bounds) const {
+        return ox_ + bounds.lower.x >= x0_ && ox_ + bounds.upper.x <= x1_ &&
+            oy_ + bounds.lower.y >= y0_ && oy_ + bounds.upper.y <= y1_;
+    }
+
+    void accumulate_moments(const Gs3dPoint& point) {
         ++count_;
         const double delta = point.value - mean_;
         mean_ += delta / static_cast<double>(count_);
         m2_ += delta * (point.value - mean_);
+    }
+
+    void accumulate(const Gs3dPoint& point) {
+        accumulate_moments(point);
         value_min_ = std::min(value_min_, point.value);
         value_max_ = std::max(value_max_, point.value);
+    }
+
+    void accumulate_all(std::span<const Gs3dPoint> points, const PointBlockBounds& extent,
+                        RegionStats& out) {
+        // 索引范围来自所有源点。已知最终极值时可在同一趟按原次序计算方差和分桶。
+        value_min_ = extent.lower.value;
+        value_max_ = extent.upper.value;
+        for (const auto& p : points) {
+            accumulate_moments(p);
+            bin(p, out);
+        }
+        fill(out);
     }
 
     [[nodiscard]] bool has_points() const noexcept { return count_ > 0; }
@@ -64,6 +94,8 @@ private:
     double x1_;
     double y0_;
     double y1_;
+    double ox_;
+    double oy_;
     std::uint64_t count_ = 0;
     double mean_ = 0.0;
     double m2_ = 0.0;
@@ -107,17 +139,37 @@ bool compute_region_stats(
 }
 
 bool compute_region_stats(
-    std::span<const Gs3dPoint> points, const RegionRect& rect, RegionStats& out
+    std::span<const Gs3dPoint> points, const RegionRect& rect, RegionStats& out,
+    const PointBlockIndex* index
 ) {
     out = RegionStats{};
     RegionStatsAccumulator accumulator(rect);
-    for (const auto& point : points) {
-        if (accumulator.inside(point)) accumulator.accumulate(point);
+    const auto* extent = index ? index->extent_for(points) : nullptr;
+    if (extent && !accumulator.intersects(*extent)) return false;
+    if (extent && accumulator.contains(*extent)) {
+        accumulator.accumulate_all(points, *extent, out);
+        return true;
     }
+    const auto scan = [&](auto consume) {
+        const auto visit = [&](std::span<const Gs3dPoint> block, const PointBlockBounds* bounds) {
+            // 索引只包含已校验的有限点。完全落在区内的块可以连续累加。
+            if (bounds && accumulator.contains(*bounds)) {
+                for (const auto& point : block) consume(point);
+            } else {
+                for (const auto& point : block) {
+                    if (accumulator.inside(point)) consume(point);
+                }
+            }
+        };
+        if (index) {
+            index->visit(points, [&](const auto& b) { return accumulator.intersects(b); }, visit);
+        } else {
+            visit(points, nullptr);
+        }
+    };
+    scan([&](const auto& point) { accumulator.accumulate(point); });
     if (!accumulator.has_points()) return false;
-    for (const auto& point : points) {
-        if (accumulator.inside(point)) accumulator.bin(point, out);
-    }
+    scan([&](const auto& point) { accumulator.bin(point, out); });
     accumulator.fill(out);
     return true;
 }

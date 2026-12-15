@@ -25,12 +25,16 @@
 namespace gs3d::data {
 
 struct Gs3dPoint;
+class PointBlockIndex;
 
 struct RegionRect {
     double min_x = 0.0f;
     double max_x = 0.0f;
     double min_y = 0.0f;
     double max_y = 0.0f;
+    // 边界与拾取坐标同系。省略原点时使用局部坐标。
+    double origin_x = 0.0;
+    double origin_y = 0.0;
 };
 
 struct RegionStats {
@@ -56,7 +60,8 @@ struct RegionStats {
 [[nodiscard]] bool compute_region_stats(
     std::span<const Gs3dPoint> points,
     const RegionRect& rect,
-    RegionStats& out
+    RegionStats& out,
+    const PointBlockIndex* index = nullptr
 );
 
 } // namespace gs3d::data

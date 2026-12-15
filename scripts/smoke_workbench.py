@@ -106,7 +106,7 @@ def verify_camera(invoke, client, reference):
     print("Orbit changed GPU image, reset restored original pose and PNG", flush=True)
 
 
-def run(executable, classic, bundle, round_trip=None):
+def run(executable, classic, bundle, round_trip=None, *, benchmark=None):
     output = ROOT / "tmp" / "smoke"
     output.mkdir(parents=True, exist_ok=True)
     tag = "desktop" if classic else "workbench"
@@ -216,9 +216,12 @@ def run(executable, classic, bundle, round_trip=None):
                                     "示例点云的区域统计不正确")
                         print("Bundled CSV verified against expected full and partial regions", flush=True)
                         invoke("dataset.unload")
-                    if round_trip is not None:
+                    if round_trip is not None or benchmark is not None:
                         client.sock.settimeout(120)
+                    if round_trip is not None:
                         verify_round_trip(invoke, round_trip, Path(test))
+                    if benchmark is not None:
+                        benchmark(invoke, Path(test))
         finally:
             if proc.poll() is None:
                 try:

@@ -3,10 +3,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -137,6 +137,64 @@ TEST_CASE("CSV and PLY keep the double origin even for sub-unit features", "[gs3
     CHECK(text.find("element vertex 1\nproperty double x\nproperty double y\nproperty double z\n"
                     "property float value\nend_header\n") != std::string::npos);
     CHECK(text.ends_with("12345678.375 -23000000.875 999.25 9.25\n"));
+}
+
+TEST_CASE("CSV and PLY preserve row order across complete and partial blocks", "[gs3d][export]") {
+    TemporaryExportDirectory dir;
+    auto header = gs3d::data::Gs3dFormat::create_empty_header();
+    header.origin_x = 0.125;
+    std::vector<gs3d::data::Gs3dPoint> points(9 * 8192 + 1);
+    header.point_count = points.size();
+    std::string rows;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        points[i] = {static_cast<float>(i), 1.0f, -2.5f, 0.1f};
+        rows += std::to_string(i) + ".125,1,-2.5,0.1\n";
+    }
+
+    const auto csv = dir.path() / u8"实测 点.csv";
+    gs3d::data::save_world_points(csv, "csv", header, points);
+    CHECK((read_all(csv) == "x,y,z,value\n" + rows));
+
+    const auto ply = dir.path() / u8"实测 点.ply";
+    gs3d::data::save_world_points(ply, "ply", header, points);
+    std::replace(rows.begin(), rows.end(), ',', ' ');
+    const auto ply_header = "ply\nformat ascii 1.0\nelement vertex " + std::to_string(points.size()) +
+        "\nproperty double x\nproperty double y\nproperty double z\nproperty float value\nend_header\n";
+    CHECK((read_all(ply) == ply_header + rows));
+}
+
+TEST_CASE("Export preserves shortest round-trip text for extreme fields", "[gs3d][export]") {
+    TemporaryExportDirectory dir;
+    auto header = gs3d::data::Gs3dFormat::create_empty_header();
+    header.origin_x = std::numeric_limits<double>::lowest();
+    header.origin_y = std::numeric_limits<double>::denorm_min();
+    header.origin_z = -0.0;
+    const auto tiny = std::numeric_limits<float>::denorm_min();
+    const auto large = std::numeric_limits<float>::max();
+    const std::vector<gs3d::data::Gs3dPoint> points{
+        {0.0f, 0.0f, -0.0f, -0.0f},
+        {0.0f, 0.0f, -large, large},
+        {0.0f, 0.0f, tiny, tiny}
+    };
+    header.point_count = points.size();
+    const auto output = dir.path() / "extreme.csv";
+    gs3d::data::save_world_points(output, "csv", header, points);
+    CHECK(read_all(output) ==
+          "x,y,z,value\n"
+          "-1.7976931348623157e+308,5e-324,-0,-0\n"
+          "-1.7976931348623157e+308,5e-324,-3.4028234663852886e+38,3.4028235e+38\n"
+          "-1.7976931348623157e+308,5e-324,1.401298464324817e-45,1e-45\n");
+}
+
+TEST_CASE("Invalid coordinates discard staged output while later blocks are pending", "[gs3d][export]") {
+    TemporaryExportDirectory dir;
+    auto header = gs3d::data::Gs3dFormat::create_empty_header();
+    std::vector<gs3d::data::Gs3dPoint> points(8 * 8192, {1.0f, 2.0f, 3.0f, 4.0f});
+    header.point_count = points.size();
+    points[8192].y = std::numeric_limits<float>::infinity();
+    const auto target = dir.path() / "invalid.ply";
+    REQUIRE_THROWS_AS(gs3d::data::save_world_points(target, "ply", header, points), std::runtime_error);
+    CHECK(std::filesystem::is_empty(dir.path()));
 }
 
 TEST_CASE("Export commits all rows together, keeps previous files on failure", "[gs3d][export]") {

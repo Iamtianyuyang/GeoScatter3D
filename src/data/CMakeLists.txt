@@ -13,6 +13,7 @@ add_library(gs3d_data STATIC
     Gs3dFormat.cpp
     Gs3dReader.cpp
     Gs3dExporter.cpp
+    PointBlockIndex.cpp
     RegionStats.cpp
     Gs3dVerifier.cpp
     Gs3dDataset.cpp

@@ -2,9 +2,10 @@
 #include "data/CsvStreamReader.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <stdexcept>
-#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace gs3d::data {
@@ -28,19 +29,12 @@ CsvReadStats CsvStreamReader::read(
         );
     }
 
-    std::ifstream file(path, std::ios::in);
+    std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error(
             "CsvStreamReader: failed to open file: " + path.string()
         );
     }
-
-    constexpr std::size_t kReadBufSize = 16 * 1024 * 1024;
-    std::vector<char> read_buf(kReadBufSize);
-    file.rdbuf()->pubsetbuf(
-        read_buf.data(),
-        static_cast<std::streamsize>(kReadBufSize)
-    );
 
     CsvReadStats stats;
 
@@ -93,6 +87,8 @@ CsvReadStats CsvStreamReader::read(
 
     std::vector<std::string_view> fields;
     fields.reserve(header_fields.size());
+    CsvPointRecord record;
+    record.extra_values.reserve(resolved_schema.extra_attribute_cols.size());
 
     while (std::getline(file, line)) {
         ++stats.total_lines;
@@ -109,7 +105,6 @@ CsvReadStats CsvStreamReader::read(
 
         Delimiter::split_to(line, delimiter_mode, fields);
 
-        CsvPointRecord record;
         if (parse_record(fields, resolved_schema, record)) {
             callback(record, stats.total_lines);
             ++stats.valid_records;
@@ -118,6 +113,9 @@ CsvReadStats CsvStreamReader::read(
         }
     }
 
+    if (file.bad() || !file.eof()) {
+        throw std::runtime_error("CsvStreamReader: failed to read input file");
+    }
     return stats;
 }
 
@@ -212,7 +210,6 @@ bool CsvStreamReader::parse_record(
     }
 
     record.extra_values.clear();
-    record.extra_values.reserve(schema.extra_attribute_cols.size());
 
     for (const auto col : schema.extra_attribute_cols) {
         if (!has_col(col)) {

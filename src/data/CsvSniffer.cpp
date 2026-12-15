@@ -61,6 +61,13 @@ std::unordered_map<std::string, std::size_t> build_field_map(
 
 } // namespace
 
+void CsvSniffResult::verify_source(const std::filesystem::path& path) const {
+    if (std::filesystem::file_size(path) != source_bytes ||
+        std::filesystem::last_write_time(path) != source_modified) {
+        throw std::runtime_error("读取期间源文件发生变化，请在写入完成后重试");
+    }
+}
+
 CsvSniffer::CsvSniffer(CsvReadConfig config)
     : config_(std::move(config))
 {
@@ -83,6 +90,8 @@ CsvSniffResult CsvSniffer::sniff(
     }
 
     CsvSniffResult result;
+    result.source_bytes = std::filesystem::file_size(path);
+    result.source_modified = std::filesystem::last_write_time(path);
     result.has_header = config_.has_header;
 
     std::string line;

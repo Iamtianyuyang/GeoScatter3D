@@ -841,7 +841,12 @@ const char* gs3d_engine_get_diagnostics_json(gs3d_engine* e) {
         diag["last_error"] = k.last_error();
         diag["frame_ready"] = vp.frame_ready;
         diag["fps"] = vp.fps;
-        diag["viewport"] = {{"width", vp.width}, {"height", vp.height}};
+        // 纹理直呈不发布 RGBA 回读帧，视口计数覆盖两条渲染通路。
+        diag["viewport"] = {
+            {"width", vp.width},
+            {"height", vp.height},
+            {"frames_rendered", vp.frames_rendered},
+        };
         diag["render_thread"] = true;
         diag["frame_sequence"] = e->host.frame_sequence();
         diag["frame_time_ms"] = e->host.last_render_ms();

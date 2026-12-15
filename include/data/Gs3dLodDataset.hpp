@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gs3d::data {
@@ -131,6 +132,11 @@ public:
 
     [[nodiscard]]
     const std::vector<Gs3dLodLevel>& levels() const noexcept;
+
+    // 只允许消费即将释放的读入结果，避免再复制一整条已校验的点链。
+    [[nodiscard]] std::vector<Gs3dLodLevel> take_levels() && noexcept {
+        return std::move(levels_);
+    }
 
     [[nodiscard]]
     const Gs3dHeader& source_header() const noexcept;

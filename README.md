@@ -10,6 +10,8 @@ GeoScatter3D 提供 Windows、Android 手机和平板上的本地点云工作台
 
 Windows 可用 PowerShell 7 运行 `./scripts/build_workbench.ps1 -Platform Windows`。打包后的多视图操作和样例用法见[经典桌面版手册](docs/classic-portable.md)。同时生成 Android 本地试用版时使用 `-Platform All -AndroidPreview`。本地打包产物和 SHA-256 校验文件保存在 `artifacts/`。
 
+[工作台性能复测](docs/workbench-performance.md) 记录百万点导入、拾取、区域统计、导出和旋转绘制的实测耗时及复现步骤。
+
 ### 用 25 个点核对操作
 
 把 [示例 CSV](examples/sample-points.csv) 保存在电脑或手机上，点击工作台顶部的文件夹打开。将「显示」里的着色依据切换为「属性值」，选择一个色带。点选中间的散点可读到 X 50、Y 50、Z 114、属性值 25。若点太小，可在「显示」中调大点尺寸。

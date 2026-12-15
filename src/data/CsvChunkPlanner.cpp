@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <thread>
 
@@ -66,36 +67,32 @@ std::vector<CsvByteChunk> CsvChunkPlanner::plan(
     );
 
     std::vector<CsvByteChunk> chunks;
-    std::uint64_t nominal_begin = data_begin;
-    std::uint32_t chunk_id = 0;
-
-    while (nominal_begin < total_size) {
-        const auto nominal_end = std::min(
-            total_size,
-            nominal_begin + chunk_bytes
-        );
-
-        CsvByteChunk chunk;
-        chunk.chunk_id = chunk_id++;
-        chunk.nominal_begin = nominal_begin;
-        chunk.nominal_end = nominal_end;
-        chunk.aligned_begin = nominal_begin == data_begin
-            ? data_begin
-            : align_to_next_record_begin(file, nominal_begin);
-        chunk.aligned_end = nominal_end >= total_size
+    auto aligned_begin = data_begin;
+    while (aligned_begin < total_size) {
+        // 上一块行尾覆盖的所有名义边界都会对齐到同一位置。直接跳到
+        // 包含下一行起点的名义块，保留原始块编号和偏移，不重复扫描长行。
+        const auto chunk_id = (aligned_begin - data_begin) / chunk_bytes;
+        if (chunk_id > std::numeric_limits<std::uint32_t>::max()) {
+            throw std::runtime_error("CsvChunkPlanner: chunk id exceeds uint32_t range");
+        }
+        const auto nominal_begin = data_begin + chunk_id * chunk_bytes;
+        const auto nominal_end = nominal_begin +
+            std::min(chunk_bytes, total_size - nominal_begin);
+        const auto aligned_end = nominal_end == total_size
             ? total_size
             : align_to_next_record_begin(file, nominal_end);
-
-        if (chunk.aligned_begin < chunk.aligned_end) {
-            chunks.push_back(chunk);
+        if (aligned_end < nominal_end || aligned_end > total_size) {
+            throw std::runtime_error("CsvChunkPlanner: input changed during planning");
         }
 
-        nominal_begin = nominal_end;
-    }
-
-    if (!chunks.empty()) {
-        chunks.front().aligned_begin = data_begin;
-        chunks.back().aligned_end = total_size;
+        chunks.push_back({
+            .chunk_id = static_cast<std::uint32_t>(chunk_id),
+            .nominal_begin = nominal_begin,
+            .nominal_end = nominal_end,
+            .aligned_begin = aligned_begin,
+            .aligned_end = aligned_end
+        });
+        aligned_begin = aligned_end;
     }
 
     return chunks;

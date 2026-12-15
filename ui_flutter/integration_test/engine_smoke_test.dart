@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -243,5 +244,95 @@ void main() {
     debugPrint(
       'GS3D_FLOW_OK $nav ${service.sourcePointCount} theme=both range=41..59 picks=2 legend=checked fields=48dp rows=49x2',
     );
+    await _verifyLargeSurvey(directory, docs, service);
+    expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _verifyLargeSurvey(
+  Directory directory,
+  LocalDocuments docs,
+  GeoScatter3dService service,
+) async {
+  // 奇数列使视口正中恰好有一个样点，末行不满可检查尾块是否丢失。
+  const count = 100000;
+  const width = 399;
+  const midX = width ~/ 2;
+  const midY = (count - 1) ~/ width ~/ 2;
+  const center = midY * width + midX;
+  const header = 'x,y,z,value';
+  final source = File('${directory.path}/十万点.csv');
+  final target = File('${directory.path}/十万点导出.csv');
+  final csv = StringBuffer()..writeln(header);
+  for (var i = 0; i < count; ++i) {
+    final dx = i % width - midX;
+    final dy = i ~/ width - midY;
+    csv.writeln(
+      '${(worldX + dx).toStringAsFixed(6)},${(worldY + dy).toStringAsFixed(6)},${worldZ + dx / 2},$i',
+    );
+  }
+  await source.writeAsString(csv.toString());
+  csv.clear();
+  // 数据区超过 4 MiB 才进入分块规划，导出超过 65536 点才启用多槽写出。
+  final bytes = source.lengthSync();
+  expect(bytes - header.length - 1, greaterThan(4 * 1024 * 1024));
+  docs.source = source.path;
+  final loaded = await service.openDocument();
+  expect(loaded?.ok, isTrue, reason: loaded?.message);
+  expect(service.sourcePointCount, count);
+  expect(service.pickedPoint, isNull);
+  expect(service.regionStats, isNull);
+
+  expect(service.invoke('camera.gizmo_axis', {'axis': 4}).ok, isTrue);
+  final viewport = service.invoke('diagnostics.get').state['viewport'] as Map;
+  final pick = service.invoke('pick.point', {
+    'x': (viewport['width'] as num) / 2,
+    'y': (viewport['height'] as num) / 2,
+  });
+  expect(pick.ok, isTrue, reason: pick.message);
+  expect(pick.state['point'], [worldX, worldY, worldZ, center]);
+  await service.measureRegion(
+    minX: worldX - 1,
+    maxX: worldX + 1,
+    minY: worldY - 1,
+    maxY: worldY + 1,
+  );
+  final stats = service.regionStats!;
+  expect(stats.count, 9);
+  expect(stats.min, center - width - 1);
+  expect(stats.max, center + width + 1);
+  expect(stats.mean, center);
+  expect(stats.histogram.reduce((a, b) => a + b), 9);
+
+  docs.target = target.path;
+  final saved = await service.exportDocument('csv');
+  expect(saved?.ok, isTrue, reason: saved?.message);
+  // 属性就是行序号，流式校验全部行的顺序及每个导出块两端的原始坐标。
+  final lines = target
+      .openRead()
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
+  var index = -1;
+  await for (final line in lines) {
+    if (index == -1) {
+      expect(line, header);
+    } else {
+      final value = double.parse(line.substring(line.lastIndexOf(',') + 1));
+      if (value != index) fail('十万点导出顺序不符，第 $index 点属性为 $value');
+      if (index % 8192 == 0 || (index + 1) % 8192 == 0 || index == count - 1) {
+        final dx = index % width - midX;
+        expect(line.split(',').map(double.parse), [
+          worldX + dx,
+          worldY + (index ~/ width - midY),
+          worldZ + dx / 2,
+          index,
+        ]);
+      }
+    }
+    ++index;
+  }
+  expect(index, count);
+  debugPrint(
+    'GS3D_FLOW_100K_OK bytes=$bytes picked=$center region=9 rows=$index',
+  );
 }

@@ -1,4 +1,5 @@
 #include "data/CsvChunkPlanner.hpp"
+#include "data/CsvChunkReader.hpp"
 #include "data/CsvSniffer.hpp"
 #include "data/DataSchema.hpp"
 #include "data/Gs3dDataset.hpp"
@@ -27,6 +28,7 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -1811,3 +1813,225 @@ void test_tile_big_endian_bundle_is_rejected()
     LEGACY_TEST_CASE(test_tile_big_endian_bundle_is_rejected)
 
 #undef LEGACY_TEST_CASE
+
+TEST_CASE("CSV and DAT keep double origins and row order across sparse chunks", "[csv]")
+{
+    TemporaryFile input;
+    {
+        std::ofstream out(input.path(), std::ios::binary);
+        out << "\xEF\xBB\xBF# survey\r\n\r\n"
+               "value\tX\theight\tY\tquality\r\n"
+               "7\t9000000000.125\t1000.125\t-4000000000.75\t5\r\n"
+               "  # comment\r\n"
+               "9\t9000000000.375\t1000.625\t-4000000000.25\t6";
+        REQUIRE(out);
+    }
+
+    gs3d::data::CsvChunkPlanConfig plan;
+    SECTION("cached single chunk") {
+        plan.num_threads = 1;
+    }
+    SECTION("nominal chunks shorter than records") {
+        plan.num_threads = 2;
+        plan.min_parallel_file_bytes = 0;
+        plan.target_chunk_bytes = 8;
+    }
+    const gs3d::preprocess::CsvToGs3dConverter converter({}, plan);
+    const auto dataset = converter.load(input.path());
+    REQUIRE(dataset.points().size() == 2);
+    CHECK(dataset.header().origin_x == 9000000000.25);
+    CHECK(dataset.header().origin_y == -4000000000.5);
+    CHECK(dataset.header().origin_z == 1000.375);
+    CHECK(dataset.points()[0].x == -0.125f);
+    CHECK(dataset.points()[0].y == -0.25f);
+    CHECK(dataset.points()[0].z == -0.25f);
+    CHECK(dataset.points()[0].value == 7.0f);
+    CHECK(dataset.points()[1].x == 0.125f);
+    CHECK(dataset.points()[1].value == 9.0f);
+}
+
+TEST_CASE("CSV strict load and filtered conversion agree on invalid attributes", "[csv]")
+{
+    TemporaryFile input;
+    TemporaryFile output;
+    {
+        std::ofstream out(input.path(), std::ios::binary);
+        out << "x,y,z,value,quality\n"
+               "1,2,3,4,5\n"
+               "7,8,9,10,nan\n"
+               "7,8,9,10\n"
+               "7,8,9,10,\n"
+               "7,8,9,10,11bad\n"
+               "3,4,5,6,7";
+        REQUIRE(out);
+    }
+
+    gs3d::data::CsvChunkPlanConfig plan;
+    SECTION("cached input") {
+        plan.num_threads = 1;
+    }
+    SECTION("parallel input") {
+        plan.num_threads = 3;
+        plan.min_parallel_file_bytes = 0;
+        plan.target_chunk_bytes = 14;
+    }
+
+    const gs3d::preprocess::CsvToGs3dConverter converter({}, plan);
+    CHECK_THROWS_AS(converter.load(input.path()), std::runtime_error);
+    const auto [stats, dataset] = converter.convert(input.path(), output.path());
+    CHECK(stats.invalid_records == 4);
+    REQUIRE(stats.written_points == 2);
+    CHECK(dataset.header().origin_x == 2.0);
+    CHECK(dataset.points()[0].value == 4.0f);
+    CHECK(dataset.points()[1].value == 6.0f);
+
+    gs3d::data::CsvReadConfig config;
+    config.schema.include_extra_attributes = false;
+    const gs3d::preprocess::CsvToGs3dConverter ignore_extra(config, plan);
+    CHECK(ignore_extra.load(input.path()).points().size() == 6);
+
+    std::vector<float> attributes;
+    const auto stream_stats = gs3d::data::CsvStreamReader{}.read(
+        input.path(), [&](const gs3d::data::CsvPointRecord& row, std::uint64_t) {
+            REQUIRE(row.extra_values.size() == 1);
+            attributes.push_back(row.extra_values.front());
+        }
+    );
+    CHECK(stream_stats.valid_records == stats.written_points);
+    CHECK(stream_stats.invalid_records == stats.invalid_records);
+    REQUIRE(attributes.size() == 2);
+    CHECK(attributes[0] == 5.0f);
+    CHECK(attributes[1] == 7.0f);
+}
+
+TEST_CASE("CSV bounded reads preserve split lines, byte offsets and truncation errors", "[csv]")
+{
+    TemporaryFile input;
+    constexpr std::string_view header = "x,y,z,value\r\n";
+    constexpr std::string_view first = "1,2,3,4\r\n";
+    const auto comment = "#" + std::string(512 * 1024 - 6, 'a') + "\r\n";
+    {
+        std::ofstream out(input.path(), std::ios::binary);
+        out << header << comment << first << "5,6,7,nan\r\n9,10,11,12";
+        REQUIRE(out);
+    }
+    const auto sniff = gs3d::data::CsvSniffer{}.sniff(input.path());
+    gs3d::data::CsvByteChunk chunk;
+    chunk.aligned_begin = sniff.header_end_offset;
+    chunk.aligned_end = std::filesystem::file_size(input.path());
+    const gs3d::data::CsvChunkReader reader;
+    const auto result = reader.parse_chunk_buffered_points(input.path(), sniff, chunk, 1);
+    CHECK(result.total_lines == 4);
+    CHECK(result.data_lines == 3);
+    CHECK(result.valid_records == 2);
+    CHECK(result.invalid_records == 1);
+    CHECK(result.points.empty());
+    REQUIRE(result.errors.size() == 1);
+    CHECK(result.errors[0].line_number == 3);
+    CHECK(result.errors[0].byte_offset == header.size() + comment.size() + first.size());
+    CHECK(result.errors[0].code == gs3d::data::CsvParseErrorCode::InvalidFloat);
+
+    const auto points = reader.parse_chunk_for_points(input.path(), sniff, chunk, {});
+    REQUIRE(points.points.size() == 2);
+    CHECK(points.points[1].value == 12.0f);
+    gs3d::data::Gs3dPoint one_point{};
+    CHECK_THROWS_AS(
+        reader.parse_chunk_into_points(input.path(), sniff, chunk, {}, {&one_point, 1}),
+        std::runtime_error
+    );
+    ++chunk.aligned_end;
+    CHECK_THROWS_AS(reader.parse_chunk_for_stats(input.path(), sniff, chunk), std::runtime_error);
+}
+
+TEST_CASE("CSV workbench defaults handle dense input and multiple aligned chunks", "[csv]")
+{
+    // 同一批点先触发单块缓存上限，再用纯注释块覆盖默认并行阈值。
+    for (const int comment_rows : {0, 1025}) {
+        CAPTURE(comment_rows);
+        TemporaryFile input;
+        {
+            std::ofstream out(input.path(), std::ios::binary);
+            out << "x,y,z\n";
+            const std::string comment(4094, 'c');
+            for (int i = 0; i < comment_rows; ++i) out << '#' << comment << '\n';
+            for (int i = 0; i < 65536; ++i) out << "1,2,3\n";
+            out << "3,4,5";
+            REQUIRE(out);
+        }
+        const auto dataset = gs3d::preprocess::CsvToGs3dConverter{}.load(input.path());
+        REQUIRE(dataset.points().size() == 65537);
+        CHECK(dataset.header().origin_z == 4.0);
+        CHECK(dataset.points().front().z == -1.0f);
+        CHECK(dataset.points().back().z == 1.0f);
+        CHECK(dataset.points().back().value == 5.0f);
+    }
+}
+
+TEST_CASE("DAT computes finite double midpoints and rejects unrepresentable spans", "[csv]")
+{
+    TemporaryFile input;
+    const gs3d::preprocess::CsvToGs3dConverter converter;
+    {
+        std::ofstream out(input.path(), std::ios::binary);
+        out << "x y elevation field_statics\n 1e308  2\t3 4\n1e308\t3  4  5\n";
+        REQUIRE(out);
+    }
+    const auto dataset = converter.load(input.path());
+    REQUIRE(dataset.points().size() == 2);
+    CHECK(dataset.header().origin_x == 1e308);
+    CHECK(dataset.points().front().x == 0.0f);
+    {
+        std::ofstream out(input.path(), std::ios::binary | std::ios::app);
+        out << "-1e308 3 4 5";
+        REQUIRE(out);
+    }
+    CHECK_THROWS_AS(converter.load(input.path()), std::runtime_error);
+}
+
+TEST_CASE("CSV verifies the input even for a cached single chunk", "[csv]")
+{
+    TemporaryFile input;
+    {
+        std::ofstream out(input.path(), std::ios::binary);
+        out << "x,y,z,value\n1,2,3,4\n";
+        REQUIRE(out);
+    }
+    const auto sniff = gs3d::data::CsvSniffer{}.sniff(input.path());
+    const auto chunks = gs3d::data::CsvChunkPlanner::plan(input.path(), sniff, {});
+    REQUIRE(chunks.size() == 1);
+    const auto result = gs3d::data::CsvChunkReader{}.parse_chunk_buffered_points(
+        input.path(), sniff, chunks.front(), 1024
+    );
+    REQUIRE(result.points.size() == 1);
+    REQUIRE_NOTHROW(sniff.verify_source(input.path()));
+    SECTION("append with original timestamp") {
+        {
+            std::ofstream out(input.path(), std::ios::binary | std::ios::app);
+            out << "5,6,7,8\n";
+            REQUIRE(out);
+        }
+        std::filesystem::last_write_time(input.path(), sniff.source_modified);
+    }
+    SECTION("changed timestamp at constant length") {
+        std::filesystem::last_write_time(input.path(), sniff.source_modified - std::chrono::minutes(1));
+    }
+    CHECK_THROWS_AS(sniff.verify_source(input.path()), std::runtime_error);
+}
+
+TEST_CASE("DAT keeps leading and repeated tab separators", "[csv]")
+{
+    TemporaryFile input;
+    TemporaryFile output;
+    {
+        std::ofstream out(input.path(), std::ios::binary);
+        out << "x\ty\tz\tvalue\n\t2\t3\t4\t5\n1\t\t3\t4\n1\t2\t3\t4";
+        REQUIRE(out);
+    }
+    const gs3d::preprocess::CsvToGs3dConverter converter;
+    REQUIRE_THROWS_AS(converter.load(input.path()), std::runtime_error);
+    const auto [stats, dataset] = converter.convert(input.path(), output.path());
+    CHECK(stats.invalid_records == 2);
+    REQUIRE(stats.written_points == 1);
+    CHECK(dataset.header().origin_x == 1.0);
+    CHECK(dataset.points().front().value == 4.0f);
+}

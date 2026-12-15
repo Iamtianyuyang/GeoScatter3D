@@ -235,10 +235,7 @@ void EngineHost::render_pending_frame() {
             set_error(kernel_->last_error());
             return;
         }
-        /*
-         * 发布这一跳也必须计时：它是一次整帧 memcpy，在回读通路上与
-         * copy_out 同量级。不计就看不到“搬”的全貌。
-         */
+        // 发布只交换前后缓冲，保留计时以便识别与读帧线程争用锁的开销。
         const auto publish_started = std::chrono::steady_clock::now();
         channel_.publish(scratch_, width, height, width * 4u);
         published_revision_ = kernel_->output_revision();

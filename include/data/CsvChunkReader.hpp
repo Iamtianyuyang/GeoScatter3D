@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -71,28 +72,12 @@ struct CsvRawPoint {
     double y = 0.0;
     double z = 0.0;
     float value = 0.0f;
+
+    [[nodiscard]] Gs3dPoint rebased(const StatisticsResult& statistics) const;
 };
 
-struct CsvChunkBufferedPointResult {
-    std::uint32_t chunk_id = 0;
-
-    std::uint64_t valid_records = 0;
-    std::uint64_t invalid_records = 0;
-
-    bool empty = true;
-
-    double xmin = 0.0;
-    double xmax = 0.0;
-    double ymin = 0.0;
-    double ymax = 0.0;
-    double zmin = 0.0;
-    double zmax = 0.0;
-
-    float value_min = 0.0f;
-    float value_max = 0.0f;
-
+struct CsvChunkBufferedPointResult : CsvChunkStatsResult {
     std::vector<CsvRawPoint> points;
-    std::vector<CsvParseError> errors;
 };
 
 struct CsvChunkReaderConfig {
@@ -130,11 +115,13 @@ public:
         std::span<Gs3dPoint> output_points
     ) const;
 
+    // 超过上限时只保留统计，调用者可按有效点数直接重读到最终缓冲区。
     [[nodiscard]]
     CsvChunkBufferedPointResult parse_chunk_buffered_points(
         const std::filesystem::path& path,
         const CsvSniffResult& sniff,
-        const CsvByteChunk& chunk
+        const CsvByteChunk& chunk,
+        std::size_t max_points = std::numeric_limits<std::size_t>::max()
     ) const;
 
 private:

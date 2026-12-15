@@ -21,6 +21,11 @@ struct CsvSniffResult {
     std::uint64_t header_end_offset = 0;
 
     bool uses_crlf = false;
+
+    // 分块读取使用固定范围。提交结果前核对源文件，防止遗漏末尾追加的行。
+    std::uintmax_t source_bytes = 0;
+    std::filesystem::file_time_type source_modified{};
+    void verify_source(const std::filesystem::path& path) const;
 };
 
 class CsvSniffer {

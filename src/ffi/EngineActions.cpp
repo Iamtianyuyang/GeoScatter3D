@@ -1261,11 +1261,11 @@ bool register_query_actions(
                     if (!k.has_dataset()) return -3;
                     const auto& header = k.dataset_header();
                     const data::RegionRect rect{
-                        min_x - header.origin_x, max_x - header.origin_x,
-                        min_y - header.origin_y, max_y - header.origin_y
+                        min_x, max_x, min_y, max_y, header.origin_x, header.origin_y
                     };
                     from_file = !k.dataset_path().empty();
-                    has_points = data::compute_region_stats(k.loaded_points(), rect, stats);
+                    has_points = data::compute_region_stats(
+                        k.loaded_points(), rect, stats, &k.point_blocks());
                     return 0;
                 });
                 if (snapshot_rc != 0) {

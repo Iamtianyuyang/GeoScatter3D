@@ -11,6 +11,7 @@
 #include <string>
 #include <cstdint>
 #include <limits>
+#include <random>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -616,9 +617,9 @@ TEST_CASE("decimate_voxel keeps a flat hash table (source shape guard)") {
     /*
      * 定位被测源文件：__FILE__ 在不同生成器下可能是绝对或相对路径，
      * 所以从「测试文件自身」与「当前工作目录」两条链逐级向上找，
-     * 第一个能让 native/src/ffi/LodBuilder.cpp 存在的祖先目录就是仓库根。
+     * 第一个能让 src/ffi/LodBuilder.cpp 存在的祖先目录就是仓库根。
      */
-    const std::string rel = "native/src/ffi/LodBuilder.cpp";
+    const std::string rel = "src/ffi/LodBuilder.cpp";
     std_fs::path impl;
     for (std_fs::path base : {std_fs::path(__FILE__).parent_path(),
                               std_fs::current_path()}) {
@@ -692,4 +693,87 @@ TEST_CASE("decimate_voxel keeps a flat hash table (source shape guard)") {
     CHECK_FALSE(found_node_container);
     CHECK(has_flat_table);
     CHECK(has_slot_hash);
+}
+
+TEST_CASE("最小距离抽稀在负坐标、格边界和乱序点上与逐点参考一致", "[lod]") {
+    using gs3d::data::Gs3dPoint;
+    using gs3d::ffi::LodBuilder;
+    std::mt19937 random(721);
+    std::vector<Gs3dPoint> points;
+    for (int i = -16; i <= 16; ++i) {
+        const float x = static_cast<float>(i) * 0.5f;
+        for (auto p : {x, std::nextafter(x, -32.0f), std::nextafter(x, 32.0f)}) {
+            points.push_back({p, 0, 0, static_cast<float>(points.size())});
+        }
+    }
+    const auto sample = [&]() { return static_cast<float>(random() % 2001) * 0.005f - 5.0f; };
+    for (int i = 0; i < 900; ++i) {
+        points.push_back({sample(), sample(), sample(), static_cast<float>(points.size())});
+    }
+    constexpr auto high = std::numeric_limits<float>::max();
+    points.push_back({high, -high, 0, -1});
+    points.push_back({high, -high, 0, -2});
+    points.push_back({-high, high, 0, -3});
+    for (float radius : {0.04f, 0.5f, 0.7f, 1.0f, 2.25f}) {
+        CAPTURE(radius);
+        std::shuffle(points.begin(), points.end(), random);
+        std::vector<Gs3dPoint> expected;
+        for (const auto& p : points) {
+            const auto close = [&](const auto& other) {
+                const double x = static_cast<double>(p.x) - other.x;
+                const double y = static_cast<double>(p.y) - other.y;
+                const double z = static_cast<double>(p.z) - other.z;
+                return x*x + y*y + z*z < static_cast<double>(radius) * radius;
+            };
+            if (std::none_of(expected.begin(), expected.end(), close)) expected.push_back(p);
+        }
+        const auto actual = LodBuilder::dedupe_min_distance(points, radius);
+        REQUIRE(actual.size() == expected.size());
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            REQUIRE(actual[i].value == expected[i].value);
+        }
+    }
+    const auto finite = LodBuilder::decimate_voxel(points, 0.5f);
+    REQUIRE_FALSE(finite.empty());
+    for (const auto& p : finite) CHECK(std::isfinite(p.x));
+}
+
+TEST_CASE("层级重试耗尽时记录最后一次实际使用的体素边长", "[lod]") {
+    std::vector<gs3d::data::Gs3dPoint> points;
+    points.reserve(200000);
+    // 八段间距样本各自连续且互不重叠，整条测线存在大量重复观测。
+    for (int i = 0; i < 200000; ++i) {
+        points.push_back(make_point(static_cast<float>(i % 10240), 0, 0));
+    }
+    const auto chain = gs3d::ffi::LodBuilder::build(points, {});
+    REQUIRE(chain.estimated_spacing == 1.0f);
+    REQUIRE(chain.levels.size() == 1);
+    CHECK(chain.levels.front().points.size() == 10240);
+    CHECK(chain.levels.front().voxel_size == 0.25f);
+}
+
+TEST_CASE("体素坐标在单精度跨度溢出前完成分箱", "[lod]") {
+    const std::vector<gs3d::data::Gs3dPoint> points{
+        make_point(-3e38f, 0, 0), make_point(1e38f, 0, 0), make_point(3e38f, 0, 0)
+    };
+    const auto result = gs3d::ffi::LodBuilder::decimate_voxel(points, 1e38f);
+    REQUIRE(result.size() == points.size());
+    for (std::size_t i = 0; i < points.size(); ++i) CHECK(result[i].x == points[i].x);
+}
+
+TEST_CASE("规则稀疏点恰好填满初始表时保留点序和去重结果", "[lod]") {
+    std::vector<gs3d::data::Gs3dPoint> points;
+    constexpr std::size_t n = 512 * 512;
+    points.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        points.push_back({2.0f * static_cast<float>(i % 512),
+                          2.0f * static_cast<float>(i / 512), 0, static_cast<float>(i)});
+    }
+    // 末尾命中扩容前已写入的链。
+    points.back() = points.front();
+    const auto result = gs3d::ffi::LodBuilder::dedupe_min_distance(points, 1.0f);
+    REQUIRE(result.size() == n - 1);
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        if (result[i].value != static_cast<float>(i)) FAIL("扩容改变了点序");
+    }
 }

@@ -246,6 +246,10 @@ void preprocess_csv_input(
     gs3d::util::log::info() << "[PREPROCESS] written_points = "
               << convert_result.written_points
               << '\n';
+    if (convert_result.invalid_records > 0) {
+        gs3d::util::log::warning() << "[PREPROCESS] invalid_records = "
+                  << convert_result.invalid_records << '\n';
+    }
     gs3d::util::log::info() << "[TIME] preprocess.csv_convert_seconds = "
               << convert_timer.elapsed_seconds()
               << '\n';
@@ -253,7 +257,11 @@ void preprocess_csv_input(
         std::ostringstream detail;
         detail << "已转换 "
                << convert_result.written_points
-               << " 个点，正在构建显示层级与空间索引。";
+               << " 个点";
+        if (convert_result.invalid_records > 0) {
+            detail << "，跳过 " << convert_result.invalid_records << " 行无效数据";
+        }
+        detail << "，正在构建显示层级与空间索引。";
         report(
             0.58f,
             2,

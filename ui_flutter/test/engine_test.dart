@@ -36,9 +36,14 @@ void main() {
           }
         }
 
+        int renderedFrames() =>
+            (engine.diagnostics['viewport'] as Map)['frames_rendered'] as int;
         final initial = await pixels();
+        final beforeOrbit = renderedFrames();
+        expect(beforeOrbit, greaterThan(0));
         engine.cameraInput(rotDx: 80, rotDy: 20);
         expect(listEquals(initial, await pixels()), isFalse);
+        expect(renderedFrames(), greaterThan(beforeOrbit));
         engine.resetCamera();
         expect(listEquals(initial, await pixels()), isTrue);
         engine.resize(320, 240);

@@ -51,8 +51,19 @@ public:
             throw std::invalid_argument("ThreadPool: num_threads must be > 0");
         }
         workers_.reserve(num_threads);
-        for (std::size_t i = 0; i < num_threads; ++i) {
-            workers_.emplace_back([this] { worker_loop(); });
+        try {
+            for (std::size_t i = 0; i < num_threads; ++i) {
+                workers_.emplace_back([this] { worker_loop(); });
+            }
+        } catch (...) {
+            // 构造未完成时不会进入析构。先唤醒并回收已创建的线程，允许调用方降级。
+            {
+                std::lock_guard lock(mutex_);
+                shutdown_ = true;
+            }
+            cv_.notify_all();
+            join_workers();
+            throw;
         }
     }
 

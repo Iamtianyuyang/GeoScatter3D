@@ -1,7 +1,7 @@
 #include "ffi/HeadlessRenderKernel.hpp"
+#include "ffi/PointPick.hpp"
 
 #include "camera/CameraController.hpp"
-#include "camera/MouseRay.hpp"
 #include "data/Gs3dExporter.hpp"
 #include "preprocess/CsvToGs3dConverter.hpp"
 #include <tuple>
@@ -311,6 +311,7 @@ void HeadlessRenderKernel::destroy() noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     touch_scene();  // 改变输出的入口必须 +1：漏一个就是静止画面被永久跳过（见 can_skip_frame）
     destroy_gpu_resources();
+    point_blocks_ = {};
     dataset_ = {};
     has_dataset_ = false;
     dataset_display_name_.clear();
@@ -335,7 +336,7 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
         }
         // 用户可见身份：必须在**下面的 bundle 改写之前**取，否则所有 bundle 都会
         // 显示成 source.gs3d（丢掉用户选的目录名）。取名规则见 dataset_leaf_name。
-        const std::string display_name = dataset_leaf_name(fs_path);
+        std::string display_name = dataset_leaf_name(fs_path);
         // bundle 目录 → source.gs3d
         std::filesystem::path bundle_directory;
         if (std::filesystem::is_directory(fs_path)) {
@@ -364,15 +365,11 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
         if (loaded.header().version != data::GS3D_VERSION) {
             throw std::runtime_error("请使用 GS3D v2 重新生成数据");
         }
-        for (const auto& point : loaded.points()) {
-            if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
-                !std::isfinite(point.z) || !std::isfinite(point.value)) {
-                throw std::runtime_error("点数据含非有限数值");
-            }
-        }
+        data::PointBlockIndex pending_blocks(loaded.points());
 
         // 文件、瓦片头和索引必须同时通过验证，不能带着损坏的半包继续绘制。
         std::unique_ptr<data::Gs3dTileReader> reader;
+        core::TileIndexView pending_tiles;
         std::unique_ptr<app::TilePointCache> cache;
         if (!text) {
             const auto index = bundle_directory.empty()
@@ -388,6 +385,7 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
                 reader = std::make_unique<data::Gs3dTileReader>(
                     data::Gs3dTileReader::open(index, tiles, loaded.header()));
                 if (!reader->valid()) throw std::runtime_error("瓦片校验失败，请重建数据包");
+                pending_tiles = data::make_tile_index_view(*reader);
                 cache = std::make_unique<app::TilePointCache>(config_.tile_cpu_cache_bytes);
             }
         }
@@ -413,11 +411,13 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
                      estimated_spacing_, lod_build_ms_, lod_upload_ms_, lod_cpu_chain_reused_) = old_metrics;
             throw;
         }
+        // 新层级上传成功后再发布索引，回滚时旧点集与索引保持配对。
+        point_blocks_ = std::move(pending_blocks);
         reset_tiles_locked();
         if (reader) {
             tile_reader_ = std::move(reader);
             tile_cache_ = std::move(cache);
-            tile_index_view_ = data::make_tile_index_view(*tile_reader_);
+            tile_index_view_ = std::move(pending_tiles);
             render::TileSelectionConfig selection;
             selection.min_tile_pixel_size = config_.min_tile_pixel_size;
             selection.height_source = static_cast<std::uint32_t>(height_source_);
@@ -425,7 +425,7 @@ int HeadlessRenderKernel::load_dataset(const std::string& path) {
             tile_selection_.set_config(selection);
         }
         has_dataset_ = true;
-        dataset_display_name_ = display_name;
+        dataset_display_name_ = std::move(display_name);
         dataset_kind_ = "file";
         value_clip_enabled_ = 0;
         update_attribute_range_locked();
@@ -536,7 +536,9 @@ int HeadlessRenderKernel::generate_synthetic_grid(std::uint64_t point_count) {
     header.value_min = min_value;
     header.value_max = max_value;
 
+    data::PointBlockIndex blocks(points);
     dataset_ = gs3d::data::Gs3dDataset(header, std::move(points), "built-in://synthetic");
+    point_blocks_ = std::move(blocks);
     point_count_ = dataset_.point_count();
     has_dataset_ = true;
     return 0;
@@ -798,9 +800,10 @@ int HeadlessRenderKernel::rebuild_lod_locked(bool reuse_cpu_chain) {
             if (!read.stats.success || read.dataset.empty()) {
                 throw std::runtime_error("LOD 无效，请重建数据包");
             }
-            for (const auto& level : read.dataset.levels()) {
+            lod_chain_.reserve(read.dataset.level_count());
+            for (auto& level : std::move(read.dataset).take_levels()) {
                 LodLevel gpu_level;
-                gpu_level.points = level.points;
+                gpu_level.points = std::move(level.points);
                 gpu_level.voxel_size = level.voxel_size;
                 gpu_level.source_point_count = level.source_point_count;
                 lod_chain_.push_back(std::move(gpu_level));
@@ -910,6 +913,7 @@ void HeadlessRenderKernel::unload_dataset() noexcept {
     bundle_dir_.clear();
     dataset_path_.clear();
     has_frame_ = false;
+    point_blocks_ = {};
     dataset_ = {};
     has_dataset_ = false;
     dataset_display_name_.clear();
@@ -1462,8 +1466,8 @@ int HeadlessRenderKernel::present_frame() {
         vkCmdBeginRenderPass(
             present_command_, &pass, VK_SUBPASS_CONTENTS_INLINE);
 
-        // 合成顺序与离屏路径一致：coarsest 兜底 → 裁剪后的选中层 → 瓦片全精度。
-        if (lod_.level_count() > 1) {
+        // 选中层已是最粗层时不再重复提交同一份顶点，保留后续瓦片绘制。
+        if (drawn_level_ + 1 < lod_.level_count()) {
             const auto& coarsest = lod_.lowest_detail().gpu_cloud;
             if (!tile_clip_active_ ||
                 coarsest.point_count() != cloud.point_count()) {
@@ -1709,6 +1713,8 @@ int HeadlessRenderKernel::render_rgba(
         const VkDevice device = context_->device();
 
         update_push_from_camera();
+        // 先更新覆盖范围再选层，避免静止跳帧保留上一帧的底图精度。
+        update_tile_streaming_locked();
 
         // 命令池带 RESET_COMMAND_BUFFER_BIT：vkBeginCommandBuffer 隐式重置，
         // 命令缓冲跨帧复用，不再每帧分配/释放。
@@ -1724,16 +1730,14 @@ int HeadlessRenderKernel::render_rgba(
 
         /*
          * 合成顺序（与旧 Viewer 一致）：
-         *   1) 最粗一层兜底 —— 任何时刻不留空洞；
+         *   1) 选中层更细时以最粗一层兜底；
          *   2) 选中 LOD 层 —— 全套所需 tile 驻留时按 tile 并集包围盒裁剪，
          *      否则宁可重叠也不裁剪（避免出现洞）；
          *   3) 细尺度 tile —— 全精度原始点叠加在上面。
          */
-        update_tile_streaming_locked();
-
         framebuffer_.render(frame_command_, [&](VkCommandBuffer c) {
             const bool has_tiles = !tile_drawable_ids_.empty();
-            if (lod_.level_count() > 1) {
+            if (drawn_level_ + 1 < lod_.level_count()) {
                 const auto& coarsest = lod_.lowest_detail().gpu_cloud;
                 if (!tile_clip_active_ ||
                     coarsest.point_count() != cloud.point_count()) {
@@ -1943,40 +1947,26 @@ int HeadlessRenderKernel::pick_point(
     const auto& pts = dataset_.points();
     if (pts.empty()) return 0;
 
-    const gs3d::camera::Viewport vp{
-        config_.width == 0 ? 1u : config_.width,
-        config_.height == 0 ? 1u : config_.height,
+    const PointPickQuery query{
+        .mvp = camera_.view_projection_matrix(),
+        .width = static_cast<float>(std::max(1u, config_.width)),
+        .height = static_cast<float>(std::max(1u, config_.height)),
+        .screen_x = screen_x,
+        .screen_y = screen_y,
+        .tolerance = tolerance_px,
+        .height_offset = push_.height_offset,
+        .height_mult = height_mult_,
+        .value_height = height_source_ != 0,
+        .value_color = color_source_ != 0,
+        .filter = value_clip_enabled_ != 0,
+        .color_min = push_.color_min,
+        .color_range = push_.color_range,
+        .clip_min = push_.clip_min[3],
+        .clip_max = push_.clip_max[3]
     };
-    const auto mvp = camera_.view_projection_matrix();
-    const float tol = tolerance_px > 0.0f ? tolerance_px : 20.0f;
-    const float tol_sq = tol * tol;
-
-    float best_sq = tol_sq + 1.0f; // 必须严格落在容差圆内
-    std::size_t best_idx = pts.size();
-
-    for (std::size_t i = 0; i < pts.size(); ++i) {
-        const auto& p = pts[i];
-        const float color = color_source_ ? p.value : p.z;
-        const float normalized = (color - push_.color_min) / push_.color_range;
-        if (value_clip_enabled_ &&
-            (normalized < push_.clip_min[3] || normalized > push_.clip_max[3])) continue;
-        const float height = push_.height_offset + (height_source_ ? p.value : p.z) * height_mult_;
-        const auto sp = gs3d::camera::MouseRay::world_to_screen(
-            mvp, p.x, p.y, height,
-            static_cast<float>(vp.width), static_cast<float>(vp.height)
-        );
-        if (!sp.has_value()) continue;
-        const float dx = sp->x - screen_x;
-        const float dy = sp->y - screen_y;
-        const float dsq = dx * dx + dy * dy;
-        if (dsq <= tol_sq && dsq < best_sq) {
-            best_sq = dsq;
-            best_idx = i;
-        }
-    }
-
-    if (best_idx == pts.size()) return 0; // 未命中：容差圆内无点
-    const auto& hit = pts[static_cast<std::size_t>(best_idx)];
+    const auto selected = pick_source_point(pts, point_blocks_, query);
+    if (!selected) return 0;
+    const auto& hit = pts[*selected];
     out_point_xyzv[0] = hit.x;
     out_point_xyzv[1] = hit.y;
     out_point_xyzv[2] = hit.z;

@@ -198,18 +198,12 @@ Gs3dWriteResult Gs3dWriter::write_parallel(
         }));
     }
 
-    std::vector<gs3d::data::CsvChunkPointResult> chunk_results(
-        chunks.size()
-    );
-    for (auto& future : futures) {
-        auto result = future.get();
-        chunk_results[result.chunk_id] = std::move(result);
-    }
-
     Gs3dWriteResult summary;
     summary.expected_points = statistics.point_count;
 
-    for (const auto& chunk_result : chunk_results) {
+    // 超长行会跨过多个名义块。按任务提交次序写出，避免以稀疏编号访问数组。
+    for (auto& future : futures) {
+        const auto chunk_result = future.get();
         if (!chunk_result.points.empty()) {
             if (!gs3d::data::Gs3dFormat::write_points(
                     out,
@@ -225,6 +219,7 @@ Gs3dWriteResult Gs3dWriter::write_parallel(
         summary.invalid_records += chunk_result.invalid_records;
     }
 
+    sniff.verify_source(csv_path);
     if (summary.written_points != summary.expected_points) {
         throw std::runtime_error(
             "Gs3dWriter: written point count does not match statistics"

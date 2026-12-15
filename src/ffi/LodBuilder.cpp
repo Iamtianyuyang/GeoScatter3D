@@ -1,14 +1,14 @@
-#include <cstdlib>
 #include "ffi/LodBuilder.hpp"
 
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <limits>
-#include <unordered_map>
-#include <unordered_set>
+#include <stdexcept>
 
 namespace gs3d::ffi {
 
@@ -20,6 +20,9 @@ struct Bounds {
     float min_x = std::numeric_limits<float>::max();
     float min_y = std::numeric_limits<float>::max();
     float min_z = std::numeric_limits<float>::max();
+    float max_x = std::numeric_limits<float>::lowest();
+    float max_y = std::numeric_limits<float>::lowest();
+    float max_z = std::numeric_limits<float>::lowest();
     bool valid = false;
 };
 
@@ -33,6 +36,9 @@ Bounds compute_bounds(const std::vector<gs3d::data::Gs3dPoint>& points) {
         bounds.min_x = std::min(bounds.min_x, point.x);
         bounds.min_y = std::min(bounds.min_y, point.y);
         bounds.min_z = std::min(bounds.min_z, point.z);
+        bounds.max_x = std::max(bounds.max_x, point.x);
+        bounds.max_y = std::max(bounds.max_y, point.y);
+        bounds.max_z = std::max(bounds.max_z, point.z);
         bounds.valid = true;
     }
     return bounds;
@@ -45,47 +51,64 @@ Bounds compute_bounds(const std::vector<gs3d::data::Gs3dPoint>& points) {
  *
  * 锚点由调用方固定传入（而不是每次重算 bbox），是层间点阵对齐的前提。
  */
+inline std::uint64_t voxel_axis(float value, float anchor, float cell) {
+    constexpr std::uint64_t mask = (1ull << 21) - 1;
+    // 常规跨度沿用原来的单精度舍入；两端异号且跨度超过 float 时保留双精度。
+    const double span = static_cast<double>(value) - anchor;
+    const double delta = std::abs(span) <= std::numeric_limits<float>::max()
+        ? static_cast<double>(static_cast<float>(span)) : span;
+    const double index = delta / static_cast<double>(cell);
+    // 在转整数之前限幅，正区间截断与向下取整一致。
+    if (!(index > 0.0)) return 0;
+    if (index >= static_cast<double>(mask)) return mask;
+    return static_cast<std::uint64_t>(index);
+}
+
+// 同一锚点下，所有代表点都在源点包围盒内。每轴最多 2^21 格，乘积不会溢出。
+std::uint64_t max_voxel_count(const Bounds& b, float cell) {
+    return (voxel_axis(b.max_x, b.min_x, cell) + 1) *
+           (voxel_axis(b.max_y, b.min_y, cell) + 1) *
+           (voxel_axis(b.max_z, b.min_z, cell) + 1);
+}
+
 inline std::uint64_t voxel_key(
     float x, float y, float z,
     float cell,
     const VoxelGridOrigin& origin
 ) {
-    constexpr std::uint64_t kAxisMask = (1ull << 21) - 1;
-    // kAxisMask 会被 std::min 按引用使用（odr-use），lambda 必须显式捕获——
-    // MSVC 容忍缺捕获，clang 会直接报错（Android 构建曾因此失败）。
-    const auto axis_index = [cell, kAxisMask](float value, float anchor) {
-        const double index = std::floor(
-            static_cast<double>(value - anchor) / static_cast<double>(cell)
-        );
-        if (!(index > 0.0)) {
-            return std::uint64_t{0};
-        }
-        const auto clamped = static_cast<std::uint64_t>(index);
-        return std::min<std::uint64_t>(clamped, kAxisMask);
-    };
-    const std::uint64_t ix = axis_index(x, origin.x);
-    const std::uint64_t iy = axis_index(y, origin.y);
-    const std::uint64_t iz = axis_index(z, origin.z);
+    const auto ix = voxel_axis(x, origin.x, cell);
+    const auto iy = voxel_axis(y, origin.y, cell);
+    const auto iz = voxel_axis(z, origin.z, cell);
     return (ix << 42) | (iy << 21) | iz;
 }
 
-/*
- * 64 位混洗（murmur3 尾混）：把键的每一位都摊到低位上。
- *
- * 必要性：抽稀空间哈希的槽位取键的低位，而格键是「21 位/轴」打包的（低位全是
- * z 下标）。曲面数据的 z 高度分片极少，直接用打包键取低位会让几十万个点挤在
- * 极少数槽位里，线性探测退化成 O(n²)——宿主实测 25 万点要 17 s、100 万点直接
- * 跑不完。
- *
- * 槽位用「乘法散列取高位」（key × 黄金比常数，取乘积高位）而不是完整混洗：
- * 每个点要做 27 次槽位计算，一次乘法就能把三个轴的信息都摊到高位，
- * 而 murmur 尾混要 6 次运算；键本身仍原样存在表里做精确比较（无碰撞误判）。
- */
+// 取乘法散列的高位，使只分布在少数 Z 层上的曲面也能均匀利用槽位。
 constexpr std::uint64_t kGoldenRatio64 = 0x9E3779B97F4A7C15ull;
 
 inline std::size_t slot_of(std::uint64_t key, int slot_bits) {
-    return static_cast<std::size_t>(key * kGoldenRatio64) >>
-           (64 - slot_bits);
+    return static_cast<std::size_t>((key * kGoldenRatio64) >> (64 - slot_bits));
+}
+
+// 开放寻址数组只迁移键和源下标，点序、同格链与累加顺序保持不变。
+void grow_cell_table(std::vector<std::uint64_t>& keys, std::vector<std::uint32_t>& indices,
+                     int& slot_bits) {
+    constexpr auto empty = std::numeric_limits<std::uint32_t>::max();
+    if (keys.size() > keys.max_size() / 2) {
+        throw std::length_error("体素索引超过可寻址内存");
+    }
+    const auto size = keys.size() * 2;
+    std::vector<std::uint64_t> new_keys(size);
+    std::vector<std::uint32_t> new_indices(size, empty);
+    ++slot_bits;
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (indices[i] == empty) continue;
+        auto pos = slot_of(keys[i], slot_bits);
+        while (new_indices[pos] != empty) pos = (pos + 1) & (size - 1);
+        new_keys[pos] = keys[i];
+        new_indices[pos] = indices[i];
+    }
+    keys.swap(new_keys);
+    indices.swap(new_indices);
 }
 
 }  // namespace
@@ -101,40 +124,34 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::dedupe_min_distance(
     const double radius = static_cast<double>(min_distance);
     const double radius_sq = radius * radius;
 
-    /*
-     * 扁平空间哈希（开放寻址 + 每点同格链）。
-     *
-     * 不能用 unordered_map<key, vector<uint32_t>>：真机 10M 数据上这一步要
-     * 5.0 s（2.47M 代表点 × 27 格查找，每次查找都是节点分配 + 指针追逐，
-     * LOD 建链 1.42 s → 6.41 s）。扁平表把查找降成几次数组访问；只保留
-     * 同格链（next_of）而不开 vector，内存也从每个格一份分配变成两块大数组。
-     *
-     * 表大小取 2 的幂且 ≥ 点数（负载因子 ≲ 0.6，线性探测均摊 ~1.5 次）。
-     */
+    // 扁平空间哈希与同格链。槽数至少为点数，插入最后一个点前始终有空槽。
+    if (points.size() > std::numeric_limits<std::uint32_t>::max()) return points;
     std::size_t table_size = 1;
     int slot_bits = 0;
     while (table_size < points.size()) {
         table_size <<= 1;
         ++slot_bits;
     }
-    const std::size_t table_mask = table_size - 1;
+    std::size_t table_mask = table_size - 1;
+    std::size_t occupied = 0;
     // 坐标 → 格下标用乘法（每点 3 次）而不是除法：2.5M 代表点上差别可观。
     const double inverse_radius = 1.0 / radius;
     constexpr std::uint32_t kNoPoint = 0xFFFFFFFFu;
-    // 格键：21 位/轴 + 偏置（允许负下标）。坐标超出 ±100 万格时按位夹取到边界
-    // （与 voxel_key 同一取舍：宁可合并极端边界格，也不额外分配一套键类型）。
+    // 低 21 位相同的远处单元共享链，最终仍以双精度距离判定。
     const auto cell_key = [](std::int64_t ix, std::int64_t iy, std::int64_t iz) {
-        constexpr std::int64_t kBias = 1 << 20;
-        constexpr std::uint64_t kMask = (1ull << 21) - 1;
-        return ((static_cast<std::uint64_t>(ix + kBias) & kMask) << 42) |
-               ((static_cast<std::uint64_t>(iy + kBias) & kMask) << 21) |
-               (static_cast<std::uint64_t>(iz + kBias) & kMask);
+        constexpr std::uint64_t mask = (1ull << 21) - 1;
+        return ((static_cast<std::uint64_t>(ix) & mask) << 42) |
+               ((static_cast<std::uint64_t>(iy) & mask) << 21) |
+               (static_cast<std::uint64_t>(iz) & mask);
     };
-    const auto cell_of = [radius, inverse_radius](float value) {
-        static_cast<void>(radius);
-        return static_cast<std::int64_t>(
-            std::floor(static_cast<double>(value) * inverse_radius)
-        );
+    const auto cell_of = [inverse_radius](float value) {
+        const auto index = static_cast<double>(value) * inverse_radius;
+        // 极端跨度下相邻可表示浮点值已相距远大于半径，只有同值才可能相邻。
+        // 使用其位模式分组，避免将超出 int64 范围的浮点值直接转换为整数。
+        if (std::abs(index) >= 0x1p60) {
+            return static_cast<std::int64_t>(std::bit_cast<std::uint32_t>(value)) * 2;
+        }
+        return static_cast<std::int64_t>(std::floor(index));
     };
 
     std::vector<std::uint64_t> slot_key(table_size, 0);
@@ -153,12 +170,17 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::dedupe_min_distance(
         const std::int64_t iy = cell_of(point.y);
         const std::int64_t iz = cell_of(point.z);
 
+        // 半径为 r 时，可能命中的细格仅有 i-1、i、i+1。相邻两格合为一格后，
+        // 每轴只需查 (i-1) / 2 向下取整及其后一格，将 27 次查表减至 8 次。
+        // C++20 有符号右移向负无穷取整，负坐标与零点两侧遵循相同规则。
+        const auto x0 = (ix - 1) >> 1;
+        const auto y0 = (iy - 1) >> 1;
+        const auto z0 = (iz - 1) >> 1;
         bool too_close = false;
-        for (std::int64_t dx = -1; dx <= 1 && !too_close; ++dx) {
-            for (std::int64_t dy = -1; dy <= 1 && !too_close; ++dy) {
-                for (std::int64_t dz = -1; dz <= 1 && !too_close; ++dz) {
-                    const std::uint64_t key =
-                        cell_key(ix + dx, iy + dy, iz + dz);
+        for (auto x = x0; x <= x0 + 1 && !too_close; ++x) {
+            for (auto y = y0; y <= y0 + 1 && !too_close; ++y) {
+                for (auto z = z0; z <= z0 + 1 && !too_close; ++z) {
+                    const std::uint64_t key = cell_key(x, y, z);
                     std::size_t slot = slot_of(key, slot_bits);
                     while (slot_head[slot] != kNoPoint) {
                         if (slot_key[slot] == key) {
@@ -189,16 +211,23 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::dedupe_min_distance(
         if (too_close) {
             continue;
         }
-        const std::uint64_t key = cell_key(ix, iy, iz);
+        const std::uint64_t key = cell_key(ix >> 1, iy >> 1, iz >> 1);
         std::size_t slot = slot_of(key, slot_bits);
         while (slot_head[slot] != kNoPoint && slot_key[slot] != key) {
             slot = (slot + 1) & table_mask;
         }
+        if (slot_head[slot] == kNoPoint) ++occupied;
         slot_key[slot] = key;
         // 单层代表点规模在百万量级（10M 源数据 4:1 后 ≈ 250 万），uint32 足够。
         next_of.push_back(slot_head[slot]);
         slot_head[slot] = static_cast<std::uint32_t>(kept.size());
         kept.push_back(point);
+        // 规则稀疏输入可能每格都只有一个点，接近满表时探测成本会急剧上升。
+        if (occupied * 5ull > table_size * 4ull && kept.size() < points.size()) {
+            grow_cell_table(slot_key, slot_head, slot_bits);
+            table_size = slot_key.size();
+            table_mask = table_size - 1;
+        }
     }
     return kept;
 }
@@ -351,28 +380,6 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::decimate_voxel(
      * 远少于点数，10M 合成栅格只占 24%），但不触发不能靠运气：
      * 线性探测在负载 1.0 时会死循环。
      */
-    const auto rehash = [&]() {
-        std::vector<std::pair<std::uint64_t, std::uint32_t>> live;
-        live.reserve(output.size());
-        for (std::size_t i = 0; i < table_size; ++i) {
-            if (slot_index[i] != kNoIndex) {
-                live.emplace_back(slot_key[i], slot_index[i]);
-            }
-        }
-        ++slot_bits;
-        table_size = std::size_t{1} << slot_bits;
-        slot_key.assign(table_size, 0);
-        slot_index.assign(table_size, kNoIndex);
-        for (const auto& [key, index] : live) {
-            std::size_t pos = slot_of(key, slot_bits);
-            while (slot_index[pos] != kNoIndex) {
-                pos = (pos + 1) & (table_size - 1);
-            }
-            slot_key[pos] = key;
-            slot_index[pos] = index;
-        }
-    };
-
     for (const auto& point : points) {
         if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
             !std::isfinite(point.z)) {
@@ -401,7 +408,8 @@ std::vector<gs3d::data::Gs3dPoint> LodBuilder::decimate_voxel(
                 fresh.sz = static_cast<double>(point.z);
                 fresh.count = 1;
                 if ((output.size() * 10ull) >= (table_size * 7ull)) {
-                    rehash();
+                    grow_cell_table(slot_key, slot_index, slot_bits);
+                    table_size = slot_key.size();
                 }
                 break;
             }
@@ -480,9 +488,19 @@ LodChain LodBuilder::build(
         }
         // 体素边长按 2 的幂增长：level1=2×间距, level2=4×间距 …
         // 自纠正分支会用 voxel/=2 反推 effective_spacing，故层间比值恒为 2。
-        float voxel = effective_spacing * static_cast<float>(1u << (level + 1));
+        const auto scale = std::ldexp(1.0f, static_cast<int>(level + 1));
+        float voxel = effective_spacing * scale;
+        const auto floor_points = std::max<std::uint64_t>(config.min_points / 4, 1000);
         std::vector<gs3d::data::Gs3dPoint> decimated;
-        for (int attempt = 0; attempt < 4; ++attempt) {
+        constexpr int max_attempts = 4;
+        for (int attempt = 0; attempt < max_attempts; ++attempt) {
+            // 即便每个格子都有点也达不到下限时，直接重试下一档。最后一次始终实算。
+            const bool can_retry = attempt + 1 < max_attempts && voxel > effective_spacing;
+            if (can_retry && max_voxel_count(global_bounds, voxel) < floor_points) {
+                voxel *= 0.5f;
+                effective_spacing = voxel / scale;
+                continue;
+            }
             const auto t_dec0 = std::chrono::steady_clock::now();
             decimated = decimate_voxel(
                 *source, voxel, nullptr, chain.grid_origin
@@ -502,7 +520,8 @@ LodChain LodBuilder::build(
              *
              * 永远不会被绘制的层跳过抽稀（见 min_distance_max_points）。
              */
-            if (config.min_distance_factor > 0.0f &&
+            if ((!can_retry || decimated.size() >= floor_points) &&
+                config.min_distance_factor > 0.0f &&
                 (config.min_distance_max_points == 0 ||
                  static_cast<std::uint64_t>(decimated.size()) <=
                      config.min_distance_max_points)) {
@@ -522,17 +541,13 @@ LodChain LodBuilder::build(
              * 或数据分布不均匀），逐步减半体素边长重试，而不是直接把
              * 可用层跳过——否则链会断在“全量”与“几乎没有点”之间。
              */
-            const std::uint64_t floor_points =
-                std::max<std::uint64_t>(config.min_points / 4, 1000);
-            if (decimated.size() >= floor_points) {
-                break;
-            }
-            if (voxel <= effective_spacing) {
+            // 保留最后一次实际构建的边长，不能在退出重试时再减半。
+            if (decimated.size() >= floor_points || !can_retry) {
                 break;
             }
             voxel *= 0.5f;
             // 用纠正后的体素反推更可信的间距，保持后续层等比。
-            effective_spacing = voxel / static_cast<float>(1u << (level + 1));
+            effective_spacing = voxel / scale;
         }
         if (decimated.empty()) {
             break;

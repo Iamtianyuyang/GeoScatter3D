@@ -233,8 +233,6 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     _pickMarker = null;
     _pickedPoint = null;
     _regionStats = null;
-    _sourcePointCount = engine.sourcePointCount;
-    _pointCount = engine.drawnPointCount;
     _refreshDiagnosticsSnapshot(engine);
     _lastSequence = engine.frameSequence;
     final previous = _frame;
@@ -360,7 +358,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       setStateLike(() => _regionStats = const RegionStats.failed('范围必须为有限数字'));
       return;
     }
-    // 原生要两遍遍历所有源点，等候期间仍让界面线程处理动画与生命周期事件。
+    // 原生按块统计源点，等待期间让界面线程继续处理动画与生命周期事件。
     final outcome = await _withOperation('正在统计区域', (engine) async {
       return ActionOutcome.fromEnvelope(
         await engine.executeBackgroundAction('measure.region_stats', params),
@@ -401,7 +399,6 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   /// 原生渲染线程的帧耗时（毫秒）；与 UI 端解码/绘制解耦。
   @override
   double get renderTimeMs => _telemetry.renderTimeMs;
-  @override
   @override
   String? get gpuName => _gpuName;
 
@@ -520,13 +517,10 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
           throw StateError('样例点云加载失败: ${engine.lastError}');
         }
       }
-      _sourcePointCount = engine.sourcePointCount;
-      _pointCount = engine.drawnPointCount;
       _refreshDiagnosticsSnapshot(engine);
       for (var step = 0; step < kBenchZoomSteps; step++) {
         engine.cameraInput(scrollY: 3.0);
       }
-      _gpuName = _resolveGpuName(engine);
       _ready = true;
       _telemetry.start();
       // 必须订阅平台侧的 Surface 失效/恢复：不订阅就等于 Dart 永远以为纹理可用。
@@ -725,17 +719,6 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     engine.setViewScale(viewScale);
   }
 
-  /// 只回读原生给的名字；拿不到就返回 null，由界面明说「未回读」。
-  /// 旧实现在这里 return 'Vulkan GPU'，等于把我的猜测显示成设备事实。
-  String? _resolveGpuName(Gs3dEngine engine) {
-    final gpu = engine.diagnostics['gpu'];
-    if (gpu is Map) {
-      final name = gpu['name'];
-      if (name is String && name.isNotEmpty) return name;
-    }
-    return null;
-  }
-
   /// 平台层烟囱测试：ImageReader Surface → 引擎 present → 回读像素。
   Future<void> _runSurfaceSmokeTest(Gs3dEngine engine) async {
     try {
@@ -754,9 +737,9 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
 
   /// 调试行：把内核的选取状态压成一行可断言文本（Maestro 靠它判断
   /// 「瓦片该不该出现」与「底图为什么变密」）。
-  String _formatDebugStats(Object? lod) {
-    if (lod is! Map) return '';
-    int intOf(String key) => (lod[key] as num?)?.toInt() ?? 0;
+  String _formatDebugStats(Map? lod) {
+    if (lod == null) return '';
+    int intOf(String key) => _readCount(lod[key]) ?? 0;
     int boolOf(String key) => (lod[key] == true) ? 1 : 0;
     return 'cover=${boolOf('tile_cover_view')}'
         ' below=${intOf('tile_below_threshold')}'
@@ -765,20 +748,37 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         ' skipcov=${boolOf('tile_skipped_by_coverage')}'
         ' tile=${intOf('tile_resident')}/${intOf('tile_needed')}'
         ' lod=${intOf('level_index') + 1}/${intOf('level_count')}'
-        ' drawn=${intOf('drawn_points')}';
+        ' drawn=$_pointCount';
   }
 
-  /// 刷新只读诊断快照（≈1Hz）：检查器读 [diagnostics]，绝不在 `build()` 里
-  /// 碰 FFI（R1）。一次 JSON 同时得到 LOD 摘要与调试串，比三个 getter 各读一次便宜。
-  ///
-  /// 刻意不走 [ _applyDiagnostics]：回读通路的 fps / 帧耗时以本地出帧节拍为准，
-  /// 不能被诊断里的引擎值覆盖。
-  void _refreshDiagnosticsSnapshot(Gs3dEngine engine) {
+  static num? _readMetric(Object? value) =>
+      value is num && value.isFinite && value >= 0 ? value : null;
+
+  static int? _readCount(Object? value) {
+    final metric = _readMetric(value);
+    if (metric == null) return null;
+    final count = metric.toInt();
+    return count == metric ? count : null;
+  }
+
+  /// 两个点数 getter 与诊断都同步等待渲染线程。优先用同一份快照，
+  /// 旧引擎缺失或损坏的字段才单独回读，合法的 0 表示空场景或尚未绘制。
+  void _refreshDiagnosticsSnapshot(Gs3dEngine engine, {bool present = false}) {
     final snapshot = engine.diagnostics;
+    final rawLod = snapshot['lod'];
+    final lod = rawLod is Map ? rawLod : null;
+    _sourcePointCount =
+        _readCount(lod?['source_points']) ?? engine.sourcePointCount;
+    _pointCount = _readCount(lod?['drawn_points']) ?? engine.drawnPointCount;
+    _applyLodSummary(lod);
+    _debugStats = _formatDebugStats(lod);
     if (snapshot.isEmpty) return;
+    final gpu = snapshot['gpu'];
+    final name = gpu is Map ? gpu['name'] : null;
+    if (name is String && name.trim().isNotEmpty) _gpuName = name;
     _adoptDiagnostics(snapshot);
-    _applyLodSummary(snapshot);
-    _debugStats = _formatDebugStats(snapshot['lod']);
+    // RGBA 回读以本地出帧节拍为准，只有纹理通路使用引擎帧率。
+    if (present) _applyPresentTiming(snapshot);
   }
 
   /// 采纳一份新的诊断快照；**数据集身份变了**就让屏幕上的拾取标记失效。
@@ -806,43 +806,31 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         has(previous) != has(next);
   }
 
-  /// 从一份已取回的诊断 JSON 刷新遥测（present 模式下每 30 tick 调一次）。
-  void _applyDiagnostics(Map<String, dynamic> diagnostics) {
-    if (diagnostics.isEmpty) return;
-    // 整份快照缓存下来：检查器读 [diagnostics]，绝不在 build() 里调 FFI（R1）。
-    _adoptDiagnostics(diagnostics);
-    _applyLodSummary(diagnostics);
-    _debugStats = _formatDebugStats(diagnostics['lod']);
-    final lod = diagnostics['lod'];
-    if (lod is Map) {
-      _pointCount = (lod['drawn_points'] as num?)?.toInt() ?? _pointCount;
-      _sourcePointCount =
-          (lod['source_points'] as num?)?.toInt() ?? _sourcePointCount;
-    }
-    final fps = (diagnostics['fps'] as num?)?.toDouble() ?? 0;
-    final frameMs = (diagnostics['frame_time_ms'] as num?)?.toDouble() ?? 0;
+  void _applyPresentTiming(Map<String, dynamic> diagnostics) {
+    final viewport = diagnostics['viewport'];
+    final rendered = viewport is Map
+        ? _readCount(viewport['frames_rendered'])
+        : null;
     _telemetry.applyEngineDiagnostics(
-      fps: fps,
-      nativeFrameTimeMs: frameMs,
-      // 静止跳帧后引擎不再出帧，frame_sequence 就是"有没有真的出帧"的证据；
-      // 只靠 fps 字段无法区分"没数据"和"确实 0 帧"。
-      frameSequence: (diagnostics['frame_sequence'] as num?)?.toInt(),
+      fps: _readMetric(diagnostics['fps'])?.toDouble(),
+      nativeFrameTimeMs: _readMetric(diagnostics['frame_time_ms'])?.toDouble(),
+      // 纹理直呈时 RGBA 回读序号不再增长，仅兼容旧引擎时使用。
+      frameSequence: rendered ?? _readCount(diagnostics['frame_sequence']),
     );
   }
 
-  void _applyLodSummary(Map diagnostics) {
-    final lod = diagnostics['lod'];
-    if (lod is! Map) {
+  void _applyLodSummary(Map? lod) {
+    if (lod == null) {
       _lodSummary = '';
       return;
     }
-    final source = (lod['source_points'] as num?)?.toInt() ?? 0;
-    final drawn = (lod['drawn_points'] as num?)?.toInt() ?? 0;
-    final tilePoints = (lod['tile_drawn_points'] as num?)?.toInt() ?? 0;
-    final tilesResident = (lod['tile_resident'] as num?)?.toInt() ?? 0;
-    final tilesNeeded = (lod['tile_needed'] as num?)?.toInt() ?? 0;
-    final level = (lod['level_index'] as num?)?.toInt() ?? 0;
-    final levels = (lod['level_count'] as num?)?.toInt() ?? 1;
+    final source = _sourcePointCount;
+    final drawn = _pointCount;
+    final tilePoints = _readCount(lod['tile_drawn_points']) ?? 0;
+    final tilesResident = _readCount(lod['tile_resident']) ?? 0;
+    final tilesNeeded = _readCount(lod['tile_needed']) ?? 0;
+    final level = _readCount(lod['level_index']) ?? 0;
+    final levels = _readCount(lod['level_count']) ?? 1;
 
     // 细尺度 tile 生效时：显示“全精度瓦片点数 + 驻留/需求”。
     if (tilesNeeded > 0) {
@@ -866,8 +854,8 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
 
   /// 建链 + 上传耗时（大数据的加载成本）；小数据不展示。
   static String _formatLoadCost(Map lod) {
-    final buildMs = (lod['build_ms'] as num?)?.toDouble() ?? 0;
-    final uploadMs = (lod['upload_ms'] as num?)?.toDouble() ?? 0;
+    final buildMs = _readMetric(lod['build_ms']) ?? 0;
+    final uploadMs = _readMetric(lod['upload_ms']) ?? 0;
     final totalMs = buildMs + uploadMs;
     if (totalMs < 300) return '';
     return ' · 加载 ${(totalMs / 1000).toStringAsFixed(1)}s';
@@ -969,9 +957,13 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
           await _resizePresentSurface(width, height, pixelRatio);
           if (!ready || _paused) return;
         }
+        // 同一渲染队列按序执行。先读已完成帧，避免同步诊断等待刚入队的 present。
+        final refresh = _telemetry.onPresentTick();
+        if (refresh) _refreshDiagnosticsSnapshot(_engine!, present: true);
         _engine!.requestFrame();
-        if (_telemetry.onPresentTick()) {
-          _refreshPresentTelemetry();
+        if (refresh) {
+          _frameNumber++;
+          notifyListeners();
         }
         return;
       }
@@ -1021,8 +1013,6 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       _frameNumber++;
       // LOD 层随视口/预算变化：每 30 帧刷新一次规模读数（避免每帧 JSON 开销）。
       if (previous == null || _frameNumber % 30 == 0) {
-        _pointCount = _engine!.drawnPointCount;
-        _sourcePointCount = _engine!.sourcePointCount;
         _refreshDiagnosticsSnapshot(_engine!);
       }
       // 每帧刷新界面读数。曾试过把它拆成"帧通道 + 节流状态通道"（F3），
@@ -1037,16 +1027,6 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     } finally {
       _rendering = false;
     }
-  }
-
-  /// present 模式下的遥测刷新：一次诊断读取同时得到 fps / 帧耗时 / 绘制点数
-  /// 与 LOD 摘要；只在真正变化时才 notifyListeners（纹理层不需要重建）。
-  void _refreshPresentTelemetry() {
-    final engine = _engine;
-    if (engine == null || _disposed) return;
-    _applyDiagnostics(engine.diagnostics);
-    _frameNumber++;
-    notifyListeners();
   }
 
   /// 视口尺寸变化（旋转/分屏）：纹理 Surface 与交换链需要一起改。

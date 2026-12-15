@@ -9,6 +9,7 @@
 #include "data/Gs3dLodDataset.hpp"
 #include "data/Gs3dLodReader.hpp"
 #include "data/Gs3dTileReader.hpp"
+#include "data/PointBlockIndex.hpp"
 #include "ffi/LodBuilder.hpp"
 #include "render/OffscreenFramebuffer.hpp"
 #include "render/PointCloudGpu.hpp"
@@ -440,11 +441,13 @@ public:
         return has_dataset_ ? std::string(dataset_kind_) : std::string();
     }
 
-    /// 已加载（可能有预算截断）的点集只读视图；合成/示例数据集没有源文件，
-    /// 分析动作据此退化为在内存点集上统计。
+    /// 只读源点及其分块边界与绘制预算无关。由同一次渲染线程任务读取。
     [[nodiscard]] const data::Gs3dHeader& dataset_header() const noexcept { return dataset_.header(); }
     [[nodiscard]] std::span<const data::Gs3dPoint> loaded_points() const noexcept {
         return dataset_.points();
+    }
+    [[nodiscard]] const data::PointBlockIndex& point_blocks() const noexcept {
+        return point_blocks_;
     }
 
     /// 活动 GPU 与 Profile 诊断（供 ABI 曝光，不泄露 Vulkan 句柄）。
@@ -563,6 +566,7 @@ private:
     gs3d::render::PointPushConstants push_{};
 
     gs3d::data::Gs3dDataset dataset_;
+    data::PointBlockIndex point_blocks_;
     bool has_dataset_ = false;
     std::uint64_t point_count_ = 0;
 

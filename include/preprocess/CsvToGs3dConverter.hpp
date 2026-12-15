@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <utility>
 
 namespace gs3d::preprocess {
 
@@ -16,12 +17,17 @@ struct CsvConvertResult {
     std::uint64_t output_file_size = 0;
 };
 
-// 两遍读取分别计算坐标原点并转换数据。查看模式保留在内存，预处理模式写入 v2 文件。
+// 先计算双精度原点，再重定位坐标。小文件缓存原始点，大文件按块重读。
 class CsvToGs3dConverter {
 public:
+    // 工作台直接打开文本时使用较细的任务粒度，调用方显式传入的规划参数优先。
     explicit CsvToGs3dConverter(
         gs3d::data::CsvReadConfig config = {},
-        gs3d::data::CsvChunkPlanConfig chunk_plan_config = {}
+        gs3d::data::CsvChunkPlanConfig chunk_plan_config = {
+            .target_chunk_bytes = 2ull * 1024 * 1024,
+            .num_threads = 0,
+            .min_parallel_file_bytes = 4ull * 1024 * 1024
+        }
     );
 
     // Returns {CsvConvertResult, Gs3dDataset}.
@@ -44,21 +50,6 @@ private:
     std::pair<CsvConvertResult, gs3d::data::Gs3dDataset> convert_impl(
         const std::filesystem::path& csv_path,
         const std::filesystem::path& gs3d_path
-    ) const;
-
-    [[nodiscard]]
-    std::pair<CsvConvertResult, gs3d::data::Gs3dDataset> convert_sequential(
-        const std::filesystem::path& csv_path,
-        const std::filesystem::path& gs3d_path
-    ) const;
-
-    // Parallel convert with pre-computed sniff/chunks to avoid double I/O.
-    [[nodiscard]]
-    std::pair<CsvConvertResult, gs3d::data::Gs3dDataset> convert_parallel(
-        const std::filesystem::path& csv_path,
-        const std::filesystem::path& gs3d_path,
-        const gs3d::data::CsvSniffResult& sniff,
-        const std::vector<gs3d::data::CsvByteChunk>& chunks
     ) const;
 };
 

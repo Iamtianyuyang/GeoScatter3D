@@ -1,8 +1,48 @@
 #include "data/CsvChunkUtils.hpp"
 
-#include <filesystem>
+#include <algorithm>
+#include <array>
+#include <stdexcept>
+#include <string_view>
 
 namespace gs3d::data {
+namespace {
+
+std::uint64_t scan_record_end(
+    std::ifstream& file,
+    std::uint64_t offset,
+    std::uint64_t total_size
+) {
+    file.clear();
+    if (!file.seekg(static_cast<std::streamoff>(offset))) {
+        throw std::runtime_error("CsvChunkUtils: failed to seek to record");
+    }
+
+    // 常规数值行只需很短的预读，长行再分块查找换行符，空间与行长无关。
+    std::array<char, 16 * 1024> buffer;
+    std::size_t window = 128;
+    while (offset < total_size) {
+        const auto count = static_cast<std::size_t>(
+            std::min<std::uint64_t>(total_size - offset, window));
+        if (!file.read(buffer.data(), static_cast<std::streamsize>(count))) {
+            throw std::runtime_error("CsvChunkUtils: incomplete record read");
+        }
+        const auto newline = std::string_view(buffer.data(), count).find('\n');
+        if (newline != std::string_view::npos) {
+            const auto next = offset + newline + 1;
+            // 工具调用方可以从当前流位置继续读取下一行。
+            if (newline + 1 != count && !file.seekg(static_cast<std::streamoff>(next))) {
+                throw std::runtime_error("CsvChunkUtils: failed to seek past record");
+            }
+            return next;
+        }
+        offset += count;
+        window = buffer.size();
+    }
+    return total_size;
+}
+
+} // namespace
 
 std::uint64_t file_size(std::ifstream& file) {
     const auto current = file.tellg();
@@ -25,31 +65,8 @@ std::uint64_t align_to_next_record_begin(
         return offset;
     }
 
-    file.clear();
-    file.seekg(static_cast<std::streamoff>(offset - 1));
-
-    char prev = '\0';
-    file.get(prev);
-    if (prev == '\n') {
-        file.clear();
-        return offset;
-    }
-
-    file.clear();
-    file.seekg(static_cast<std::streamoff>(offset));
-
-    char ch = '\0';
-    while (file.get(ch)) {
-        if (ch == '\n') {
-            const auto pos = file.tellg();
-            return pos >= 0
-                ? static_cast<std::uint64_t>(pos)
-                : total_size;
-        }
-    }
-
-    file.clear();
-    return total_size;
+    // 把前一字节纳入扫描，已在行首的偏移不应再跳过整行。
+    return scan_record_end(file, offset - 1, total_size);
 }
 
 std::uint64_t extend_to_record_end(
@@ -61,21 +78,7 @@ std::uint64_t extend_to_record_end(
         return total_size;
     }
 
-    file.clear();
-    file.seekg(static_cast<std::streamoff>(offset));
-
-    char ch = '\0';
-    while (file.get(ch)) {
-        if (ch == '\n') {
-            const auto pos = file.tellg();
-            return pos >= 0
-                ? static_cast<std::uint64_t>(pos)
-                : total_size;
-        }
-    }
-
-    file.clear();
-    return total_size;
+    return scan_record_end(file, offset, total_size);
 }
 
 bool read_line_at_current_position(
