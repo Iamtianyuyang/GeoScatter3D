@@ -212,6 +212,18 @@ PASSED (0 failures)
 录制代码、顺带做了主机拷贝；现在渲染直接拷进共享纹理，与渲染录在同一条命令
 缓冲里，只提交一次）。
 
+**判定逻辑已单元化（新增 5 条用例）**
+
+零拷贝这条通路的三个失败都**不报错**，只表现为黑屏 / 画面停在第一帧 / 红蓝
+对调——而本环境启动不了 GUI，靠眼睛发现不了。因此把「描述符怎么填」「什么
+时候必须标记」「重建前必须解绑」从 Flutter 类型里剥出来，抽成
+`ui_flutter/windows/runner/zero_copy_controller.{h,cpp}`（不依赖 Flutter），
+runner 侧只剩字段搬运。
+
+`tests/ZeroCopyControllerTests.cpp`（CTest：`GeoScatter3D.ZeroCopyController`，
+29 断言）钉住：句柄原样透传、宽高、**格式必须是 BGRA**、每帧标记、重建前解绑、
+非法输入不触达平台层、注册失败后不留「看起来已附着」的假象。
+
 **仍未验证的部分**
 
 - 宿主半段**只有编译级证据**：本环境无法启动 GUI 进程，所以「纹理注册成功、

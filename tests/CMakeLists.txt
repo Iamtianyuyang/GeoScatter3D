@@ -700,3 +700,22 @@ endforeach()
 add_executable(GeoScatter3DMcpFacadeTests McpFacadeTests.cpp)
 target_link_libraries(GeoScatter3DMcpFacadeTests PRIVATE gs3d_mcp_core Catch2::Catch2WithMain)
 add_test(NAME GeoScatter3D.McpFacade COMMAND GeoScatter3DMcpFacadeTests)
+
+# 零拷贝外部纹理的控制器判定逻辑。它刻意**不依赖 Flutter 类型**
+# （见 ui_flutter/windows/runner/zero_copy_controller.h），因此可以进常规
+# 测试套件，在任何平台上跑——本环境启动不了 GUI 进程，人眼验证做不到，
+# 这条用例至少把「描述符字段 / 每帧标记 / 重建前解绑」三处静默失败钉住。
+add_executable(GeoScatter3DZeroCopyControllerTests
+    ZeroCopyControllerTests.cpp
+    ${PROJECT_SOURCE_DIR}/ui_flutter/windows/runner/zero_copy_controller.cpp
+)
+target_include_directories(GeoScatter3DZeroCopyControllerTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/ui_flutter/windows/runner
+)
+target_link_libraries(GeoScatter3DZeroCopyControllerTests PRIVATE
+    Catch2::Catch2WithMain
+)
+add_test(
+    NAME GeoScatter3D.ZeroCopyController
+    COMMAND GeoScatter3DZeroCopyControllerTests
+)

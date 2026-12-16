@@ -23,7 +23,7 @@ int64_t GetInt(const flutter::EncodableMap& args, const char* key) {
 
 ZeroCopyTexture::ZeroCopyTexture(flutter::PluginRegistrarWindows* registrar,
                                  flutter::BinaryMessenger* messenger)
-    : registrar_(registrar->texture_registrar()) {
+    : registrar_(registrar->texture_registrar()), controller_(this) {
   channel_ = std::make_unique<flutter::MethodChannel<Value>>(
       messenger, "com.geoscatter3d.ui_flutter/surface",
       &flutter::StandardMethodCodec::GetInstance());
@@ -38,17 +38,47 @@ ZeroCopyTexture::~ZeroCopyTexture() {
   if (channel_) {
     channel_->SetMethodCallHandler(nullptr);
   }
-  Detach();
+  // 先解绑纹理再销毁 variant：合成器可能还在用回调取描述符。
+  controller_.Detach();
+  texture_.reset();
 }
 
-void ZeroCopyTexture::Detach() {
-  if (texture_id_ < 0) {
-    return;
+std::int64_t ZeroCopyTexture::Register(
+    const gs3d::runner::SurfaceDescriptor& descriptor) {
+  /*
+   * 描述符只需构造一次：句柄在引擎侧的生命周期内保持有效，Flutter 每次
+   * 合成时来取描述符，返回同一个指针即可。
+   */
+  descriptor_ = {};
+  descriptor_.struct_size = sizeof(descriptor_);
+  descriptor_.handle = descriptor.handle;
+  descriptor_.width = descriptor.width;
+  descriptor_.height = descriptor.height;
+  descriptor_.visible_width = descriptor.width;
+  descriptor_.visible_height = descriptor.height;
+  descriptor_.format =
+      descriptor.format == gs3d::runner::SurfacePixelFormat::Rgba8888
+          ? kFlutterDesktopPixelFormatRGBA8888
+          : kFlutterDesktopPixelFormatBGRA8888;
+  descriptor_.release_callback = nullptr;
+  descriptor_.release_context = nullptr;
+
+  texture_ = std::make_unique<flutter::TextureVariant>(flutter::GpuSurfaceTexture(
+      kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
+      [this](size_t /*width*/, size_t /*height*/) { return &descriptor_; }));
+  return registrar_->RegisterTexture(texture_.get());
+}
+
+bool ZeroCopyTexture::MarkFrame(std::int64_t texture_id) {
+  if (texture_id < 0) {
+    return false;
   }
-  const int64_t id = texture_id_;
-  texture_id_ = -1;
-  // 异步解绑：回调里不释放 texture_，它由本对象持有到析构。
-  registrar_->UnregisterTexture(id, []() {});
+  return registrar_->MarkTextureFrameAvailable(texture_id);
+}
+
+void ZeroCopyTexture::Unregister(std::int64_t texture_id) {
+  // 异步解绑：回调里不释放 texture_，它由本对象持有到下一次 Register 或析构。
+  registrar_->UnregisterTexture(texture_id, []() {});
 }
 
 void ZeroCopyTexture::HandleMethodCall(
@@ -71,63 +101,28 @@ void ZeroCopyTexture::HandleMethodCall(
       return;
     }
 
-    // 重建前先解绑旧的：尺寸/句柄都换了，旧纹理不能复用。
-    Detach();
-
-    /*
-     * 描述符只需构造一次：句柄在引擎侧的生命周期内保持有效，Flutter 每次
-     * 合成时来取描述符，返回同一个指针即可。
-     *
-     * format 固定 BGRA8888：引擎侧的导出图像格式就是 VK_FORMAT_B8G8R8A8_UNORM
-     * （见 ExternalPresentTarget::create 的调用方），两侧必须一致，否则颜色通道
-     * 会互换。
-     */
-    descriptor_ = {};
-    descriptor_.struct_size = sizeof(descriptor_);
-    descriptor_.handle = reinterpret_cast<void*>(static_cast<uintptr_t>(handle));
-    descriptor_.width = static_cast<size_t>(width);
-    descriptor_.height = static_cast<size_t>(height);
-    descriptor_.visible_width = descriptor_.width;
-    descriptor_.visible_height = descriptor_.height;
-    descriptor_.format = kFlutterDesktopPixelFormatBGRA8888;
-    descriptor_.release_callback = nullptr;
-    descriptor_.release_context = nullptr;
-
-    texture_ = std::make_unique<flutter::TextureVariant>(
-        flutter::GpuSurfaceTexture(
-            kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
-            [this](size_t /*width*/, size_t /*height*/) { return &descriptor_; }));
-
-    texture_id_ = registrar_->RegisterTexture(texture_.get());
-    if (texture_id_ < 0) {
-      texture_.reset();
-      result->Error("register_failed", "RegisterTexture returned a negative id");
+    const std::int64_t texture_id = controller_.Attach(
+        reinterpret_cast<void*>(static_cast<uintptr_t>(handle)),
+        static_cast<size_t>(width), static_cast<size_t>(height));
+    if (texture_id < 0) {
+      result->Error("register_failed", "RegisterTexture rejected the surface");
       return;
     }
     result->Success(Value(flutter::EncodableMap{
-        {Value("textureId"), Value(texture_id_),
-         },
+        {Value("textureId"), Value(texture_id)},
     }));
     return;
   }
 
   if (method == "detach") {
-    Detach();
+    controller_.Detach();
     result->Success();
     return;
   }
 
   if (method == "markFrame") {
-    /*
-     * 每帧一次：告诉合成器共享纹理有新内容。不标记的话画面会永远停在第一帧
-     * ——这是 Window 外部纹理与 Android SurfaceProducer 最大的行为差异。
-     */
-    if (texture_id_ < 0) {
-      result->Error("no_texture", "markFrame before attach");
-      return;
-    }
-    if (!registrar_->MarkTextureFrameAvailable(texture_id_)) {
-      result->Error("mark_failed", "MarkTextureFrameAvailable failed");
+    if (!controller_.MarkFrame()) {
+      result->Error("no_texture", "markFrame before a successful attach");
       return;
     }
     result->Success();

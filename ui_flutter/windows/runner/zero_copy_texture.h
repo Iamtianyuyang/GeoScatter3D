@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <memory>
 
+#include "zero_copy_controller.h"
+
 /*
  * 把引擎导出的 DXGI 共享句柄注册成 Flutter 外部纹理（Windows 零拷贝呈现）。
  *
@@ -27,33 +29,39 @@
  * 未启用时本对象只是挂了个通道处理器，从不注册纹理；即使注册失败，
  * Dart 侧也会退回 RGBA 回读——这条通路失败不能影响可用性。
  *
- * 同步：`attach` 时引擎侧必须已经 vkWaitForFences 等 GPU 完成（引擎的
- * external_present_copy 内部做了），否则 Flutter 会读到半帧。句柄所有权在
- * 引擎的 ExternalPresentTarget 里，本类只借用，不关闭。
+ * 本类只做两件事：把通道参数翻译成 [gs3d::runner::ZeroCopyController] 的
+ * 调用，以及把它的 [gs3d::runner::SurfaceDescriptor] 翻译成 Flutter 的
+ * `FlutterDesktopGpuSurfaceDescriptor`。**所有判定逻辑都在控制器里**
+ * （有单元测试），这里只剩字段搬运。
  */
-class ZeroCopyTexture {
+class ZeroCopyTexture final : public gs3d::runner::SurfaceRegistrar {
  public:
   ZeroCopyTexture(flutter::PluginRegistrarWindows* registrar,
                   flutter::BinaryMessenger* messenger);
-  ~ZeroCopyTexture();
+  ~ZeroCopyTexture() override;
 
   ZeroCopyTexture(const ZeroCopyTexture&) = delete;
   ZeroCopyTexture& operator=(const ZeroCopyTexture&) = delete;
+
+  // gs3d::runner::SurfaceRegistrar
+  std::int64_t Register(
+      const gs3d::runner::SurfaceDescriptor& descriptor) override;
+  bool MarkFrame(std::int64_t texture_id) override;
+  void Unregister(std::int64_t texture_id) override;
 
  private:
   using Value = flutter::EncodableValue;
 
   void HandleMethodCall(const flutter::MethodCall<Value>& call,
                         std::unique_ptr<flutter::MethodResult<Value>> result);
-  void Detach();
 
   flutter::TextureRegistrar* registrar_ = nullptr;
   std::unique_ptr<flutter::MethodChannel<Value>> channel_;
-  std::unique_ptr<flutter::TextureVariant> texture_;
   // TextureRegistrar 只认 TextureVariant（std::variant），GpuSurfaceTexture
-  // 必须装在里面注册。
+  // 必须装在里面注册；它不持有所有权，所以本类要保住。
+  std::unique_ptr<flutter::TextureVariant> texture_;
   FlutterDesktopGpuSurfaceDescriptor descriptor_{};
-  int64_t texture_id_ = -1;
+  gs3d::runner::ZeroCopyController controller_;
 };
 
 #endif  // RUNNER_ZERO_COPY_TEXTURE_H_
