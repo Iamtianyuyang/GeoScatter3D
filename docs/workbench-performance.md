@@ -149,12 +149,23 @@ MSVC 的 `from_chars` 解析一个 double 要 47 ns，每点 4 个数就是 187 
 
 ## 交互路径的每帧成本（实测）
 
-端到端探针新增一项：稳态下 `render_frame_sync` + `read_frame_rgba` 的整段耗时。每帧都动相机强制重画，前 80 帧预热，240 个样本。
+分两段测，合起来才是前台每帧真正付的钱。
+
+**原生侧**（`render_frame_sync` + `read_frame_rgba`，录制 + 提交 + 等 GPU + 回读到 staging）：每帧都动相机强制重画，前 80 帧预热，240 个样本。
 
 | 场景 | 中位数 | P95 |
 |---|---:|---:|
 | 800×600 / 20 万点合成 | 0.340 ms | 0.498 ms |
 | **1196×591 / 100 万点 + 瓦片**（生产规模） | **0.606 ms** | **0.788 ms** |
+
+**Dart 侧**（`decodeImageFromPixels`：像素拷进 `ImmutableBuffer` → 解码 → `ui.Image` 就绪，不含合成器上屏）。1196×591 RGBA（2.8 MB）、预热 10 帧、采样 60 次，见 `ui_flutter/test/frame_decode_cost_test.dart`：
+
+| 指标 | 值 |
+|---|---:|
+| 中位数 | **0.427 ms** |
+| P95 | **1.707 ms** |
+
+**合计约 1.0 ms/帧，占 60 Hz 预算的 6%。**
 
 复现：
 
@@ -162,12 +173,13 @@ MSVC 的 `from_chars` 解析一个 double 要 47 ns，每点 4 个数就是 187 
 $env:GS3D_PROBE_SIZE = "1196x591"
 $env:GS3D_PROBE_BUNDLE = (Resolve-Path tmp/bench-bundle-1m).Path
 & ./tmp/build-win/src/Release/gs3d_ffi_probe.exe
+
+cd ui_flutter; flutter test --no-pub test/frame_decode_cost_test.dart
 ```
 
-这推翻了一个此前的判断：**回读通路从来不是「不流畅」的主因**。60 Hz 的预算是 16.7 ms，生产规模下 0.6 ms 只占 3.6%。真正的原因是**延迟**（旧实现「本帧请求、下帧才读」白送 1–2 个垂直同步）和**缺动效**（松手即停、无惯性），两者都已修。
+这推翻了一个此前的判断：**回读通路从来不是「不流畅」的主因**。真正的原因是**延迟**（旧实现「本帧请求、下帧才读」白送 1–2 个垂直同步）和**缺动效**（松手即停、无惯性），两者都已修。
 
-注意探针只量**原生侧**（录制 + 提交 + 等 GPU + 回读）。Dart 侧的 `decodeImageFromPixels` 与合成不在内，也没有被单独测过——那部分是零拷贝通路能省下的另一半，但数值未知。
-
+注意两段口径不同：原生侧是 Release 原生二进制，Dart 侧跑在 `flutter_tester` 的软件光栅器里，绝对值低于真机。但「量级」判断成立——两者相加仍在 60 Hz 预算的个位数百分比。
 ## Windows 零拷贝呈现：能力探测
 
 `gs3d_engine_present_capabilities` 返回驱动对 Vulkan↔D3D11 互操作的支持情况（扩展名用字面量，避免 `VK_USE_PLATFORM_WIN32_KHR` 污染内核编译单元）：

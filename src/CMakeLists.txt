@@ -22,6 +22,20 @@ if(WIN32)
 endif()
 add_executable(gs3d_bench_bundle ${PROJECT_SOURCE_DIR}/tools/gs3d_bench_bundle.cpp)
 target_link_libraries(gs3d_bench_bundle PRIVATE gs3d_preprocess)
+if(NOT ANDROID)
+    # 纯 CPU 性能基准（CSV 解析 / LOD 建链 / 区域统计）。不需要 GPU，
+    # 因此可以在任何机器上复现基线；跨机器不可比，同机前后对比才是判据。
+    add_executable(gs3d_perf_bench ${PROJECT_SOURCE_DIR}/tools/gs3d_perf_bench.cpp)
+    # 基准要单独给 parse_csv_number 计时，而它在 src/data/CsvNumber.hpp
+    # （模块私有头）。只有这个测量工具能看到 src/，生产目标不受影响。
+    target_include_directories(gs3d_perf_bench PRIVATE ${PROJECT_SOURCE_DIR}/include
+                                                       ${PROJECT_SOURCE_DIR}/src)
+    target_link_libraries(gs3d_perf_bench PRIVATE
+        gs3d_engine_core
+        gs3d_preprocess
+        gs3d_data
+    )
+endif()
 if(WIN32)
     # 端到端探针：动态加载 gs3d_ffi.dll，验证「真实 Vulkan + 真实回读」下的
     # 同步出帧契约与相机惯性。单测和 Flutter 假引擎都覆盖不到这一层。
