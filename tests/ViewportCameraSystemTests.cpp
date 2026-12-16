@@ -6,6 +6,8 @@
 
 #include <cmath>
 #include <chrono>
+#include <cstdlib>
+#include <string>
 #include <thread>
 
 TEST_CASE("ViewportCameraSystem owns and updates each viewport", "[viewport_camera]")
@@ -169,4 +171,95 @@ TEST_CASE("zoom applies one-to-one without trailing smoothing", "[camera][motion
           Catch::Approx(once_height).epsilon(1.0e-6));
     // 没有任何迟到的尾随量。
     CHECK_FALSE(split_controller.advance(split_camera, 0.016f, 800, 600));
+}
+
+namespace {
+
+/// 环境变量作用域守卫：Catch2 的用例共享进程环境，必须逐条还原。
+struct ScopedEnv {
+    explicit ScopedEnv(const char* name, const char* value) : name_(name) {
+        const char* previous = std::getenv(name);
+        if (previous != nullptr) {
+            had_ = true;
+            saved_ = previous;
+        }
+#if defined(_WIN32)
+        _putenv_s(name, value == nullptr ? "" : value);
+#else
+        if (value == nullptr) {
+            unsetenv(name);
+        } else {
+            setenv(name, value, 1);
+        }
+#endif
+    }
+    ~ScopedEnv() {
+#if defined(_WIN32)
+        _putenv_s(name_.c_str(), had_ ? saved_.c_str() : "");
+#else
+        if (had_) {
+            setenv(name_.c_str(), saved_.c_str(), 1);
+        } else {
+            unsetenv(name_.c_str());
+        }
+#endif
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+
+private:
+    std::string name_;
+    std::string saved_;
+    bool had_ = false;
+};
+
+}  // namespace
+
+/*
+ * 手感参数的调参入口。判据是「写错不能把应用弄坏」：
+ * 非法值、越界值、空串都必须**保留默认**，而不是抛异常或静默改成边界值。
+ */
+TEST_CASE("camera motion config reads env overrides and rejects bad values",
+          "[camera][motion][config]")
+{
+    const gs3d::camera::CameraMotionConfig defaults{};
+
+    SECTION("no env vars keeps the built-in feel") {
+        const auto config = gs3d::camera::CameraMotionConfig::from_environment();
+        CHECK(config.inertia_enabled == defaults.inertia_enabled);
+        CHECK(config.deceleration_rate == defaults.deceleration_rate);
+        CHECK(config.min_speed == defaults.min_speed);
+        CHECK(config.max_glide_seconds == defaults.max_glide_seconds);
+        CHECK(config.release_idle_seconds == defaults.release_idle_seconds);
+    }
+
+    SECTION("valid overrides are applied verbatim") {
+        ScopedEnv decel{"GS3D_CAMERA_DECEL", "0.99"};
+        ScopedEnv speed{"GS3D_CAMERA_MIN_SPEED", "12.5"};
+        ScopedEnv glide{"GS3D_CAMERA_MAX_GLIDE", "0.8"};
+        ScopedEnv idle{"GS3D_CAMERA_RELEASE_IDLE", "0.02"};
+        ScopedEnv inertia{"GS3D_CAMERA_INERTIA", "0"};
+
+        const auto config = gs3d::camera::CameraMotionConfig::from_environment();
+        CHECK_FALSE(config.inertia_enabled);
+        CHECK(config.deceleration_rate == Catch::Approx(0.99f));
+        CHECK(config.min_speed == Catch::Approx(12.5f));
+        CHECK(config.max_glide_seconds == Catch::Approx(0.8f));
+        CHECK(config.release_idle_seconds == Catch::Approx(0.02f));
+    }
+
+    SECTION("garbage and out-of-range values fall back to defaults") {
+        ScopedEnv decel{"GS3D_CAMERA_DECEL", "very-fast"};
+        ScopedEnv speed{"GS3D_CAMERA_MIN_SPEED", "-1"};
+        ScopedEnv glide{"GS3D_CAMERA_MAX_GLIDE", "9"};
+        ScopedEnv idle{"GS3D_CAMERA_RELEASE_IDLE", ""};
+        ScopedEnv inertia{"GS3D_CAMERA_INERTIA", "maybe"};
+
+        const auto config = gs3d::camera::CameraMotionConfig::from_environment();
+        CHECK(config.inertia_enabled == defaults.inertia_enabled);
+        CHECK(config.deceleration_rate == defaults.deceleration_rate);
+        CHECK(config.min_speed == defaults.min_speed);
+        CHECK(config.max_glide_seconds == defaults.max_glide_seconds);
+        CHECK(config.release_idle_seconds == defaults.release_idle_seconds);
+    }
 }

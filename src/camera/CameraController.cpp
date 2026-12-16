@@ -1,8 +1,11 @@
 #include "camera/CameraController.hpp"
 #include "camera/MouseRay.hpp"
+#include "util/Log.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <string_view>
 
 namespace gs3d::camera {
 
@@ -10,7 +13,69 @@ namespace {
 
 constexpr float PI = 3.14159265358979323846f;
 
+/*
+ * 读一个浮点环境变量并夹到 [lo, hi]。
+ *
+ * 契约：**任何**不合法的输入都保留 [fallback] 并记一条 warning，绝不抛异常、
+ * 绝不静默改成边界值——手感参数写错不该让应用起不来，也不该悄悄变成另一个
+ * 值让人以为写对了。
+ */
+bool read_env_float(
+    const char* name,
+    float lo,
+    float hi,
+    float& fallback
+) {
+    const char* raw = std::getenv(name);
+    if (raw == nullptr) {
+        return false;
+    }
+    const std::string_view text(raw);
+    if (text.empty()) {
+        return false;
+    }
+    char* end = nullptr;
+    const double parsed = std::strtod(raw, &end);
+    if (end == raw || !std::isfinite(parsed)) {
+        gs3d::util::log::warning()
+            << "[camera] " << name << "='" << text
+            << "' 无法解析为数值，保留默认值 " << fallback << '\n';
+        return false;
+    }
+    if (parsed < static_cast<double>(lo) || parsed > static_cast<double>(hi)) {
+        gs3d::util::log::warning()
+            << "[camera] " << name << "='" << text << "' 超出 [" << lo << ", "
+            << hi << "]，保留默认值 " << fallback << '\n';
+        return false;
+    }
+    fallback = static_cast<float>(parsed);
+    return true;
+}
+
 } // namespace
+
+CameraMotionConfig CameraMotionConfig::from_environment() {
+    CameraMotionConfig config;
+    if (const char* raw = std::getenv("GS3D_CAMERA_INERTIA")) {
+        const std::string_view text(raw);
+        if (text == "0" || text == "false") {
+            config.inertia_enabled = false;
+        } else if (text == "1" || text == "true") {
+            config.inertia_enabled = true;
+        } else {
+            gs3d::util::log::warning()
+                << "[camera] GS3D_CAMERA_INERTIA='" << text
+                << "' 只接受 0/1/true/false，保留默认值\n";
+        }
+    }
+    (void)read_env_float("GS3D_CAMERA_DECEL", 0.90f, 0.999f, config.deceleration_rate);
+    (void)read_env_float("GS3D_CAMERA_MIN_SPEED", 0.0f, 2000.0f, config.min_speed);
+    (void)read_env_float("GS3D_CAMERA_MAX_GLIDE", 0.0f, 2.0f, config.max_glide_seconds);
+    (void)read_env_float(
+        "GS3D_CAMERA_RELEASE_IDLE", 0.0f, 0.5f, config.release_idle_seconds
+    );
+    return config;
+}
 
 CameraController::CameraController(CameraControllerConfig config)
     : config_(config)

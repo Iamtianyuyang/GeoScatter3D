@@ -11,9 +11,16 @@ ViewportCameraSystem::ViewportCameraSystem(
 )
     : interaction_(viewport_count)
 {
+    /*
+     * 手感参数与 Flutter 工作台共用同一个环境变量入口
+     * （见 CameraMotionConfig::from_environment）。只读一次：每个视口各读一遍
+     * 会把同一条非法值的 warning 重复打成 N 条。
+     */
+    const auto motion = gs3d::camera::CameraMotionConfig::from_environment();
     controllers_.reserve(viewport_count);
     for (std::size_t index = 0; index < viewport_count; ++index) {
         controllers_.emplace_back(controller_config);
+        controllers_.back().set_motion_config(motion);
         controllers_.back().set_bounds(bounds);
     }
 }

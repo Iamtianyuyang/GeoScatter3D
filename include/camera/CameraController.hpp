@@ -67,6 +67,24 @@ struct CameraMotionConfig {
     float max_glide_seconds = 0.35f;
     /// 两次输入间隔超过该值即视为松手（秒）。
     float release_idle_seconds = 0.045f;
+
+    /*
+     * 从环境变量读覆盖值，用于**不重编译**地调手感。
+     *
+     * 为什么是环境变量而不是 TOML：同一套控制器同时被经典查看器（读
+     * config/viewer.toml）和 Flutter 工作台（gs3d_ffi.dll，根本不读 TOML）
+     * 使用。环境变量是唯一对两边都成立、且不需要新增配置解析的通道；
+     * 项目里 GS3D_LOD_TRACE / GS3D_PRESENT_DPR 已是同一约定。
+     *
+     * 键名与范围（越界或无法解析时**保留默认值**并记一条警告，不抛异常——
+     * 手感参数写错不该让应用起不来）：
+     *   GS3D_CAMERA_INERTIA=0|1        关闭/开启惯性
+     *   GS3D_CAMERA_DECEL=0.90..0.999  每毫秒保留比例，越小停得越快
+     *   GS3D_CAMERA_MIN_SPEED=0..2000  像素/秒，低于它直接停
+     *   GS3D_CAMERA_MAX_GLIDE=0..2.0   单次滑行时长上限（秒）
+     *   GS3D_CAMERA_RELEASE_IDLE=0..0.5 松手判定间隔（秒）
+     */
+    [[nodiscard]] static CameraMotionConfig from_environment();
 };
 
 struct CameraControllerConfig {

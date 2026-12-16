@@ -58,6 +58,8 @@ public:
 
 private:
     InteractionDebouncer interaction_debouncer_;
+    /// 惯性积分的上一帧时间（第一帧为 epoch，因此首帧 dt = 0 不积分）。
+    std::chrono::steady_clock::time_point last_advance_time_{};
 };
 
 } // namespace gs3d::app

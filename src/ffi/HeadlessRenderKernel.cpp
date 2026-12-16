@@ -60,6 +60,12 @@ int HeadlessRenderKernel::create(const Config& config) {
         set_error("invalid viewport size");
         return -1;
     }
+    // 手感参数走环境变量覆盖（见 CameraMotionConfig::from_environment）：
+    // 同一套控制器同时服务经典查看器与 Flutter 工作台，环境变量是唯一对两边
+    // 都成立、又不需要新增配置解析的通道。默认值保持不变。
+    camera_controller_.set_motion_config(
+        gs3d::camera::CameraMotionConfig::from_environment()
+    );
     return create_resources_locked();
 }
 

@@ -199,6 +199,27 @@ int main() {
     }
 
     destroy(engine);
+
+    /*
+     * 手感调参入口必须**真的**生效，而不是只在单测里被解析过。
+     * 关掉惯性之后，输入下一帧就该立刻静止——不再有滑行。
+     */
+    _putenv_s("GS3D_CAMERA_INERTIA", "0");
+    void* tuned = create(800, 600);
+    if (tuned == nullptr) {
+        check(false, "create with GS3D_CAMERA_INERTIA=0");
+    } else {
+        check(load_synthetic(tuned, 50000u) == 0, "load_synthetic(50k) for tuned engine");
+        check(render_sync(tuned) == 0, "tuned engine first frame published");
+        check(camera_input(tuned, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f) == 0,
+              "tuned engine camera_input == 0");
+        check(render_sync(tuned) == 0, "tuned engine published after input");
+        check(render_sync(tuned) == 1,
+              "GS3D_CAMERA_INERTIA=0 disables the glide (immediate rest)");
+        destroy(tuned);
+    }
+    _putenv_s("GS3D_CAMERA_INERTIA", "");
+
     FreeLibrary(dll);
     std::printf("\n%s (%d failure%s)\n", failures == 0 ? "PASSED" : "FAILED",
                 failures, failures == 1 ? "" : "s");
