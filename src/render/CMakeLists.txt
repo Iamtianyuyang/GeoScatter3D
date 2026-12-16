@@ -3,6 +3,7 @@
 # ---------------------------------------------------------------------------
 
 add_library(gs3d_render STATIC
+    ExternalPresentCapabilities.cpp
     AxisGrid.cpp
     GpuFrameTimer.cpp
     LodSelector.cpp

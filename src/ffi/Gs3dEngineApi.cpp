@@ -444,6 +444,25 @@ int32_t gs3d_engine_render_frame_sync(gs3d_engine* e) {
     return e->host.render_frame_sync();
 }
 
+const char* gs3d_engine_present_capabilities(gs3d_engine* e) {
+    if (e == nullptr) return R"({"ok":false,"error":"null engine"})";
+    /*
+     * 返回的文本由本线程的静态缓冲持有：有效期到下一次同类调用
+     * （与 actions_list 的约定一致，调用方不得释放）。
+     */
+    static thread_local std::string buffer;
+    std::string& out = buffer;
+    out.clear();
+    const int rc = e->host.invoke([&out](gs3d::ffi::HeadlessRenderKernel& k) {
+        out = k.present_capabilities_json();
+        return 0;
+    });
+    if (rc != 0 || out.empty()) {
+        return R"({"ok":false,"error":"engine unavailable"})";
+    }
+    return out.c_str();
+}
+
 int32_t gs3d_engine_has_surface(gs3d_engine* e) {
     if (e == nullptr) return 0;
     return e->host.invoke([](gs3d::ffi::HeadlessRenderKernel& k) {

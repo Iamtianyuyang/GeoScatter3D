@@ -1,4 +1,5 @@
 #include "ffi/HeadlessRenderKernel.hpp"
+#include "render/ExternalPresentCapabilities.hpp"
 #include "ffi/PointPick.hpp"
 
 #include "camera/CameraController.hpp"
@@ -11,6 +12,8 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <cstring>
+#include <sstream>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -1558,6 +1561,20 @@ bool HeadlessRenderKernel::has_pending_motion() const noexcept {
     // 见 CameraController::has_pending_motion：跳帧与惯性推进是互斥的，
     // 必须在跳帧判定处把这条口头契约变成代码。
     return camera_controller_.has_pending_motion();
+}
+
+const std::string& HeadlessRenderKernel::present_capabilities_json() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    /*
+     * 扩展名用**字符串字面量**而不是 VK_*_EXTENSION_NAME 宏：
+     * Win32 那几个宏只在定义了 VK_USE_PLATFORM_WIN32_KHR 时存在，
+     * 而这个探测必须能在 Android / 无平台宏的编译单元里通过。
+     * 字符串在这里是 Vulkan 规范的一部分，不是可以自由改写的常量。
+     */
+    present_capabilities_cache_ = gs3d::render::probe_external_present_capabilities(
+        context_ ? context_->physical_device() : VK_NULL_HANDLE
+    );
+    return present_capabilities_cache_;
 }
 
 void HeadlessRenderKernel::advance_camera_inertia_locked() {

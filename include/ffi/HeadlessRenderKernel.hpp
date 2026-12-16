@@ -304,6 +304,17 @@ public:
      */
     [[nodiscard]] bool has_pending_motion() const noexcept;
 
+    /**
+     * 零拷贝呈现（Vulkan↔D3D11 外部内存 + Flutter 外部纹理）所需能力的探测结果。
+     *
+     * 为什么需要它：那条通路依赖一堆**可选**扩展
+     * （VK_KHR_external_memory_win32 / VK_KHR_win32_keyed_mutex /
+     * VK_KHR_external_semaphore_win32），有的驱动没有、有的我们没在创建
+     * 设备时申请。先问清楚再决定是否启用，比写完几百行 interop 再发现
+     * 目标机上根本不可用要好。返回 JSON 文本（调用方不得释放）。
+     */
+    [[nodiscard]] const std::string& present_capabilities_json();
+
     // 由发布方记录独立版本。返回 0 时瓦片仍在流入或正在执行连续绘制基准。
     [[nodiscard]] std::uint64_t output_revision() const noexcept;
 
@@ -636,6 +647,8 @@ private:
 
     std::uint64_t scene_epoch_ = 1;    ///< 0 留给“从未有过内容”
     std::uint64_t rendered_epoch_ = 0; ///< 上一帧实际渲染时的 scene_epoch_
+    /// present_capabilities_json() 的返回缓冲（返回 const 引用，调用方不得释放）。
+    std::string present_capabilities_cache_;
     std::uint64_t tile_signature_ = 0; ///< 上一帧的瓦片驻留集指纹
     bool always_render_ = false;
 

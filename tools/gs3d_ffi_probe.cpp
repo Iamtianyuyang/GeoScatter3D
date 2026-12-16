@@ -28,6 +28,8 @@ namespace {
 using CreateSimple = void* (*)(std::uint32_t, std::uint32_t);
 using Destroy = void (*)(void*);
 using LoadSynthetic = std::int32_t (*)(void*, std::uint64_t);
+using LoadDataset = std::int32_t (*)(void*, const char*);
+using PresentCapabilities = const char* (*)(void*);
 using RenderFrameSync = std::int32_t (*)(void*);
 using ReadFrameRgba = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t,
                                        std::uint32_t*, std::uint32_t*,
@@ -71,24 +73,53 @@ int main() {
     const auto create = bind<CreateSimple>(dll, "gs3d_engine_create_simple");
     const auto destroy = bind<Destroy>(dll, "gs3d_engine_destroy");
     const auto load_synthetic = bind<LoadSynthetic>(dll, "gs3d_engine_load_synthetic");
+    const auto load_dataset = bind<LoadDataset>(dll, "gs3d_engine_load_dataset");
     const auto render_sync = bind<RenderFrameSync>(dll, "gs3d_engine_render_frame_sync");
     const auto read_rgba = bind<ReadFrameRgba>(dll, "gs3d_engine_read_frame_rgba");
     const auto camera_input = bind<CameraInput>(dll, "gs3d_engine_camera_input");
     const auto sequence_of = bind<FrameSequence>(dll, "gs3d_engine_frame_sequence");
     const auto last_error = bind<LastError>(dll, "gs3d_engine_last_error");
+    const auto present_caps =
+        bind<PresentCapabilities>(dll, "gs3d_engine_present_capabilities");
     if (create == nullptr || destroy == nullptr || render_sync == nullptr) {
         return 1;
     }
 
-    void* engine = create(800, 600);
+    /*
+     * 视口尺寸与数据源可用环境变量覆盖，便于用**生产规模**测每帧成本：
+     *   GS3D_PROBE_SIZE=1196x591
+     *   GS3D_PROBE_BUNDLE=tmp/bench-bundle-1m
+     * 默认走 800x600 + 20 万合成点，保证 CI/本机都能跑。
+     */
+    std::uint32_t probe_w = 800;
+    std::uint32_t probe_h = 600;
+    if (const char* raw = std::getenv("GS3D_PROBE_SIZE")) {
+        unsigned w = 0;
+        unsigned h = 0;
+        if (std::sscanf(raw, "%ux%u", &w, &h) == 2 && w > 0 && h > 0) {
+            probe_w = w;
+            probe_h = h;
+        }
+    }
+    const char* probe_bundle = std::getenv("GS3D_PROBE_BUNDLE");
+    std::printf("probe viewport=%ux%u bundle=%s\n", probe_w, probe_h,
+                probe_bundle != nullptr ? probe_bundle : "(synthetic 200k)");
+
+    void* engine = create(probe_w, probe_h);
     if (engine == nullptr) {
         std::printf("[FAIL] create_simple returned null\n");
         return 1;
     }
 
-    // 20 万点合成地形：足够验证 LOD 与真实绘制，又不至于拖慢探针。
-    const std::int32_t load_rc = load_synthetic(engine, 200000u);
-    check(load_rc == 0, "load_synthetic(200k) == 0");
+    const std::int32_t load_rc = probe_bundle != nullptr
+        ? load_dataset(engine, probe_bundle)
+        : load_synthetic(engine, 200000u);
+    check(load_rc == 0, "dataset loaded");
+
+    // 零拷贝呈现的前提：驱动是否支持 Vulkan↔D3D11 外部内存与跨 API 同步。
+    if (present_caps != nullptr) {
+        std::printf("present_capabilities=%s\n", present_caps(engine));
+    }
 
     // ---- 1/2：首帧发布，随后静止跳过 ----
     const std::int32_t first = render_sync(engine);
@@ -106,13 +137,15 @@ int main() {
           "idle frame did not bump the sequence");
 
     // ---- 5a：回读一帧，记下指纹 ----
-    std::vector<std::uint8_t> before(800u * 600u * 4u);
+    std::vector<std::uint8_t> before(
+        static_cast<std::size_t>(probe_w) * probe_h * 4u);
     std::uint32_t w = 0, h = 0, stride = 0;
     std::uint64_t seq = 0;
     const std::int32_t read_rc = read_rgba(
         engine, before.data(), static_cast<std::uint32_t>(before.size()), &w, &h,
         &stride, &seq);
-    check(read_rc == 0 && w == 800u && h == 600u, "read_frame_rgba returned 800x600");
+    check(read_rc == 0 && w == probe_w && h == probe_h,
+          "read_frame_rgba returned the requested extent");
 
     // ---- 3：一次旋转输入 → 连续多帧都是「已发布」（惯性滑行）----
     const std::int32_t input_rc = camera_input(engine, 40.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -207,7 +240,8 @@ int main() {
      * 合成不在这里，但这一段的毫秒数决定 60/120 Hz 预算还剩多少。
      */
     {
-        std::vector<std::uint8_t> frame(800u * 600u * 4u);
+        std::vector<std::uint8_t> frame(
+            static_cast<std::size_t>(probe_w) * probe_h * 4u);
         double samples[240]{};
         int taken = 0;
         for (int i = 0; i < 320 && taken < 240; ++i) {

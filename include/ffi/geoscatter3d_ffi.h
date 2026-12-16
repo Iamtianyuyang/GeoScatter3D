@@ -194,6 +194,13 @@ GS3D_FFI_API int32_t gs3d_engine_request_frame(gs3d_engine* e);
 /// **只用于回读通路**——纹理呈现通路的 present 有 100 ms 的 acquire 超时。
 GS3D_FFI_API int32_t gs3d_engine_render_frame_sync(gs3d_engine* e);
 
+/// 零拷贝呈现能力探测（JSON 文本，调用方不得释放，下次同类调用即失效）。
+///
+/// 返回驱动是否支持 Vulkan↔D3D11 外部内存 / 关键互斥量 / 外部信号量。
+/// `d3d11_import_supported` 为 true 只代表**驱动支持**，不代表当前 VkDevice
+/// 已申请这些扩展；`enabled` 才是实际启用的名字。
+GS3D_FFI_API const char* gs3d_engine_present_capabilities(gs3d_engine* e);
+
 /// 拷贝最近一次完成的帧（不触发 Vulkan、不等待渲染）。
 /// 0 成功；-1 容量不足（仍回填实际宽高，调用方扩容重试）；-2 尚无帧。
 /// out_stride/out_sequence 可为 NULL。

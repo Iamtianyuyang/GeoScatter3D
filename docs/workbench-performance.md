@@ -149,16 +149,44 @@ MSVC 的 `from_chars` 解析一个 double 要 47 ns，每点 4 个数就是 187 
 
 ## 交互路径的每帧成本（实测）
 
-端到端探针新增一项：稳态下 `render_frame_sync` + `read_frame_rgba` 的整段耗时（800×600、20 万点合成地形、每帧都动相机强制重画、前 80 帧预热、240 个样本）：
+端到端探针新增一项：稳态下 `render_frame_sync` + `read_frame_rgba` 的整段耗时。每帧都动相机强制重画，前 80 帧预热，240 个样本。
 
-| 指标 | 值 |
-|---|---:|
-| 中位数 | **0.340 ms** |
-| P95 | **0.498 ms** |
+| 场景 | 中位数 | P95 |
+|---|---:|---:|
+| 800×600 / 20 万点合成 | 0.340 ms | 0.498 ms |
+| **1196×591 / 100 万点 + 瓦片**（生产规模） | **0.606 ms** | **0.788 ms** |
 
-这推翻了一个此前的判断：**回读通路从来不是「不流畅」的主因**。60 Hz 的预算是 16.7 ms，0.34 ms 只占 2%；即便旧的 1196×591 + 100 万点 + 瓦片场景（1.62 ms）也只有 10%。
+复现：
 
-真正的原因是**延迟**（旧实现「本帧请求、下帧才读」白送 1–2 个垂直同步）和**缺动效**（松手即停、无惯性），两者都已修。剩下的每帧搬运（1 次全设备同步 + 2 次整帧拷 + 1 次纹理上传）是「能不能上 120 Hz」的问题，不是「现在跟不跟手」的问题。
+```powershell
+$env:GS3D_PROBE_SIZE = "1196x591"
+$env:GS3D_PROBE_BUNDLE = (Resolve-Path tmp/bench-bundle-1m).Path
+& ./tmp/build-win/src/Release/gs3d_ffi_probe.exe
+```
+
+这推翻了一个此前的判断：**回读通路从来不是「不流畅」的主因**。60 Hz 的预算是 16.7 ms，生产规模下 0.6 ms 只占 3.6%。真正的原因是**延迟**（旧实现「本帧请求、下帧才读」白送 1–2 个垂直同步）和**缺动效**（松手即停、无惯性），两者都已修。
+
+注意探针只量**原生侧**（录制 + 提交 + 等 GPU + 回读）。Dart 侧的 `decodeImageFromPixels` 与合成不在内，也没有被单独测过——那部分是零拷贝通路能省下的另一半，但数值未知。
+
+## Windows 零拷贝呈现：能力探测
+
+`gs3d_engine_present_capabilities` 返回驱动对 Vulkan↔D3D11 互操作的支持情况（扩展名用字面量，避免 `VK_USE_PLATFORM_WIN32_KHR` 污染内核编译单元）：
+
+```json
+{"ok":true,"external_memory":true,"external_memory_win32":true,
+ "external_semaphore":true,"external_semaphore_win32":true,
+ "external_fence_win32":true,"win32_keyed_mutex":true,
+ "dedicated_allocation":true,"get_memory_requirements2":true,
+ "d3d11_import_supported":true}
+```
+
+本机（RTX 4070 + 32.0.16.1742）**全部支持**，技术上可以做。`d3d11_import_supported` 只代表驱动支持，不代表当前 `VkDevice` 已申请这些扩展。
+
+### 是否值得做
+
+按实测数据：天花板是每帧 0.6 ms（原生侧）+ Dart 侧解码（未测）。这条通路能给 60 Hz 释放约 4–15% 的帧预算，**但现在的交互并不卡在这上面**。
+
+结论：**不建议为了「更流畅」去做**。如果要做，理由应该是「上 120/144 Hz」或「4K 视口下读回字节数翻 3 倍」这类具体目标。
 
 ## 试过但没有收益的两件事
 
