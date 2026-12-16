@@ -10,7 +10,7 @@ GeoScatter3D 提供 Windows、Android 手机和平板上的本地点云工作台
 
 Windows 可用 PowerShell 7 运行 `./scripts/build_workbench.ps1 -Platform Windows`。打包后的多视图操作和样例用法见[经典桌面版手册](docs/classic-portable.md)。同时生成 Android 本地试用版时使用 `-Platform All -AndroidPreview`。本地打包产物和 SHA-256 校验文件保存在 `artifacts/`。
 
-[工作台性能复测](docs/workbench-performance.md) 记录百万点导入、拾取、区域统计、导出和旋转绘制的实测耗时及复现步骤。
+[工作台性能复测](docs/workbench-performance.md) 记录百万点导入、拾取、区域统计、导出和旋转绘制的实测耗时及复现步骤。[性能推进计划](docs/plan/performance-roadmap.md) 记录当前基线、待办顺序、判据与明确不做的项。
 
 ### 用 25 个点核对操作
 
