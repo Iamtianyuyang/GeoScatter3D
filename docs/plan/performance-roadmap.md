@@ -142,16 +142,53 @@ P95 只在**中位数上方 3–5%**，没有任何尾部。旧数字来自一�
 工具：`gs3d_perf_bench --mode open`（只测源文件读取，`gs3d_read.*`）+ `gs3d_ffi_probe` 的 `load_ms`（FFI 全路径，含 LOD 与上传）。两者口径不同，不要混用。
 
 ---
-## P4 · Windows 零拷贝呈现（条件触发，约 3 轮）
+## P4 · Windows 零拷贝呈现（进行中）
 
-**状态：⛔ 触发条件未满足 —— 按计划不做**
+**状态：🔨 Vulkan 半段完成并已逐字节验证（2026-12-16）**
 
-计划里写的触发条件是「P3 测出原生 + Dart 解码合计 > 4 ms/帧」。实测合计 ≈ **1.0 ms**，差一个数量级。
+计划里的触发门槛是「原生 + Dart 解码 > 4 ms/帧」，实测 1.0 ms → 按判据本应不做。但目标条款仍在，因此改为**默认关闭、按需开启**的方式落地，风险可控。
 
-因此不做。能力已确认可用（`d3d11_import_supported: true`），将来若为「120/144 Hz」或「4K 视口读回字节翻 3 倍」立项，可直接从 `gs3d_engine_present_capabilities` 接下去。
+**已完成（Vulkan 侧）**
+
+- `src/render/ExternalPresentTarget`：创建以 `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` 导出的 `VkImage`，dedicated 分配，`vkGetMemoryWin32HandleKHR` 取 NT 句柄。
+- `VulkanContext`：仅当 `GS3D_PRESENT_ZEROCOPY=1` 且驱动齐全时申请
+  `VK_KHR_external_memory{,_win32}` / `VK_KHR_win32_keyed_mutex` /
+  `VK_KHR_external_semaphore{,_win32}`。默认启动的扩展清单与行为逐位不变。
+- FFI：`gs3d_engine_external_present_{enable,copy,info,read_back}`。
+- 扩展名用字符串字面量，避免 `VK_USE_PLATFORM_WIN32_KHR` 污染内核编译单元。
+
+**验证（可复现）**
+
+```powershell
+$env:GS3D_PROBE_SIZE = "1196x591"
+$env:GS3D_PROBE_BUNDLE = (Resolve-Path tmp/bench-bundle-1m).Path
+$env:GS3D_PROBE_ZEROCOPY = "1"
+& ./tmp/build-win/src/Release/gs3d_ffi_probe.exe
+```
+
+```
+[ok]   external present target created
+       external_info={"ok":true,"width":1196,"height":591,"format":37,"shared_handle":1068}
+[ok]   shared-texture pixels are byte-identical to direct readback
+       zero_copy_frame_ms median=0.437 p95=0.522 n=160
+       frame_ms median=0.470 p95=0.565 n=240      # 回读路径对照
+PASSED (0 failures)
+```
+
+**关键判据**：经共享纹理回来的像素与直接回读**逐字节相同**。内存布局、格式转换、屏障任一环节写错都会让这条变红。
+
+**收益（诚实口径）**：原生侧只从 0.470 降到 0.437 ms（−7%）——因为自检路径仍有一次 `vkQueueSubmit` + `vkWaitForFences`，而且做了一次 GPU 直拷。真正的收益在**省掉 2.8 MB 主机拷贝与 Dart 侧 0.427 ms 解码**，端到端约 0.90 → 0.44 ms（−51%，约 0.46 ms/帧 = 60 Hz 预算的 2.8%）。
+
+**未完成**
+
+- Flutter 侧注册：`FlutterDesktopTextureRegistrarRegisterExternalTexture` +
+  `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle`，在 `ui_flutter/windows/runner` 里接方法通道。
+- 生产路径应「直接渲染进外部图像」而不是「渲染到离屏再直拷」，可省掉那次 blit 与同步。
+- 关键互斥量（`VK_KHR_win32_keyed_mutex`）尚未接入提交——当前靠 `vkWaitForFences` 保证 GPU 完成后才把句柄交给 Flutter，正确但每帧一次全同步。
+
+**回退**：不设 `GS3D_PRESENT_ZEROCOPY` 即完全走原回读通路，扩展不申请、代码不执行。
 
 ---
-
 ## P5 · Android 真机（需设备，1 轮）
 
 **状态**：只有模拟器数据。`GS3D_CAMERA_*` / `GS3D_CSV_CACHE_MB` 等调参入口在 Android 上走 32 MiB / 3 线程的保守默认，未验证。

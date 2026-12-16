@@ -463,6 +463,48 @@ const char* gs3d_engine_present_capabilities(gs3d_engine* e) {
     return out.c_str();
 }
 
+int32_t gs3d_engine_external_present_enable(gs3d_engine* e) {
+    if (e == nullptr) return -1;
+    return e->host.invoke(
+        [](gs3d::ffi::HeadlessRenderKernel& k) {
+            return k.ensure_external_present_target();
+        }
+    );
+}
+
+int32_t gs3d_engine_external_present_copy(gs3d_engine* e) {
+    if (e == nullptr) return -1;
+    return e->host.invoke(
+        [](gs3d::ffi::HeadlessRenderKernel& k) { return k.copy_frame_to_external_target(); }
+    );
+}
+
+const char* gs3d_engine_external_present_info(gs3d_engine* e) {
+    if (e == nullptr) return R"({"ok":false,"error":"null engine"})";
+    static thread_local std::string buffer;
+    std::string& out = buffer;
+    out.clear();
+    const int rc = e->host.invoke([&out](gs3d::ffi::HeadlessRenderKernel& k) {
+        out = k.external_present_info_json();
+        return 0;
+    });
+    if (rc != 0 || out.empty()) {
+        return R"({"ok":false,"error":"engine unavailable"})";
+    }
+    return out.c_str();
+}
+
+int32_t gs3d_engine_external_present_read_back(
+    gs3d_engine* e, uint8_t* out_rgba, uint32_t max_bytes
+) {
+    if (e == nullptr) return -1;
+    return e->host.invoke(
+        [out_rgba, max_bytes](gs3d::ffi::HeadlessRenderKernel& k) {
+            return k.read_back_external_target(out_rgba, max_bytes);
+        }
+    );
+}
+
 int32_t gs3d_engine_has_surface(gs3d_engine* e) {
     if (e == nullptr) return 0;
     return e->host.invoke([](gs3d::ffi::HeadlessRenderKernel& k) {

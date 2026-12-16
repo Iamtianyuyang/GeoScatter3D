@@ -201,6 +201,33 @@ GS3D_FFI_API int32_t gs3d_engine_render_frame_sync(gs3d_engine* e);
 /// 已申请这些扩展；`enabled` 才是实际启用的名字。
 GS3D_FFI_API const char* gs3d_engine_present_capabilities(gs3d_engine* e);
 
+/* ── 零拷贝呈现（Windows，可选，默认关闭）────────────────────────────────
+ *
+ * 打开方式：环境变量 GS3D_PRESENT_ZEROCOPY=1，**且**驱动支持
+ * VK_KHR_external_memory_win32 / VK_KHR_win32_keyed_mutex /
+ * VK_KHR_external_semaphore_win32（用 gs3d_engine_present_capabilities 查询）。
+ *
+ * 用法：enable →（每帧渲染后）copy → info 取 NT 句柄交给
+ * FlutterDesktopTextureRegistrar（kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle）。
+ *
+ * 任何一步失败都只返回负值，**不影响**回读通路——调用方必须能退回。
+ */
+
+/// 创建/重建可导出的共享纹理。0 成功；-1 未启用（环境变量未开）；
+/// -2 前置条件缺失；-3 驱动或分配失败（见 gs3d_engine_last_error）。
+GS3D_FFI_API int32_t gs3d_engine_external_present_enable(gs3d_engine* e);
+
+/// 把最近一帧的颜色附件拷进共享纹理（提交并等待完成）。
+GS3D_FFI_API int32_t gs3d_engine_external_present_copy(gs3d_engine* e);
+
+/// 共享纹理信息：{"ok":true,"width","height","format","shared_handle"}。
+/// 文本由调用线程持有，下次同类调用即失效；调用方不得释放。
+GS3D_FFI_API const char* gs3d_engine_external_present_info(gs3d_engine* e);
+
+/// 把共享纹理回读到主机缓冲（自检：验证导出的内存真的可读且内容正确）。
+GS3D_FFI_API int32_t gs3d_engine_external_present_read_back(
+    gs3d_engine* e, uint8_t* out_rgba, uint32_t max_bytes);
+
 /// 拷贝最近一次完成的帧（不触发 Vulkan、不等待渲染）。
 /// 0 成功；-1 容量不足（仍回填实际宽高，调用方扩容重试）；-2 尚无帧。
 /// out_stride/out_sequence 可为 NULL。

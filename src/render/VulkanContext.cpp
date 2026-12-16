@@ -2,6 +2,7 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <set>
@@ -18,6 +19,21 @@ void check_vk(VkResult result, const char* message) {
     if (result != VK_SUCCESS) {
         throw std::runtime_error(message);
     }
+}
+
+/*
+ * 零拷贝呈现是否被显式要求（GS3D_PRESENT_ZEROCOPY=1/true）。
+ *
+ * 默认关闭：这条通路依赖一组可选扩展，而且出问题时表现为画面撕裂/黑屏，
+ * 不是能安静降级的失败模式。默认走久经验证的回读通路，想试的人自己开。
+ */
+[[nodiscard]] bool zero_copy_present_requested() {
+    const char* raw = std::getenv("GS3D_PRESENT_ZEROCOPY");
+    if (raw == nullptr) {
+        return false;
+    }
+    const std::string_view value(raw);
+    return value == "1" || value == "true";
 }
 
 } // namespace
@@ -535,22 +551,55 @@ bool VulkanContext::device_advertises_extension(
 
 std::vector<const char*> VulkanContext::required_device_extensions(
     VkPhysicalDevice device, bool headless) {
-    if (headless) {
-        return {};
+    std::vector<const char*> extensions;
+
+    if (!headless) {
+        // 窗口呈现必然需要 swapchain。
+        extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+
+        /*
+         * VK_KHR_dynamic_rendering 在 Vulkan 1.3 被提升为核心，驱动可以选择不再
+         * advertise 该扩展名（真机 Adreno 650 即如此）。因此这里按「设备是否声称
+         * 支持」来启用：声称就启用扩展（1.1/1.2 设备必须如此），否则依赖 1.3 的
+         * 核心功能（create_device 中通过 VkPhysicalDeviceVulkan13Features 打开）。
+         * 旧 VulkanRenderer 的 vkCmdBeginRenderingKHR 也走同一条规则。
+         */
+        if (device_advertises_extension(
+                device, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+        }
     }
 
-    // 窗口呈现必然需要 swapchain。
-    std::vector<const char*> extensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-
     /*
-     * VK_KHR_dynamic_rendering 在 Vulkan 1.3 被提升为核心，驱动可以选择不再
-     * advertise 该扩展名（真机 Adreno 650 即如此）。因此这里按「设备是否声称
-     * 支持」来启用：声称就启用扩展（1.1/1.2 设备必须如此），否则依赖 1.3 的
-     * 核心功能（create_device 中通过 VkPhysicalDeviceVulkan13Features 打开）。
-     * 旧 VulkanRenderer 的 vkCmdBeginRenderingKHR 也走同一条规则。
+     * 零拷贝呈现（可选，默认关闭）。
+     *
+     * 只有显式设置 GS3D_PRESENT_ZEROCOPY=1 才申请这些扩展，因此默认启动路径
+     * 的扩展清单与行为逐位不变。缺任何一个就整体放弃——半套扩展没法用，
+     * 调用方会退回回读通路。
+     *
+     * 名字写成字面量：VK_*_EXTENSION_NAME 里的 Win32 那几个只在定义了
+     * VK_USE_PLATFORM_WIN32_KHR 的编译单元里存在，本文件不该为此引入平台宏。
      */
-    if (device_advertises_extension(device, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) {
-        extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+    if (zero_copy_present_requested()) {
+        static constexpr const char* kZeroCopyExtensions[] = {
+            "VK_KHR_external_memory",
+            "VK_KHR_external_memory_win32",
+            "VK_KHR_win32_keyed_mutex",
+            "VK_KHR_external_semaphore",
+            "VK_KHR_external_semaphore_win32",
+        };
+        bool all_supported = true;
+        for (const char* name : kZeroCopyExtensions) {
+            if (!device_advertises_extension(device, name)) {
+                all_supported = false;
+                break;
+            }
+        }
+        if (all_supported) {
+            for (const char* name : kZeroCopyExtensions) {
+                extensions.push_back(name);
+            }
+        }
     }
     return extensions;
 }

@@ -1,5 +1,6 @@
 #include "ffi/HeadlessRenderKernel.hpp"
 #include "render/ExternalPresentCapabilities.hpp"
+#include "render/ExternalPresentTarget.hpp"
 #include "ffi/PointPick.hpp"
 
 #include "camera/CameraController.hpp"
@@ -12,10 +13,12 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <sstream>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1575,6 +1578,86 @@ const std::string& HeadlessRenderKernel::present_capabilities_json() {
         context_ ? context_->physical_device() : VK_NULL_HANDLE
     );
     return present_capabilities_cache_;
+}
+
+int HeadlessRenderKernel::ensure_external_present_target() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!context_ || !pipeline_ || !has_dataset_) {
+        set_error("external present: prerequisites missing");
+        return -2;
+    }
+    const auto extent = framebuffer_.extent();
+    /*
+     * 只在显式开启时创建。默认关闭的理由：这条通路失败时表现为撕裂/黑屏，
+     * 不是能安静降级的那种；而且它依赖一组可选扩展，不同驱动行为不一。
+     */
+    const char* raw = std::getenv("GS3D_PRESENT_ZEROCOPY");
+    const bool requested =
+        raw != nullptr && (std::string_view(raw) == "1" || std::string_view(raw) == "true");
+    if (!requested) {
+        set_error("external present: not requested (GS3D_PRESENT_ZEROCOPY!=1)");
+        return -1;
+    }
+    if (external_target_.create(
+            *context_, extent.width, extent.height, framebuffer_.color_format())) {
+        return 0;
+    }
+    set_error(external_target_.last_error());
+    return -3;
+}
+
+int HeadlessRenderKernel::copy_frame_to_external_target() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!context_ || !external_target_.valid()) {
+        set_error("external present: target not created");
+        return -2;
+    }
+    if (!external_target_.copy_from(
+            *context_,
+            command_pool_,
+            framebuffer_.color_image(),
+            framebuffer_.extent()
+        )) {
+        set_error(external_target_.last_error());
+        return -3;
+    }
+    return 0;
+}
+
+const std::string& HeadlessRenderKernel::external_present_info_json() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::ostringstream json;
+    if (!external_target_.valid()) {
+        json << R"({"ok":false,"error":")" << external_target_.last_error() << "\"}";
+    } else {
+        const auto extent = external_target_.extent();
+        json << R"({"ok":true,"width":)" << extent.width << R"(,"height":)"
+             << extent.height << R"(,"format":)"
+             << static_cast<int>(external_target_.format())
+             << R"(,"shared_handle":)" << reinterpret_cast<std::uintptr_t>(
+                    external_target_.shared_handle())
+             << '}';
+    }
+    external_present_info_cache_ = json.str();
+    return external_present_info_cache_;
+}
+
+int HeadlessRenderKernel::read_back_external_target(
+    std::uint8_t* out_rgba,
+    std::uint32_t max_bytes
+) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!context_ || !external_target_.valid()) {
+        set_error("external present: target not created");
+        return -2;
+    }
+    if (!external_target_.read_back(
+            *context_, command_pool_, out_rgba, max_bytes
+        )) {
+        set_error(external_target_.last_error());
+        return -3;
+    }
+    return 0;
 }
 
 void HeadlessRenderKernel::advance_camera_inertia_locked() {

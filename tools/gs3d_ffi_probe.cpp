@@ -31,6 +31,10 @@ using LoadSynthetic = std::int32_t (*)(void*, std::uint64_t);
 using LoadDataset = std::int32_t (*)(void*, const char*);
 using UnloadDataset = std::int32_t (*)(void*);
 using PresentCapabilities = const char* (*)(void*);
+using ExternalPresentEnable = std::int32_t (*)(void*);
+using ExternalPresentCopy = std::int32_t (*)(void*);
+using ExternalPresentInfo = const char* (*)(void*);
+using ExternalPresentReadBack = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t);
 using RenderFrameSync = std::int32_t (*)(void*);
 using ReadFrameRgba = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t,
                                        std::uint32_t*, std::uint32_t*,
@@ -83,6 +87,14 @@ int main() {
     const auto unload_dataset = bind<UnloadDataset>(dll, "gs3d_engine_unload_dataset");
     const auto present_caps =
         bind<PresentCapabilities>(dll, "gs3d_engine_present_capabilities");
+    const auto external_enable =
+        bind<ExternalPresentEnable>(dll, "gs3d_engine_external_present_enable");
+    const auto external_copy =
+        bind<ExternalPresentCopy>(dll, "gs3d_engine_external_present_copy");
+    const auto external_info =
+        bind<ExternalPresentInfo>(dll, "gs3d_engine_external_present_info");
+    const auto external_read_back =
+        bind<ExternalPresentReadBack>(dll, "gs3d_engine_external_present_read_back");
     if (create == nullptr || destroy == nullptr || render_sync == nullptr) {
         return 1;
     }
@@ -106,6 +118,15 @@ int main() {
     const char* probe_bundle = std::getenv("GS3D_PROBE_BUNDLE");
     std::printf("probe viewport=%ux%u bundle=%s\n", probe_w, probe_h,
                 probe_bundle != nullptr ? probe_bundle : "(synthetic 200k)");
+
+    /*
+     * 零拷贝通路默认关闭；探针用 GS3D_PROBE_ZEROCOPY=1 显式打开，
+     * 这样同一份二进制既能验证默认回读通路，也能验证 interop 通路。
+     */
+    const bool probe_zero_copy = std::getenv("GS3D_PROBE_ZEROCOPY") != nullptr;
+    if (probe_zero_copy) {
+        _putenv_s("GS3D_PRESENT_ZEROCOPY", "1");
+    }
 
     void* engine = create(probe_w, probe_h);
     if (engine == nullptr) {
@@ -305,6 +326,106 @@ int main() {
     }
 
     destroy(engine);
+
+    /*
+     * ---- 8：零拷贝呈现（Vulkan 导出内存 → 回读自检）----
+     *
+     * 这是跨 API 里最容易写错的一半：创建可导出图像、拿 NT 句柄、把同一帧
+     * 拷进去、再读回来。判据是「经共享纹理回来的像素与直接回读**逐字节相同**」
+     * ——内存布局、格式转换、屏障任一环节写错都会让这里变红。
+     *
+     * 未请求时（GS3D_PROBE_ZEROCOPY 未设）跳过，不算失败：默认就该走回读。
+     */
+    if (probe_zero_copy && external_enable != nullptr && external_copy != nullptr &&
+        external_read_back != nullptr) {
+        void* zc = create(probe_w, probe_h);
+        if (zc == nullptr) {
+            check(false, "zero-copy engine create");
+        } else {
+            if (probe_bundle != nullptr) {
+                (void)load_dataset(zc, probe_bundle);
+            } else {
+                (void)load_synthetic(zc, 200000u);
+            }
+            const std::int32_t enable_rc = external_enable(zc);
+            if (enable_rc != 0) {
+                std::printf("       external_present enable rc=%d error=%s\n", enable_rc,
+                            last_error != nullptr ? last_error(zc) : "?");
+            }
+            check(enable_rc == 0, "external present target created");
+
+            if (enable_rc == 0) {
+                std::printf("       external_info=%s",
+                            external_info != nullptr ? external_info(zc) : "(none)");
+                std::printf("\n");
+
+                // 直接回读一帧作为参照。
+                const std::size_t frame_bytes =
+                    static_cast<std::size_t>(probe_w) * probe_h * 4u;
+                std::vector<std::uint8_t> direct(frame_bytes);
+                std::vector<std::uint8_t> shared(frame_bytes);
+                std::uint32_t dw = 0, dh = 0;
+                const bool direct_ok =
+                    render_sync(zc) == 0 &&
+                    read_rgba(zc, direct.data(),
+                              static_cast<std::uint32_t>(direct.size()), &dw, &dh,
+                              &stride, &seq) == 0;
+                check(direct_ok, "direct readback frame ok");
+
+                if (direct_ok) {
+                    const std::int32_t copy_rc = external_copy(zc);
+                    if (copy_rc != 0) {
+                        std::printf("       external copy rc=%d error=%s\n", copy_rc,
+                                    last_error != nullptr ? last_error(zc) : "?");
+                    }
+                    check(copy_rc == 0, "frame copied into shared texture");
+
+                    const std::int32_t rb_rc = external_read_back(
+                        zc, shared.data(), static_cast<std::uint32_t>(shared.size()));
+                    check(rb_rc == 0, "shared texture read back");
+                    if (rb_rc == 0) {
+                        check(std::memcmp(direct.data(), shared.data(), frame_bytes) == 0,
+                              "shared-texture pixels are byte-identical to direct readback");
+                    }
+
+                    /*
+                     * 零拷贝路径的每帧成本：出帧 + 拷进共享纹理（不含主机回读、
+                     * 不含 Dart 解码与上传）。与回读路径的 frame_ms 对照，
+                     * 才是「省了多少」的真实数字。
+                     */
+                    double zc_samples[160]{};
+                    int zc_taken = 0;
+                    LARGE_INTEGER zc_freq{};
+                    QueryPerformanceFrequency(&zc_freq);
+                    for (int i = 0; i < 220 && zc_taken < 160; ++i) {
+                        (void)camera_input(zc, 0.6f, 0.0f, 0.0f, 0.0f, 0.0f);
+                        LARGE_INTEGER a{};
+                        LARGE_INTEGER b{};
+                        QueryPerformanceCounter(&a);
+                        if (render_sync(zc) != 0) continue;
+                        const std::int32_t copy_rc2 = external_copy(zc);
+                        QueryPerformanceCounter(&b);
+                        if (copy_rc2 != 0) continue;
+                        if (i < 60) continue;  // 预热
+                        zc_samples[zc_taken++] =
+                            1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) /
+                            static_cast<double>(zc_freq.QuadPart);
+                    }
+                    if (zc_taken > 10) {
+                        std::sort(zc_samples, zc_samples + zc_taken);
+                        std::printf(
+                            "       zero_copy_frame_ms median=%.3f p95=%.3f n=%d\n",
+                            zc_samples[zc_taken / 2], zc_samples[(zc_taken * 95) / 100],
+                            zc_taken);
+                    }
+                }
+            }
+            destroy(zc);
+        }
+        _putenv_s("GS3D_PRESENT_ZEROCOPY", "");
+    } else if (probe_zero_copy) {
+        std::printf("[warn] zero-copy exports unavailable in this build\n");
+    }
 
     /*
      * 手感调参入口必须**真的**生效，而不是只在单测里被解析过。

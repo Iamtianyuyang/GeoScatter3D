@@ -16,6 +16,7 @@
 #include "render/PointCloudLodGpu.hpp"
 #include "render/PointCloudTileGpu.hpp"
 #include "render/PresentSurface.hpp"
+#include "render/ExternalPresentTarget.hpp"
 #include "render/PointPipeline.hpp"
 #include "render/TileSelection.hpp"
 #include "render/VulkanContext.hpp"
@@ -314,6 +315,27 @@ public:
      * 目标机上根本不可用要好。返回 JSON 文本（调用方不得释放）。
      */
     [[nodiscard]] const std::string& present_capabilities_json();
+
+    /*
+     * 零拷贝呈现目标（Windows + VK_KHR_external_memory_win32）。
+     *
+     * 默认不创建：只有 GS3D_PRESENT_ZEROCOPY=1 且驱动支持时才建。任何一步
+     * 失败都只是让这几个方法返回负值，渲染主路径不受影响——它必须始终能
+     * 退回回读通路。
+     */
+    int ensure_external_present_target();
+
+    /// 把最近一帧（离屏 framebuffer 的颜色附件）拷进共享纹理。
+    int copy_frame_to_external_target();
+
+    /// 共享纹理的信息（JSON：ok / shared_handle / width / height / format）。
+    [[nodiscard]] const std::string& external_present_info_json();
+
+    /// 把共享纹理回读到主机（自检用，验证导出内存真的可读且内容正确）。
+    int read_back_external_target(
+        std::uint8_t* out_rgba,
+        std::uint32_t max_bytes
+    );
 
     // 由发布方记录独立版本。返回 0 时瓦片仍在流入或正在执行连续绘制基准。
     [[nodiscard]] std::uint64_t output_revision() const noexcept;
@@ -649,6 +671,9 @@ private:
     std::uint64_t rendered_epoch_ = 0; ///< 上一帧实际渲染时的 scene_epoch_
     /// present_capabilities_json() 的返回缓冲（返回 const 引用，调用方不得释放）。
     std::string present_capabilities_cache_;
+    /// 零拷贝呈现目标（可选）。valid() 为假时全部退回回读通路。
+    gs3d::render::ExternalPresentTarget external_target_;
+    std::string external_present_info_cache_;
     std::uint64_t tile_signature_ = 0; ///< 上一帧的瓦片驻留集指纹
     bool always_render_ = false;
 
