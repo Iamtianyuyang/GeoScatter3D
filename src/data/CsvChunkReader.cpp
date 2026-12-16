@@ -138,6 +138,14 @@ void for_each_chunk_line(
         return;
     }
 
+    /*
+     * 读法：256 KiB 块循环 + 跨块残行。
+     *
+     * 试过改成 MemoryMappedFile 整块扫描（隔离基准里 2.9 GB/s vs 1.9 GB/s），
+     * 但端到端没有变化：文件在 sniff/plan 阶段就已经进了页缓存，省下的那次
+     * 拷贝被「每块一个映射」的系统调用吃回去了（单线程全解析 269.4 → 268.3 ms，
+     * 噪声内）。不引入平台依赖。
+     */
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("CsvChunkReader: failed to open file: " + path.string());

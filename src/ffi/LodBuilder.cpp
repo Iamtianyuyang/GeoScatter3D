@@ -457,7 +457,11 @@ LodChain LodBuilder::build(
         return chain;
     }
 
+    const auto spacing_started = std::chrono::steady_clock::now();
     chain.estimated_spacing = estimate_spacing(points, config.spacing_sample);
+    const double trace_spacing_ms = std::chrono::duration<double, std::milli>(
+                                        std::chrono::steady_clock::now() - spacing_started
+                                    ).count();
     if (!(chain.estimated_spacing > kMinVoxelSize)) {
         // 点重合或退化：不做降采样（画面上本来就只有一个点）。
         return chain;
@@ -574,7 +578,8 @@ LodChain LodBuilder::build(
 
     if (trace) {
         gs3d::util::log::info()
-            << "[LOD-TRACE] levels=" << trace_levels
+            << "[LOD-TRACE] spacing_ms=" << trace_spacing_ms
+            << " levels=" << trace_levels
             << " attempts=" << trace_attempts
             << " decimate_ms=" << trace_decimate_ms
             << " dedupe_ms=" << trace_dedupe_ms << "\n";

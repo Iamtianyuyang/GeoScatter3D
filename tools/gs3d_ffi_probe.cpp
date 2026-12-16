@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -196,6 +197,53 @@ int main() {
         check(render_sync(engine) == 1, "no glide after reset_camera");
     } else {
         std::printf("[warn] reset_camera unavailable, skipped\n");
+    }
+
+    /*
+     * ---- 7：回读通路的稳态每帧成本 ----
+     *
+     * 这是「流畅」真正的指标：一帧 = 同步出帧（录制 + 提交 + 等 GPU + 回读
+     * 到 staging + 拷到调用方缓冲）。Dart 侧的 decodeImageFromPixels 与
+     * 合成不在这里，但这一段的毫秒数决定 60/120 Hz 预算还剩多少。
+     */
+    {
+        std::vector<std::uint8_t> frame(800u * 600u * 4u);
+        double samples[240]{};
+        int taken = 0;
+        for (int i = 0; i < 320 && taken < 240; ++i) {
+            // 每帧都动一下相机，强制真正重画（否则会走静止跳帧）。
+            (void)camera_input(engine, 0.6f, 0.0f, 0.0f, 0.0f, 0.0f);
+            LARGE_INTEGER freq{};
+            LARGE_INTEGER a{};
+            LARGE_INTEGER b{};
+            QueryPerformanceFrequency(&freq);
+            QueryPerformanceCounter(&a);
+            const std::int32_t sync_rc = render_sync(engine);
+            const std::int32_t read_rc = read_rgba(
+                engine, frame.data(), static_cast<std::uint32_t>(frame.size()), &w, &h,
+                &stride, &seq);
+            QueryPerformanceCounter(&b);
+            if (sync_rc != 0 || read_rc != 0) {
+                continue;
+            }
+            if (i < 80) {
+                continue;  // 预热：前 80 帧不计（首帧要建资源、预热显存）
+            }
+            samples[taken++] = 1000.0 *
+                static_cast<double>(b.QuadPart - a.QuadPart) /
+                static_cast<double>(freq.QuadPart);
+        }
+        if (taken < 10) {
+            check(false, "frame timing collected enough samples");
+        } else {
+            std::sort(samples, samples + taken);
+            const double median = samples[taken / 2];
+            const double p95 = samples[(taken * 95) / 100];
+            std::printf("       frame_ms median=%.3f p95=%.3f n=%d\n", median, p95, taken);
+            // 60 Hz 的单帧预算 16.7 ms；这里只算 CPU 可见的那一段，
+            // 超过 8 ms 就意味着合成器几乎没有余地了。
+            check(median < 8.0, "readback frame cost stays well inside a 60 Hz budget");
+        }
     }
 
     destroy(engine);
