@@ -265,15 +265,25 @@ bool CameraController::update(
     const float viewport_height =
         static_cast<float>(input.viewport_height);
 
-    // --- 输入速度记账（松手后的动量用）---
-    // 单次事件间隔过小会让速度爆表（高回报鼠标），夹到 4–50 ms。
+    /*
+     * --- 输入速度记账（松手后的动量用）---
+     *
+     * 关键：只有在**真的有指针输入**时才刷新 last_input_time_。
+     *
+     * update() 会被每帧调用一次（ViewportCameraSystem::update 对每个视口都调），
+     * 即使这一帧没有任何输入。旧写法在函数开头无条件刷新时间戳，于是
+     * 「静默 45 ms 即视为松手」永远不成立——dragging_ 卡死为真，滑行一次都
+     * 不会发生（端到端实测：pending 恒为 1、相机松手后位姿完全不变）。
+     */
     const auto now = std::chrono::steady_clock::now();
     const float event_dt = std::clamp(
         std::chrono::duration<float>(now - last_input_time_).count(),
         0.004f,
         0.050f
     );
-    last_input_time_ = now;
+    if (input.interacting()) {
+        last_input_time_ = now;
+    }
 
     // --- Rotation: incremental rigid orbit around the orbit pivot ---
     // An explicitly selected world-space focus point wins. Otherwise use

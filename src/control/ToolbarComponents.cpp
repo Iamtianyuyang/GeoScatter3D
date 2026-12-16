@@ -340,7 +340,10 @@ public:
              ComponentType::kCanvas, false},
             {{"get_state", "获取画布状态", false},
              {"focus_point", "聚焦到选中点", false},
-             {"reset_camera", "重置相机", false}}) {}
+             {"reset_camera", "重置相机", false},
+             {"camera_input",
+              "增量相机输入 {dx,dy[,pan,scroll,viewport]}；连续调用即可模拟拖拽",
+              true}}) {}
 protected:
     void do_click(const nlohmann::json&) override {}
 
@@ -351,6 +354,42 @@ protected:
         if (command == "reset_camera") {
             app_state_.control_actions.reset_camera_index = app_state_.active_viewport_index;
             return {{"id", info().id}, {"reset", true}};
+        }
+        if (command == "camera_input") {
+            /*
+             * 增量相机输入：让外部自动化能产生「拖一段再松手」的序列，
+             * 从而使相机惯性可被真正验证（此前只能 reset_camera，无法验证滑行）。
+             * 单位与鼠标一致：逻辑像素的屏幕位移，scroll 为滚轮刻度。
+             */
+            const auto number = [&params](const char* key, float fallback) {
+                const auto it = params.find(key);
+                if (it == params.end() || !it->is_number()) {
+                    return fallback;
+                }
+                return it->get<float>();
+            };
+            if (!params.contains("dx") && !params.contains("dy") &&
+                !params.contains("scroll")) {
+                return {{"id", info().id},
+                        {"ok", false},
+                        {"error", "camera_input needs dx/dy/scroll"}};
+            }
+            app_state_.control_actions.camera_input_requested = true;
+            app_state_.control_actions.camera_input_viewport =
+                params.contains("view") && params["view"].is_number_integer()
+                ? params["view"].get<int>()
+                : -1;
+            app_state_.control_actions.camera_input_pan =
+                params.contains("pan") && params["pan"].is_boolean() &&
+                params["pan"].get<bool>();
+            app_state_.control_actions.camera_input_dx = number("dx", 0.0f);
+            app_state_.control_actions.camera_input_dy = number("dy", 0.0f);
+            app_state_.control_actions.camera_input_scroll = number("scroll", 0.0f);
+            return {{"id", info().id},
+                    {"ok", true},
+                    {"dx", app_state_.control_actions.camera_input_dx},
+                    {"dy", app_state_.control_actions.camera_input_dy},
+                    {"scroll", app_state_.control_actions.camera_input_scroll}};
         }
         return ToolbarComponentBase::execute(command, params);
     }
@@ -368,7 +407,23 @@ protected:
             {"active_viewport", active},
             {"viewport_count", app_state_.render_views.size()},
             {"width", width},
-            {"height", height}
+            {"height", height},
+            // 精确位姿：控制面自动化据此判断「相机是否还在动」。
+            // 截图哈希不可用——整窗截图里 FPS 文本每帧都在变。
+            {"camera", [&] {
+                 if (active < 0 ||
+                     active >= static_cast<int>(app_state_.render_views.size())) {
+                     return nlohmann::json::object();
+                 }
+                 const auto& view =
+                     app_state_.render_views[static_cast<std::size_t>(active)];
+                 return nlohmann::json{
+                     {"position", {view.camera_position[0], view.camera_position[1],
+                                   view.camera_position[2]}},
+                     {"target", {view.camera_target[0], view.camera_target[1],
+                                 view.camera_target[2]}},
+                     {"ortho_height", view.ortho_height}};
+             }()}
         };
     }
 };

@@ -44,6 +44,13 @@ void ViewerApp::fill_render_views(
                 view.frame_time_ms = app_state.performance.frame_time_ms;
                 view.camera_mode = "轨道";
                 view.position = format_vec3_text(camera.position());
+                view.camera_position[0] = camera.position().x;
+                view.camera_position[1] = camera.position().y;
+                view.camera_position[2] = camera.position().z;
+                view.camera_target[0] = camera.target().x;
+                view.camera_target[1] = camera.target().y;
+                view.camera_target[2] = camera.target().z;
+                view.ortho_height = camera.ortho_height();
                 view.fov = camera.fov_y_degrees();
                 const auto& view_push =
                     static_cast<std::size_t>(i) < ctx.viewport_pushes.size()

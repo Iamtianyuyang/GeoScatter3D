@@ -258,6 +258,16 @@ struct RenderViewState {
     float frame_time_ms = 0.0f;
     std::string camera_mode = "轨道";
     std::string position = "0, 0, 0";
+    /*
+     * 精确相机位姿（数值，不是格式化文本）。
+     *
+     * 为什么需要：控制面自动化要判断「相机还在动吗」。整窗截图哈希不可用——
+     * 截图里 FPS 文本每帧都在变，永远判定为「在动」。数值位姿可以严格相等比较，
+     * 是相机惯性这类改变手感的改动唯一可靠的判据。
+     */
+    float camera_position[3] = {0.0f, 0.0f, 0.0f};
+    float camera_target[3] = {0.0f, 0.0f, 0.0f};
+    float ortho_height = 0.0f;
     float fov = 45.0f;
     std::string scale = "500 米";
     std::string legend_title = "高程";
@@ -493,6 +503,13 @@ struct AppState {
         int theme_id = 0;  // gs3d::ui::ThemeId
         int reset_camera_index = -1;
         int camera_view_axis = -1;
+        /// 增量相机输入（见 UiActions::CameraInputCommand）。
+        bool camera_input_requested = false;
+        int camera_input_viewport = -1;
+        bool camera_input_pan = false;
+        float camera_input_dx = 0.0f;
+        float camera_input_dy = 0.0f;
+        float camera_input_scroll = 0.0f;
         bool toggle_fullscreen = false;
         std::string open_project_path;
     } control_actions;

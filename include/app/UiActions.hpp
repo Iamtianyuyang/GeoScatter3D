@@ -107,6 +107,25 @@ struct UiActions {
     int reset_camera_index = -1;
     int camera_view_axis = -1; // 0..5 = +X -X +Y -Y +Z -Z (nav-ball click)
 
+    /*
+     * 控制面驱动的增量相机输入（`canvas.viewport` 的 `camera_input` 命令）。
+     *
+     * 为什么需要它：外部自动化只能 `reset_camera`，无法产生「拖一下然后松手」
+     * 这种序列，于是相机惯性（松手后的滑行）在经典查看器里**无法被验证**——
+     * 只能靠编译通过来推断。这条命令走的正是鼠标用的同一条 `update()` 通路，
+     * 因此速度追踪与滑行语义完全一致。
+     */
+    struct CameraInputCommand {
+        bool requested = false;
+        /// -1 = 当前活动视口。
+        int viewport_index = -1;
+        /// false = 旋转，true = 平移。
+        bool pan = false;
+        float dx = 0.0f;
+        float dy = 0.0f;
+        float scroll = 0.0f;  ///< 滚轮刻度（对数缩放）
+    } camera_input;
+
     bool  point_size_changed = false;
     float point_size = 1.0f;
 

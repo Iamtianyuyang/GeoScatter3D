@@ -83,6 +83,76 @@ void ViewerApp::apply_reset_camera_command(
 }
 
 
+void transfer_camera_input_command(
+    const AppState::ControlActions& source,
+    UiActions& target
+) {
+    // 控制面 → UiActions 的纯搬运。放在这里而不是 ViewerApp.cpp：后者的
+    // 行数受工程护栏约束，而这条命令有 6 个字段。
+    if (!source.camera_input_requested) {
+        return;
+    }
+    target.camera_input.requested = true;
+    target.camera_input.viewport_index = source.camera_input_viewport;
+    target.camera_input.pan = source.camera_input_pan;
+    target.camera_input.dx = source.camera_input_dx;
+    target.camera_input.dy = source.camera_input_dy;
+    target.camera_input.scroll = source.camera_input_scroll;
+}
+
+void ViewerApp::apply_camera_commands(
+    const UiActions& gui_cmds,
+    ViewerAppCameraCommandContext& ctx
+) {
+    // 合并入口：ViewerApp::run() 的行数受工程护栏约束，两个 apply 各自一行
+    // 会让它增长。
+    apply_reset_camera_command(gui_cmds, ctx);
+    if (gui_cmds.camera_input.requested) {
+        apply_camera_input_command(gui_cmds, ctx);
+    }
+}
+
+void ViewerApp::apply_camera_input_command(
+    const UiActions& gui_cmds,
+    ViewerAppCameraCommandContext& ctx
+) {
+    const auto& command = gui_cmds.camera_input;
+    if (!command.requested) {
+        return;
+    }
+    const int index = command.viewport_index < 0
+        ? ctx.streaming_viewport_index
+        : command.viewport_index;
+    if (index < 0 || index >= ctx.n_viewports) {
+        return;
+    }
+
+    /*
+     * 走鼠标用的同一条 CameraController::update() 通路。
+     *
+     * 这样速度追踪、枢轴、俯仰限位、近远平面全部自动一致——如果这里另写一份
+     * 相机数学，自动化验证的就不再是用户实际体验到的东西了。
+     */
+    gs3d::camera::CameraInput input{};
+    auto& camera = ctx.viewport_manager.camera(index);
+    input.viewport_width = camera.viewport_width();
+    input.viewport_height = camera.viewport_height();
+    input.pan = command.pan;
+    input.rotate = !command.pan;
+    input.delta_x = command.dx;
+    input.delta_y = command.dy;
+    input.scroll_y = command.scroll;
+    input.mouse_position_valid = false;
+
+    if (ctx.controllers[static_cast<std::size_t>(index)].update(camera, input)) {
+        ctx.camera_hub.propagate(index, [&](int src, int dst) {
+            ctx.controllers.at(dst).copy_pivot_from(ctx.controllers.at(src));
+        });
+        ctx.streaming_viewport_index = index;
+        ctx.tile_selection_dirty = true;
+    }
+}
+
 void ViewerApp::apply_camera_view_axis_command(
     const UiActions& gui_cmds,
     ViewerAppCameraCommandContext& ctx

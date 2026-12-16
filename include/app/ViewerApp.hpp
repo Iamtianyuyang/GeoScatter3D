@@ -237,6 +237,18 @@ private:
         ViewerAppCameraCommandContext& ctx
     );
 
+    /// 控制面驱动的增量相机输入（`canvas.viewport` 的 `camera_input`）。
+    void apply_camera_input_command(
+        const UiActions& gui_cmds,
+        ViewerAppCameraCommandContext& ctx
+    );
+
+    /// 本帧全部相机命令的合并入口（复位 + 增量输入）。
+    void apply_camera_commands(
+        const UiActions& gui_cmds,
+        ViewerAppCameraCommandContext& ctx
+    );
+
     void apply_project_open_commands(
         const UiActions& gui_cmds,
         gs3d::platform::Window& window
@@ -265,5 +277,16 @@ private:
     std::atomic<std::uint64_t>     region_stats_gen_{0};
     int                            region_stats_view_index_ = 0;
 };
+
+/*
+ * 控制面动作 → UiActions 的纯搬运（`canvas.viewport` 的 `camera_input`）。
+ *
+ * 做成自由函数而不是 ViewerApp 的成员：ViewerApp.cpp 的行数受工程护栏约束，
+ * 而这条命令有 6 个字段要搬。
+ */
+void transfer_camera_input_command(
+    const AppState::ControlActions& source,
+    UiActions& target
+);
 
 } // namespace gs3d::app

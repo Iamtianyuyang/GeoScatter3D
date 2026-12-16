@@ -99,9 +99,8 @@ void apply_control_actions(
         );
         persist_ui_preferences(app_state, static_cast<gs3d::ui::ThemeId>(ca.theme_id));
     }
-    if (ca.reset_camera_index >= 0) {
-        gui_cmds.reset_camera_index = ca.reset_camera_index;
-    }
+    if (ca.reset_camera_index >= 0) gui_cmds.reset_camera_index = ca.reset_camera_index;
+    transfer_camera_input_command(ca, gui_cmds);
     if (ca.camera_view_axis == -2) {
         // 特殊值：新建视图
         if (gs3d::ui::has_hidden_view(app_state)) {
@@ -646,7 +645,7 @@ int ViewerApp::run() {
                 .streaming_viewport_index = streaming_viewport_index,
                 .tile_selection_dirty = tile_selection_dirty
             };
-            apply_reset_camera_command(gui_cmds, cam_ctx);
+            apply_camera_commands(gui_cmds, cam_ctx);
             apply_camera_view_axis_command(gui_cmds, cam_ctx); // nav-ball click
             render_settings.apply_commands(
                 gui_cmds.render_settings_commands,
