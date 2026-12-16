@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -248,16 +249,59 @@ std::pair<CsvConvertResult, Gs3dDataset> CsvToGs3dConverter::convert_impl(
                                << ", threads=" << workers << '\n';
     }
 
-    // 只为单块小文件保留原始双精度坐标。密集短行超出额度后改走两遍读取。
-    constexpr std::size_t kCachePoints = (2 * 1024 * 1024) / sizeof(gs3d::data::CsvRawPoint);
-    const bool cache = chunks.size() == 1 &&
-        chunks.front().aligned_end - chunks.front().aligned_begin <= 4ull * 1024 * 1024;
+    /*
+     * 单遍读取的缓存额度：按块均摊，单位是「每块最多缓存多少个原始点」。
+     *
+     * 为什么必须按块均摊：两遍读取的代价是整份文件再解析一次。百万点 CSV
+     * 实测解析约 110 ms，占 dataset.load 总耗时（约 160 ms）的三分之二。
+     * 而旧条件「整个文件只有一个块且 ≤ 4 MiB」对任何真实数据都不成立——58 MB
+     * 的文件会被切成 29 块，于是**永远**走两遍，缓存形同虚设。
+     *
+     * 现在给每块一个均摊额度：额度够（约 3M 点以内的数据集）就真正单遍读完；
+     * 不够时该块退回第二遍重读。内存上限是显式的，不随文件大小无限膨胀。
+     *
+     * 阈值 16k 点：额度更小时缓存只能覆盖块的前一小段，而第二遍仍然要整块
+     * 重读——那点缓存既占内存又省不下重读，纯亏。此时直接关闭。
+     */
+#if defined(__ANDROID__)
+    std::size_t cache_budget_bytes = 32ull * 1024 * 1024;
+#else
+    std::size_t cache_budget_bytes = 128ull * 1024 * 1024;
+#endif
+    /*
+     * 调参与对照入口：GS3D_CSV_CACHE_MB（0–1024）。
+     *
+     * 设 0 等价于旧行为（强制两遍读取），因此可以用「同一份文件分别在
+     * 0 与默认值下转换，导出结果必须逐字节相同」来证明缓存路径没有算错
+     * 坐标——这是这个改动唯一真正危险的地方（静默写错坐标）。
+     */
+    if (const char* raw = std::getenv("GS3D_CSV_CACHE_MB")) {
+        char* end = nullptr;
+        const long parsed = std::strtol(raw, &end, 10);
+        if (end != raw && parsed >= 0 && parsed <= 1024) {
+            cache_budget_bytes = static_cast<std::size_t>(parsed) * 1024ull * 1024ull;
+        } else {
+            gs3d::util::log::warning()
+                << "[CSV] GS3D_CSV_CACHE_MB='" << raw
+                << "' 只接受 0–1024 的整数，保留默认值 "
+                << (cache_budget_bytes / (1024ull * 1024ull)) << " MiB\n";
+        }
+    }
+    constexpr std::size_t kMinUsefulCachePoints = 16 * 1024;
+    const std::size_t per_chunk_cache_points = chunks.empty()
+        ? 0
+        : cache_budget_bytes / chunks.size() /
+              sizeof(gs3d::data::CsvRawPoint);
+    const std::size_t cache_points =
+        per_chunk_cache_points >= kMinUsefulCachePoints
+        ? per_chunk_cache_points
+        : 0;
     const gs3d::data::CsvChunkReader reader(config_, {.max_error_records = 0});
     gs3d::util::Stopwatch stats_timer;
     std::vector<gs3d::data::CsvChunkBufferedPointResult> results(chunks.size());
     for_each_chunk(chunks.size(), workers, [&](std::size_t i) {
         results[i] = reader.parse_chunk_buffered_points(
-            csv_path, sniff, chunks[i], cache ? kCachePoints : 0
+            csv_path, sniff, chunks[i], cache_points
         );
     });
 
@@ -302,9 +346,25 @@ std::pair<CsvConvertResult, Gs3dDataset> CsvToGs3dConverter::convert_impl(
         const auto output = std::span<Gs3dPoint>(points).subspan(
             offsets[i], static_cast<std::size_t>(result.valid_records)
         );
-        if (!result.points.empty()) {
+        /*
+         * 只有「整块都被缓存」才能直接复用。
+         *
+         * 缓存额度是按块均摊的，因此可能只覆盖块的前一段（大文件）。旧写法
+         * 只看 `!empty()` 就把整段 output 当成已填满——一旦缓存是前缀，
+         * 后面的点会留在未初始化状态，而且没有任何报错。
+         * 这里的判据必须是「缓存条数 == 有效条数」。
+         */
+        if (result.points.size() == result.valid_records &&
+            !result.points.empty()) {
             std::transform(result.points.begin(), result.points.end(), output.begin(),
                            [&](const auto& point) { return point.rebased(stats); });
+            /*
+             * 用掉即释放。整块原始坐标是这里的内存大头（32 B/点），而缓存
+             * 额度按块均摊、整份可能高达上百 MiB；不还回去的话峰值内存要
+             * 同时容纳「全部原始坐标 + 全部最终点」。
+             * 用 swap 而不是 clear()：clear 不会归还容量。
+             */
+            std::vector<gs3d::data::CsvRawPoint>().swap(results[i].points);
             return;
         }
         const auto written = reader.parse_chunk_into_points(

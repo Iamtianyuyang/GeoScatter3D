@@ -1,11 +1,13 @@
 #include "data/CsvChunkPlanner.hpp"
 #include "data/CsvChunkUtils.hpp"
+#include "preprocess/CsvToGs3dConverter.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -126,4 +128,83 @@ TEST_CASE("CSV boundary scans leave the stream at the following record", "[csv][
     CHECK(gs3d::data::extend_to_record_end(file, 8) == bytes.size());
     CHECK(gs3d::data::extend_to_record_end(file, bytes.size() + 1) == bytes.size());
     CHECK(gs3d::data::align_to_next_record_begin(file, bytes.size() + 1) == bytes.size() + 1);
+}
+
+/*
+ * 单遍读取缓存必须与两遍读取**逐位等价**。
+ *
+ * 背景：CSV 打开原先永久走两遍（第一遍求包围盒/原点，第二遍才转成
+ * Gs3dPoint），因为「单遍缓存」的启用条件被写死成「整个文件只有一个块且
+ * ≤ 4 MiB」——对任何真实数据都不成立。放开成按块均摊额度之后，风险只有一个：
+ * 缓存里的原始双精度坐标与「重新解析」的结果出现任何差异，都会静默写错
+ * 坐标，而且不会让任何断言变红。所以这里直接拿两条路径的输出逐位对比。
+ *
+ * GS3D_CSV_CACHE_MB=0 强制回到两遍读取，是本用例的对照组。
+ */
+TEST_CASE("cached single-pass CSV conversion matches the two-pass result")
+{
+    namespace fs = std::filesystem;
+
+    // 4 个分块：chunk_bytes 压到 32 KiB，文件约 160 KiB。
+    const auto write_fixture = [](const fs::path& path) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        REQUIRE(out);
+        out << "x,y,z,value\n";
+        for (int i = 0; i < 1600; ++i) {
+            const double x = 512345.25 + static_cast<double>(i % 40) * 0.5;
+            const double y = 4012345.75 + static_cast<double>(i / 40) * 0.5;
+            const double z = 120.5 + static_cast<double>(i % 7) * 0.125;
+            out << x << ',' << y << ',' << z << ',' << z << '\n';
+        }
+        out.close();
+        REQUIRE(out);
+    };
+
+    const fs::path dir = fs::temp_directory_path() /
+        ("gs3d-csv-cache-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path csv = dir / "fixture.csv";
+    write_fixture(csv);
+
+    gs3d::data::CsvChunkPlanConfig plan;
+    plan.target_chunk_bytes = 32 * 1024;
+    plan.min_parallel_file_bytes = 0;
+
+    const auto run = [&](const char* cache_mb) {
+        if (cache_mb == nullptr) {
+            _putenv_s("GS3D_CSV_CACHE_MB", "");
+        } else {
+            _putenv_s("GS3D_CSV_CACHE_MB", cache_mb);
+        }
+        gs3d::preprocess::CsvToGs3dConverter converter({}, plan);
+        return converter.load(csv);
+    };
+
+    const auto cached = run(nullptr);
+    const auto two_pass = run("0");
+    _putenv_s("GS3D_CSV_CACHE_MB", "");
+
+    REQUIRE(cached.point_count() == two_pass.point_count());
+    CHECK(cached.point_count() == 1600);
+
+    const auto& a = cached.points();
+    const auto& b = two_pass.points();
+    REQUIRE(a.size() == b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        INFO("point " << i);
+        CHECK(a[i].x == b[i].x);
+        CHECK(a[i].y == b[i].y);
+        CHECK(a[i].z == b[i].z);
+        CHECK(a[i].value == b[i].value);
+    }
+
+    // 头部的原点与包围盒也必须一致：它们是 rebased() 的输入。
+    CHECK(cached.header().origin_x == two_pass.header().origin_x);
+    CHECK(cached.header().origin_y == two_pass.header().origin_y);
+    CHECK(cached.header().bbox_min_z == two_pass.header().bbox_min_z);
+    CHECK(cached.header().bbox_max_z == two_pass.header().bbox_max_z);
+
+    fs::remove_all(dir, ec);
 }
