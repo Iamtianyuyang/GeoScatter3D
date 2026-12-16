@@ -7,11 +7,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <numeric>
+#include <random>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -205,6 +209,100 @@ TEST_CASE("cached single-pass CSV conversion matches the two-pass result")
     CHECK(cached.header().origin_y == two_pass.header().origin_y);
     CHECK(cached.header().bbox_min_z == two_pass.header().bbox_min_z);
     CHECK(cached.header().bbox_max_z == two_pass.header().bbox_max_z);
+
+    fs::remove_all(dir, ec);
+}
+/*
+ * 十进制快速路径必须与 std::from_chars **逐位**一致。
+ *
+ * 背景：CsvNumber 里新增了 Clinger 快速路径（≤15 位有效数字 + |指数| ≤ 22
+ * 时用「尾数 × 10^exp」一次舍入）。MSVC 的 from_chars 解析 double 约 47 ns/个，
+ * 而百万点 CSV 每点 4 个数就是 187 ms（单线程）——占整份文件解析时间的 57%。
+ *
+ * 快速路径的正确性依赖 Clinger 的结论，但「结论对」不等于「实现没写错」。
+ * 这里让同一批字面量分别经过两条路径，再逐位比较落盘的坐标：
+ *   - 期望值在用例里用 std::from_chars 独立算一遍（含同一个 origin 的 rebase）；
+ *   - 实际值来自 CsvToGs3dConverter 的完整转换。
+ * 任何一个字面量算错都会让对应坐标的位模式不同。
+ */
+TEST_CASE("fast decimal parsing matches from_chars bit for bit")
+{
+    namespace fs = std::filesystem;
+
+    std::vector<std::string> literals = {
+        "0", "0.0", "-0", "1", "-1", "0.001", "-0.001",
+        "500000.25", "-500000.25", "4000000.75",
+        "999999999999999",      // 15 位有效数字：快速路径上限
+        "1234567890123456",     // 16 位：必须退回 from_chars
+        "0.000000000000000000001",
+        "1e5", "-1.5e-7",       // 指数记法：必须退回
+        "  42.5  ",             // 两端空白
+        "000123.4500",          // 前导零 + 尾随零
+        ".5",                   // 缺整数部分
+        "-.25",
+    };
+    // 随机补足：模拟真实坐标量级上的普通十进制写法。
+    std::mt19937 rng(20260101);
+    std::uniform_real_distribution<double> spread(-5.0e5, 5.0e5);
+    for (int i = 0; i < 400; ++i) {
+        char buffer[64];
+        std::snprintf(buffer, sizeof(buffer), "%.6f", spread(rng));
+        literals.emplace_back(buffer);
+    }
+
+    // 期望值：完全独立地按 from_chars 解析同一批字面量。
+    std::vector<double> parsed;
+    parsed.reserve(literals.size());
+    for (const auto& text : literals) {
+        double v = 0.0;
+        const auto begin = text.data();
+        const auto end = begin + text.size();
+        auto first = begin;
+        while (first != end && (*first == ' ' || *first == '\t')) ++first;
+        auto last = end;
+        while (last != first && (*(last - 1) == ' ' || *(last - 1) == '\t')) --last;
+        const auto result = std::from_chars(first, last, v);
+        REQUIRE(result.ec == std::errc{});
+        REQUIRE(result.ptr == last);
+        parsed.push_back(v);
+    }
+
+    const fs::path dir = fs::temp_directory_path() /
+        ("gs3d-csv-fastnum-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path csv = dir / "numbers.csv";
+    {
+        std::ofstream out(csv, std::ios::binary | std::ios::trunc);
+        REQUIRE(out);
+        out << "x,y,z,value\n";
+        for (std::size_t i = 0; i < literals.size(); ++i) {
+            out << literals[i] << ",1.5,2.5," << static_cast<double>(i) << '\n';
+        }
+        out.close();
+        REQUIRE(out);
+    }
+
+    gs3d::preprocess::CsvToGs3dConverter converter;
+    const auto dataset = converter.load(csv);
+    REQUIRE(dataset.point_count() == literals.size());
+
+    const double origin_x = dataset.header().origin_x;
+    // 期望的 origin 必须由同一批 double 的中位数算出（与转换器同一算法）。
+    double lo = parsed.front();
+    double hi = parsed.front();
+    for (const double v : parsed) {
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    CHECK(origin_x == std::midpoint(lo, hi));
+
+    const auto& points = dataset.points();
+    for (std::size_t i = 0; i < parsed.size(); ++i) {
+        INFO("literal '" << literals[i] << "' parsed as " << parsed[i]);
+        CHECK(points[i].x == static_cast<float>(parsed[i] - origin_x));
+    }
 
     fs::remove_all(dir, ec);
 }
