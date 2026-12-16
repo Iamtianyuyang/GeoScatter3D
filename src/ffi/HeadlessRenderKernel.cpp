@@ -185,10 +185,21 @@ void HeadlessRenderKernel::destroy_gpu_resources(bool keep_cpu_caches) noexcept 
         vkDestroyCommandPool(context_->device(), command_pool_, nullptr);
         command_pool_ = VK_NULL_HANDLE;
     }
+    /*
+     * 外部呈现图像必须在 context_ 销毁**之前**释放。
+     *
+     * 这里曾经漏掉过：ExternalPresentTarget 的析构会去读 context_->device()，
+     * 而 context_.reset() 之后那已经是悬垂指针。更糟的是 attach_surface /
+     * detach_surface 都会走到这里，于是每附加一次 Surface 就泄漏一个
+     * VkImage、一次 dedicated 分配和一个 NT 句柄，而且 create() 的幂等早退
+     * 还会把失效的旧图像当成有效目标继续用。
+     * vkDestroyImage / vkFreeMemory 要求设备仍然存活，顺序不能反。
+     */
+    external_target_.destroy();
     context_.reset();
 }
 
-void HeadlessRenderKernel::ensure_frame_resources(std::size_t bytes) {
+void HeadlessRenderKernel::ensure_frame_sync_objects() {
     const VkDevice device = context_->device();
 
     if (frame_command_ == VK_NULL_HANDLE) {
@@ -211,10 +222,15 @@ void HeadlessRenderKernel::ensure_frame_resources(std::size_t bytes) {
             "create frame fence"
         );
     }
+}
+
+void HeadlessRenderKernel::ensure_frame_resources(std::size_t bytes) {
+    ensure_frame_sync_objects();
 
     if (bytes == 0 || staging_capacity_ >= bytes) {
         return;
     }
+    const VkDevice device = context_->device();
 
     // 扩容：旧缓冲可能仍被上一帧使用，先等设备空闲再释放。
     vkDeviceWaitIdle(device);
@@ -1860,8 +1876,45 @@ int HeadlessRenderKernel::render_rgba(
             set_error("output buffer too small");
             return -1;
         }
+        /*
+         * 零拷贝通路的尺寸护栏。resize() 目前只重建 framebuffer，外部图像还
+         * 停在旧尺寸（P5 才会让它跟着重建）；这期间若照原样 vkCmdCopyImage，
+         * 就是越界写共享纹理——必须在录制前失败，而不是交给驱动。
+         * 同时拒绝「成员目标与入参图像不是同一张」：过渡的是成员、拷贝的是
+         * 入参，两者分叉时画面会莫名花屏。
+         */
+        if (!to_host) {
+            const VkExtent2D target_extent = external_target_.extent();
+            if (external_target != external_target_.image() ||
+                target_extent.width != w || target_extent.height != h) {
+                set_error("external present: extent mismatch");
+                return -3;
+            }
+        }
 
-        if (to_host) ensure_frame_resources(bytes);
+        /*
+         * 两条通路都必须先有命令缓冲与栅栏：零拷贝只是不建 staging，
+         * 提交与等待一步没少。这里曾经只在 to_host 时申请，于是
+         * 「新引擎的第一帧就是零拷贝」会拿空句柄进 vkBeginCommandBuffer
+         * ——loader 直接解引用空指针，不是能返回 -3 的错误码。
+         *
+         * 现有自动化都测不到这个空窗：probe 先跑 render_sync，Dart 服务层在
+         * attach 成功后先请求一帧回读。用例里必须显式构造「无前置回读」。
+         */
+        if (to_host) {
+            ensure_frame_resources(bytes);
+        } else {
+            ensure_frame_sync_objects();
+        }
+        /*
+         * 把「同步对象必须存在」变成可返回的错误：没有这道检查，未来的回归
+         * 会以空句柄进 vkBeginCommandBuffer，在 loader 里直接终止进程
+         * （0xC0000409），任何 REQUIRE 都拦不住、也没有 last_error 可看。
+         */
+        if (frame_command_ == VK_NULL_HANDLE || frame_fence_ == VK_NULL_HANDLE) {
+            set_error("frame sync objects unavailable");
+            return -3;
+        }
         const VkDevice device = context_->device();
 
         advance_camera_inertia_locked();

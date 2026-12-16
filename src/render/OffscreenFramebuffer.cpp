@@ -255,8 +255,12 @@ void OffscreenFramebuffer::create_color_image() {
     image_info.format        = color_format_;
     image_info.tiling        = VK_IMAGE_TILING_OPTIMAL;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    // TRANSFER_SRC 必须是创建期 usage：回读（vkCmdCopyImageToBuffer）与
+    // 零拷贝的 copy_from 都要从这里拷出去。缺这一位的旧代码在多数驱动上
+    // 碰巧能跑，但校验层会报 VUID 错误（见 probe 的 GS3D_PROBE_VALIDATION）。
     image_info.usage         = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-                             | VK_IMAGE_USAGE_SAMPLED_BIT;
+                             | VK_IMAGE_USAGE_SAMPLED_BIT
+                             | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     image_info.samples       = VK_SAMPLE_COUNT_1_BIT;
     image_info.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
 

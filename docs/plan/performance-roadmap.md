@@ -144,7 +144,11 @@ P95 只在**中位数上方 3–5%**，没有任何尾部。旧数字来自一�
 ---
 ## P4 · Windows 零拷贝呈现（进行中）
 
-**状态：🔨 Vulkan 半段完成并已逐字节验证（2026-12-16）**
+**状态：🔨 引擎半段 + 宿主判定逻辑完成；宿主实机仍未验证（2026-12-16）**
+
+> 详细推进计划见 [`zero-copy-present-plan.md`](zero-copy-present-plan.md)
+> （2026-12-16，main@c9ea45b）：按「直渲正确性 → 消费侧句柄兼容 → GUI 首验 →
+> 同步/resize/截图 → 默认开关决策」排序，每阶段带判据与回退。
 
 计划里的触发门槛是「原生 + Dart 解码 > 4 ms/帧」，实测 1.0 ms → 按判据本应不做。但目标条款仍在，因此改为**默认关闭、按需开启**的方式落地，风险可控。
 
@@ -170,14 +174,23 @@ $env:GS3D_PROBE_ZEROCOPY = "1"
 [ok]   external present target created
        external_info={"ok":true,"width":1196,"height":591,"format":37,"shared_handle":1068}
 [ok]   shared-texture pixels are byte-identical to direct readback
-       zero_copy_frame_ms median=0.437 p95=0.522 n=160
-       frame_ms median=0.470 p95=0.565 n=240      # 回读路径对照
+       zero_copy_frame_ms median=0.091 p95=0.233 n=160
+       frame_ms          median=0.497 p95=0.715 n=240   # 回读路径对照
 PASSED (0 failures)
 ```
 
 **关键判据**：经共享纹理回来的像素与直接回读**逐字节相同**。内存布局、格式转换、屏障任一环节写错都会让这条变红。
 
-**收益（诚实口径）**：原生侧只从 0.470 降到 0.437 ms（−7%）——因为自检路径仍有一次 `vkQueueSubmit` + `vkWaitForFences`，而且做了一次 GPU 直拷。真正的收益在**省掉 2.8 MB 主机拷贝与 Dart 侧 0.427 ms 解码**，端到端约 0.90 → 0.44 ms（−51%，约 0.46 ms/帧 = 60 Hz 预算的 2.8%）。
+> ⚠️ **这条判据的适用范围被高估了**：它比较的是
+> `external_present_copy`（`copy_from`）写进共享纹理再读回的像素，
+> **没有经过每帧直渲分支**（`vkCmdCopyImage` + `prepare_destination`）。
+> 直渲路径目前没有任何像素证据，见详细计划的 D4。
+
+**收益（诚实口径）**：原生侧从 0.497 降到 0.091 ms（约 5.5×，直渲省掉了
+staging 与两次整帧拷贝）。真正的大头仍是**省掉 2.8 MB 主机拷贝与 Dart 侧
+0.427 ms 解码**；端到端数字要等详细计划 P7 的 A/B 测量。
+注意 `render_frame_external` 内部仍有 `vkWaitForFences`，且是在 UI isolate
+上同步调用（D31），所以收益不是“零阻塞”。
 
 **宿主半段（Flutter 侧注册）— 已完成，但只有编译级验证**
 
@@ -190,6 +203,14 @@ PASSED (0 failures)
 - Dart 侧：`WindowsPresentSurfaceBinder` + 服务层接线。**默认不启用**——
   `GS3D_PRESENT_ZEROCOPY=1` 且 `Platform.isWindows` 时才换 binder，否则完全走
   原来的回读通路（零行为变化，已实测 409 项 Flutter 测试全绿）。
+  注意：这 409 项里**没有一条**走到 Windows 每帧分支——能力判定写死成
+  `is WindowsPresentSurfaceBinder` 具体类型（D29），门禁绿不等于零拷贝被测过。
+
+> ⚠️ **句柄类型未证**：`kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle` 在
+> Flutter 引擎里走的是 `IDXGIResource::GetSharedHandle`（legacy/KMT 共享
+> 句柄），而引擎导出的是 `D3D11_TEXTURE_BIT`（NT 句柄）。两者是否通用**没有
+> 任何证据**——目前只有编译级验证，没有在 GUI 里跑过。这是详细计划 P2 的
+> 阻塞项（D1）。
 - 每帧由 `gs3d_engine_render_frame_external` 一次调用完成「出帧 + 写进共享
   纹理」，再由平台标记新帧。失败自动 `_fallbackToReadback`。
 
@@ -224,6 +245,12 @@ runner 侧只剩字段搬运。
 29 断言）钉住：句柄原样透传、宽高、**格式必须是 BGRA**、每帧标记、重建前解绑、
 非法输入不触达平台层、注册失败后不留「看起来已附着」的假象。
 
+> ⚠️ 其中「格式必须是 BGRA」这条断言**本身是错的**：引擎离屏 framebuffer 是
+> `VK_FORMAT_R8G8B8A8_UNORM`（`external_info` 实测 `format=37`），
+> `ZeroCopyController::Attach` 的注释也写着 BGRA——与代码相反。
+> 正确修法是让 descriptor 格式从 `external_info` 推导，**同时改这 5 条断言**，
+> 否则门禁会阻止正确修法（详细计划 D5）。
+
 **仍未验证的部分**
 
 - 宿主半段**只有编译级证据**：本环境无法启动 GUI 进程，所以「纹理注册成功、
@@ -231,7 +258,10 @@ runner 侧只剩字段搬运。
   `-Launch`，看诊断读数是否显示「零拷贝纹理」。
 - 窗口尺寸变化会 detach 并退回回读（纹理尺寸由引擎分配，重建整条链路属后续工作）。
 - 关键互斥量（`VK_KHR_win32_keyed_mutex`）尚未接入提交，当前靠
-  `vkWaitForFences` 保证完成后再交句柄。
+  `vkWaitForFences` 保证完成后再交句柄。**而且连规范前置都没满足**：图像
+  从未进入 `VK_IMAGE_LAYOUT_GENERAL`，也没有释放到
+  `VK_QUEUE_FAMILY_EXTERNAL`（违反 `VUID-VkImageMemoryBarrier-dstQueueFamilyIndex-12331`），
+  所以 D3D11 侧能否看到写入本身未证（详细计划 D17）。
 - ~~每帧仍多一次主机拷贝~~：已修复。`render_rgba` 现在接受 `VkImage external_target`，
   非空时把 `vkCmdCopyImageToBuffer` 换成 `vkCmdCopyImage`，跳过 staging、
   主机 memcpy 与 host barrier，仍与渲染录在同一条命令缓冲里。

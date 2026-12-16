@@ -684,7 +684,7 @@ target_link_libraries(GeoScatter3DBenchmark PRIVATE
 copy_runtime_assets(GeoScatter3DBenchmark)
 
 # 跨端入口与原桌面查看器共用同一批格式、渲染和交互测试。
-foreach(suite IN ITEMS ActionRegistry Gs3dExporter RegionStats PointQuery EngineHost LodBuilder PresentSurface RenderThroughput)
+foreach(suite IN ITEMS ActionRegistry Gs3dExporter RegionStats PointQuery EngineHost LodBuilder PresentSurface RenderThroughput ExternalPresentTarget)
     set(target "GeoScatter3D${suite}Tests")
     add_executable(${target} "${suite}Tests.cpp")
     target_link_libraries(${target} PRIVATE gs3d_engine_core gs3d_command Catch2::Catch2WithMain)

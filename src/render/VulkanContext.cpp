@@ -78,7 +78,13 @@ VulkanContext::VulkanContext(VulkanContextConfig config)
 #ifndef NDEBUG
     // Debug 构建保留调用方的 validation 请求。
 #else
-    config_.enable_validation_layers = false;
+    // Release 默认关闭校验层（有可观开销）。但“100 帧无 VUID”这条判据必须
+    // 能在生产二进制上执行，否则只能靠 Debug 构建自欺欺人：显式设置
+    // GS3D_VULKAN_VALIDATION=1 时保留调用方的请求，探针/验证脚本据此跑一次
+    // 带校验层的真实 DLL 链路（D18）。
+    if (std::getenv("GS3D_VULKAN_VALIDATION") == nullptr) {
+        config_.enable_validation_layers = false;
+    }
 #endif
 
     if (!config_.headless && !config_.surface_provider.valid()) {

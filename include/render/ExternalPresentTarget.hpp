@@ -41,6 +41,10 @@ public:
      * 返回 false 表示「本机做不了零拷贝」，调用方必须退回回读通路，
      * 不得把它当成致命错误——这是可选优化路径。
      *
+     * 幂等：尺寸、格式**与创建设备**都没变时直接返回 true。设备身份必须参与
+     * 比较：attach_surface / detach_surface 会重建 VulkanContext，只看
+     * extent/format 会返回上一个设备上的陈旧 VkImage 与失效句柄。
+     *
      * 失败原因放在 last_error()。
      */
     [[nodiscard]] bool create(
@@ -50,6 +54,13 @@ public:
         VkFormat format
     );
 
+    /*
+     * 释放图像、内存与 NT 句柄。幂等，可重复调用。
+     *
+     * **必须在 VulkanContext 析构之前调用**。本类只在创建时记下 VkDevice，
+     * 不再回头读 VulkanContext；但 vkDestroyImage / vkFreeMemory 仍然要求
+     * 设备还活着。内核的 destroy_gpu_resources() 已经保证了这个顺序。
+     */
     void destroy() noexcept;
 
     [[nodiscard]] bool valid() const noexcept {
@@ -66,6 +77,12 @@ public:
 
     [[nodiscard]] VkFormat format() const noexcept {
         return format_;
+    }
+
+    /// 创建时记下的设备；`valid() == false` 时为 VK_NULL_HANDLE。
+    /// 诊断与生命周期测试用：设备变了就必须重建，不能只看尺寸 / 格式。
+    [[nodiscard]] VkDevice device() const noexcept {
+        return device_;
     }
 
     /// 交给 Flutter 的 NT 句柄；未创建时为 nullptr。所有权仍在本对象。
@@ -119,7 +136,11 @@ public:
 private:
     void set_error(const char* message) noexcept;
 
-    const VulkanContext* context_ = nullptr;
+    /*
+     * 创建时记下的设备，用于释放。不再保存 VulkanContext 指针：那是借用
+     * 引用，context 重建后就成了悬垂指针（见 destroy() 的注释）。
+     */
+    VkDevice device_ = VK_NULL_HANDLE;
     VkImage image_ = VK_NULL_HANDLE;
     VkDeviceMemory memory_ = VK_NULL_HANDLE;
     VkExtent2D extent_{};

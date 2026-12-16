@@ -522,6 +522,15 @@ private:
     /// keep_cpu_caches=true 时保留纯 CPU 资产（LOD 链、瓦片 sidecar 与点缓存），
     /// 供 Surface 重建后只重传 GPU 缓冲；false 时全部丢弃（换数据集/销毁）。
     void destroy_gpu_resources(bool keep_cpu_caches = false) noexcept;
+    /*
+     * 帧同步对象（命令缓冲 + 栅栏）与 staging 缓冲分开申请。
+     *
+     * 两条通路都要提交命令缓冲、都要等栅栏，但只有回读通路需要 staging。
+     * 合在一起的结果是零拷贝分支从不创建命令缓冲 —— 第一帧直接拿
+     * VK_NULL_HANDLE 去 vkBeginCommandBuffer，在 loader 里就是空指针解引用
+     * （不是可恢复的 VkResult）。见 D2。
+     */
+    void ensure_frame_sync_objects();
     /// 申请/复用帧资源（命令缓冲、栅栏、常驻 staging 缓冲）。
     void ensure_frame_resources(std::size_t bytes);
     void destroy_frame_resources() noexcept;

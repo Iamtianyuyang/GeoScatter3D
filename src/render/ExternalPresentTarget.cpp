@@ -5,6 +5,7 @@
 #endif
 
 #include "render/ExternalPresentTarget.hpp"
+#include "util/Log.hpp"
 
 #if defined(_WIN32)
 
@@ -94,26 +95,32 @@ void ExternalPresentTarget::set_error(const char* message) noexcept {
 }
 
 void ExternalPresentTarget::destroy() noexcept {
-    // 句柄所有权在本对象：销毁前先关掉，避免泄漏内核对象。
+    /*
+     * 先关句柄，再销毁图像：句柄是这块内存的另一个名字，留着它就会在
+     * D3D11 侧悬空（NT 句柄的引用计数在 CloseHandle 之后才归零）。
+     */
     if (shared_handle_ != nullptr) {
         CloseHandle(static_cast<HANDLE>(shared_handle_));
         shared_handle_ = nullptr;
     }
-    if (context_ != nullptr && context_->device() != VK_NULL_HANDLE) {
-        const VkDevice device = context_->device();
+    if (device_ != VK_NULL_HANDLE) {
         if (image_ != VK_NULL_HANDLE) {
-            vkDestroyImage(device, image_, nullptr);
+            vkDestroyImage(device_, image_, nullptr);
         }
         if (memory_ != VK_NULL_HANDLE) {
-            vkFreeMemory(device, memory_, nullptr);
+            vkFreeMemory(device_, memory_, nullptr);
         }
     }
+    /*
+     * 状态一律清空，且顺序无关紧要：valid() 只看 image_，所以哪怕 destroy()
+     * 被重复调用（析构 + 显式调用），第二次也是一次空转。
+     */
+    device_ = VK_NULL_HANDLE;
     image_ = VK_NULL_HANDLE;
     memory_ = VK_NULL_HANDLE;
     extent_ = {};
     format_ = VK_FORMAT_UNDEFINED;
     layout_ = VK_IMAGE_LAYOUT_UNDEFINED;
-    context_ = nullptr;
 }
 
 bool ExternalPresentTarget::create(
@@ -126,9 +133,15 @@ bool ExternalPresentTarget::create(
         set_error("external present: zero extent");
         return false;
     }
-    if (valid() && extent_.width == width && extent_.height == height &&
-        format_ == format) {
-        return true;  // 尺寸与格式都没变
+    /*
+     * 幂等早退必须带上设备身份：attach_surface / detach_surface 会重建
+     * VulkanContext，若只看 extent/format，这里会返回上一个设备上的陈旧
+     * VkImage 与已失效的 NT 句柄 —— 错误会在很远的地方以「注册失败 / 花屏」
+     * 出现，没人能把它和 context 重建联系起来。
+     */
+    if (valid() && device_ == context.device() &&
+        extent_.width == width && extent_.height == height && format_ == format) {
+        return true;  // 尺寸、格式与设备都没变
     }
     destroy();
 
@@ -144,6 +157,59 @@ bool ExternalPresentTarget::create(
     external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
     external.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT;
 
+    /*
+     * 先问驱动“这个组合到底能不能导出”，而不是等校验层或消费侧来告诉我们。
+     * 注意：NVIDIA 驱动对 D3D11 NT 句柄会报告 EXPORTABLE 缺失，但实际导出可用
+     * （probe 的逐字节回读即为证），所以这里只记录、不据此拒绝——真正的判据
+     * 是句柄能不能拿到、消费侧能不能打开。
+     */
+    constexpr VkImageUsageFlags kExternalUsage =
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    {
+        VkPhysicalDeviceExternalImageFormatInfo external_format{};
+        external_format.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO;
+        external_format.handleType =
+            VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT;
+
+        VkPhysicalDeviceImageFormatInfo2 format_info{};
+        format_info.sType =
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2;
+        format_info.format = format;
+        format_info.type = VK_IMAGE_TYPE_2D;
+        format_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        format_info.usage = kExternalUsage;
+        format_info.pNext = &external_format;
+
+        VkExternalImageFormatProperties external_props{};
+        external_props.sType =
+            VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES;
+        VkImageFormatProperties2 format_props{};
+        format_props.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2;
+        format_props.pNext = &external_props;
+
+        const VkResult query = vkGetPhysicalDeviceImageFormatProperties2(
+            context.physical_device(), &format_info, &format_props);
+        if (query == VK_SUCCESS) {
+            const VkExternalMemoryFeatureFlags features =
+                external_props.externalMemoryProperties.externalMemoryFeatures;
+            gs3d::util::log::info()
+                << "[EXTERNAL] format=" << static_cast<int>(format)
+                << " exportable="
+                << ((features & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) != 0)
+                << " dedicated_only="
+                << ((features & VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT) != 0)
+                << " importable="
+                << ((features & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) != 0)
+                << '\n';
+        } else {
+            gs3d::util::log::info()
+                << "[EXTERNAL] image format query failed: " << static_cast<int>(query)
+                << '\n';
+        }
+    }
+
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image_info.pNext = &external;
@@ -155,8 +221,7 @@ bool ExternalPresentTarget::create(
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     // D3D11 互操作要求 OPTIMAL tiling；线性布局不被接受。
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    image_info.usage = kExternalUsage;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -226,7 +291,7 @@ bool ExternalPresentTarget::create(
         return false;
     }
 
-    context_ = &context;
+    device_ = device;
     image_ = image;
     memory_ = memory;
     extent_ = {width, height};

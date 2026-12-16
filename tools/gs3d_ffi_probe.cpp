@@ -26,6 +26,20 @@
 namespace {
 
 using CreateSimple = void* (*)(std::uint32_t, std::uint32_t);
+
+/*
+ * 与 include/ffi/geoscatter3d_ffi.h 里的 gs3d_engine_config 逐字段对应。
+ * 探针刻意不链接、不 include 引擎头（它验证的是动态加载的真实 DLL），
+ * 所以这里手写布局；改动那个结构时必须同步这里。
+ */
+struct EngineConfig {
+    const char* preferred_gpu_uuid;
+    std::uint32_t viewport_width;
+    std::uint32_t viewport_height;
+    const char* shader_dir;
+    std::int32_t enable_validation;
+};
+using CreateWithConfig = void* (*)(const EngineConfig*);
 using Destroy = void (*)(void*);
 using LoadSynthetic = std::int32_t (*)(void*, std::uint64_t);
 using LoadDataset = std::int32_t (*)(void*, const char*);
@@ -65,6 +79,10 @@ T bind(HMODULE dll, const char* name) {
 }  // namespace
 
 int main() {
+    // 输出重定向到文件时默认全缓冲，崩溃/挂起会丢掉最后几行——而“卡在哪一步”
+    // 正是探针最需要的信息。改为无缓冲。
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
     const char* shader_dir = std::getenv("GS3D_SHADER_DIR");
     if (shader_dir != nullptr) {
         SetEnvironmentVariableA("GS3D_SHADER_DIR", shader_dir);
@@ -131,9 +149,37 @@ int main() {
         _putenv_s("GS3D_PRESENT_ZEROCOPY", "1");
     }
 
-    void* engine = create(probe_w, probe_h);
+    /*
+     * 校验层默认关闭（Release 二进制里连调用方的请求都会被丢掉，见 D18）。
+     * GS3D_PROBE_VALIDATION=1 时两件事一起做：打开引擎配置里的开关，并设置
+     * GS3D_VULKAN_VALIDATION=1 让 VulkanContext 在 Release 下保留该请求。
+     * 判据由验证脚本按「输出里没有任何 VUID-」执行。
+     */
+    const bool probe_validation = std::getenv("GS3D_PROBE_VALIDATION") != nullptr;
+    if (probe_validation) {
+        _putenv_s("GS3D_VULKAN_VALIDATION", "1");
+    }
+    std::printf("probe validation=%s\n", probe_validation ? "on" : "off");
+
+    // 同一份创建逻辑供主引擎、fresh engine 与 soak 复用；只有显式请求时才走
+    // 带 validation 的 gs3d_engine_create。
+    const auto create_with_config =
+        bind<CreateWithConfig>(dll, "gs3d_engine_create");
+    auto make_engine = [&](std::uint32_t w, std::uint32_t h) -> void* {
+        if (probe_validation && create_with_config != nullptr) {
+            EngineConfig cfg{};
+            cfg.viewport_width = w;
+            cfg.viewport_height = h;
+            cfg.shader_dir = nullptr;  // 由 DLL 按模块目录解析
+            cfg.enable_validation = 1;
+            return create_with_config(&cfg);
+        }
+        return create(w, h);
+    };
+
+    void* engine = make_engine(probe_w, probe_h);
     if (engine == nullptr) {
-        std::printf("[FAIL] create_simple returned null\n");
+        std::printf("[FAIL] create returned null\n");
         return 1;
     }
 
@@ -341,7 +387,7 @@ int main() {
      */
     if (probe_zero_copy && external_enable != nullptr && external_copy != nullptr &&
         external_read_back != nullptr) {
-        void* zc = create(probe_w, probe_h);
+        void* zc = make_engine(probe_w, probe_h);
         if (zc == nullptr) {
             check(false, "zero-copy engine create");
         } else {
@@ -425,6 +471,54 @@ int main() {
                 }
             }
             destroy(zc);
+
+            /*
+             * ---- 全新引擎的首帧就是零拷贝（D2）----
+             *
+             * 上面所有零拷贝调用之前都先跑过 render_sync（因为它要一帧参照），
+             * 于是「帧命令缓冲 / 栅栏还没建」这个空窗被完整地盖住了。
+             * 生产上 fresh engine + attach 零拷贝就会撞上它：第一帧拿
+             * VK_NULL_HANDLE 去 vkBeginCommandBuffer，loader 直接报
+             * VUID-vkBeginCommandBuffer-commandBuffer-parameter。
+             *
+             * 这里刻意不调任何 render_sync：第一次出帧必须是 render_frame_external。
+             */
+            void* fresh = make_engine(probe_w, probe_h);
+            if (fresh == nullptr) {
+                check(false, "fresh zero-copy engine create");
+            } else {
+                const std::int32_t fresh_load =
+                    probe_bundle != nullptr ? load_dataset(fresh, probe_bundle)
+                                            : load_synthetic(fresh, 200000u);
+                if (fresh_load != 0) {
+                    std::printf("       fresh load rc=%d error=%s\n", fresh_load,
+                                last_error != nullptr ? last_error(fresh) : "?");
+                }
+                check(fresh_load == 0, "fresh engine: dataset loaded");
+                const std::int32_t fresh_enable = external_enable(fresh);
+                if (fresh_enable != 0) {
+                    std::printf("       fresh enable rc=%d error=%s\n", fresh_enable,
+                                last_error != nullptr ? last_error(fresh) : "?");
+                }
+                check(fresh_enable == 0, "fresh engine: external present target created");
+                if (fresh_enable == 0) {
+                    const std::int32_t first_zc =
+                        render_external != nullptr ? render_external(fresh) : -1;
+                    if (first_zc != 0) {
+                        std::printf("       first zero-copy rc=%d error=%s\n", first_zc,
+                                    last_error != nullptr ? last_error(fresh) : "?");
+                    }
+                    check(first_zc == 0,
+                          "fresh engine: first frame is zero-copy (no prior readback)");
+
+                    // 第二帧：prepare_destination 走 TRANSFER_DST 的 early-return 分支。
+                    (void)camera_input(fresh, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f);
+                    const std::int32_t second_zc =
+                        render_external != nullptr ? render_external(fresh) : -1;
+                    check(second_zc == 0, "fresh engine: second zero-copy frame == 0");
+                }
+                destroy(fresh);
+            }
         }
         _putenv_s("GS3D_PRESENT_ZEROCOPY", "");
     } else if (probe_zero_copy) {
@@ -436,7 +530,7 @@ int main() {
      * 关掉惯性之后，输入下一帧就该立刻静止——不再有滑行。
      */
     _putenv_s("GS3D_CAMERA_INERTIA", "0");
-    void* tuned = create(800, 600);
+    void* tuned = make_engine(800, 600);
     if (tuned == nullptr) {
         check(false, "create with GS3D_CAMERA_INERTIA=0");
     } else {
@@ -450,6 +544,62 @@ int main() {
         destroy(tuned);
     }
     _putenv_s("GS3D_CAMERA_INERTIA", "");
+
+    /*
+     * D18：校验层是唯一能看见“句柄 / 布局 / 生命周期错了但结果碰巧对”的手段。
+     * 跑 120 帧（含旋转、回读与静止跳过）覆盖全部逐帧路径；VUID 由验证脚本
+     * 扫描本进程输出，出现任何 `VUID-` 即判红。
+     */
+    if (probe_validation) {
+        constexpr int kValidationFrames = 120;
+        bool all_ok = true;
+        int published = 0;
+        // 请求了零拷贝就让 soak 走直渲通路——它才是这一轮新增的屏障 /
+        // 队列族释放语义所在；只跑回读通路等于放过真正会出错的那条。
+        // 环境变量必须在**创建引擎前**设好：VulkanContext 是在创建时决定
+        // 是否启用 external memory 扩展的。
+        if (probe_zero_copy) {
+            _putenv_s("GS3D_PRESENT_ZEROCOPY", "1");
+        }
+        // 前面那个 engine 已在回读计时段之后销毁，这里必须自建一个。
+        void* soak = make_engine(probe_w, probe_h);
+        if (soak == nullptr) {
+            check(false, "validation soak: engine create");
+        } else {
+            (void)load_synthetic(soak, 200000u);
+            const std::int32_t soak_enable =
+                (probe_zero_copy && external_enable != nullptr)
+                    ? external_enable(soak)
+                    : -1;
+            if (probe_zero_copy && soak_enable != 0) {
+                std::printf("       soak enable rc=%d error=%s\n", soak_enable,
+                            last_error != nullptr ? last_error(soak) : "?");
+            }
+            const bool soak_zero_copy =
+                soak_enable == 0 && render_external != nullptr;
+            std::printf("validation soak path=%s\n",
+                        soak_zero_copy ? "external" : "readback");
+            for (int i = 0; i < kValidationFrames; ++i) {
+                if (i % 8 == 0) {
+                    (void)camera_input(soak, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+                }
+                const std::int32_t rc =
+                    soak_zero_copy ? render_external(soak) : render_sync(soak);
+                if (rc != 0 && rc != 1) {
+                    if (all_ok) {
+                        std::printf("       validation soak rc=%d error=%s\n", rc,
+                                    last_error != nullptr ? last_error(soak) : "?");
+                    }
+                    all_ok = false;
+                }
+                if (rc == 0) ++published;
+            }
+            destroy(soak);
+        }
+        check(all_ok, "validation soak: 120 frames all returned 0/1");
+        check(published > 0, "validation soak: at least one frame published");
+        std::printf("VALIDATION_FRAMES=%d\n", kValidationFrames);
+    }
 
     FreeLibrary(dll);
     std::printf("\n%s (%d failure%s)\n", failures == 0 ? "PASSED" : "FAILED",
