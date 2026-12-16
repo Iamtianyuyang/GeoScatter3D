@@ -92,6 +92,22 @@ public:
         VkExtent2D source_extent
     );
 
+    /*
+     * 在调用方的命令缓冲里把本图像转成 TRANSFER_DST 布局，供随后的
+     * vkCmdCopyImage 直接写入。
+     *
+     * 为什么不在 copy_from 里做：生产路径要把「渲染 + 拷贝」录进**同一条**
+     * 命令缓冲，只提交一次、只等一次栅栏；分开录制就等于每帧两次全设备同步。
+     * copy_from 是自检路径（自带提交），本方法给生产路径复用同一套布局记账。
+     */
+    void prepare_destination(
+        VkCommandBuffer command,
+        VkPipelineStageFlags source_stage
+    ) noexcept;
+
+    [[nodiscard]] VkImageLayout layout() const noexcept {
+        return layout_;
+    }
     /// 把导出图像回读到主机缓冲（自检 / 截图用）。
     [[nodiscard]] bool read_back(
         const VulkanContext& context,

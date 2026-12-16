@@ -1606,6 +1606,10 @@ int HeadlessRenderKernel::ensure_external_present_target() {
     return -3;
 }
 
+VkImage HeadlessRenderKernel::external_present_image() const noexcept {
+    return external_target_.image();
+}
+
 int HeadlessRenderKernel::copy_frame_to_external_target() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!context_ || !external_target_.valid()) {
@@ -1832,7 +1836,8 @@ int HeadlessRenderKernel::render_rgba(
     std::uint8_t* out_rgba,
     std::uint32_t max_bytes,
     std::uint32_t* out_w,
-    std::uint32_t* out_h
+    std::uint32_t* out_h,
+    VkImage external_target
 ) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!context_ || !pipeline_ || !has_dataset_ || lod_.empty()) {
@@ -1849,12 +1854,14 @@ int HeadlessRenderKernel::render_rgba(
         const std::size_t bytes = static_cast<std::size_t>(w) * h * 4u;
         if (out_w) *out_w = w;
         if (out_h) *out_h = h;
-        if (out_rgba == nullptr || max_bytes < bytes) {
+        // 零拷贝通路不碰主机缓冲：既不建 staging，也不做那两次整帧拷贝。
+        const bool to_host = external_target == VK_NULL_HANDLE;
+        if (to_host && (out_rgba == nullptr || max_bytes < bytes)) {
             set_error("output buffer too small");
             return -1;
         }
 
-        ensure_frame_resources(bytes);
+        if (to_host) ensure_frame_resources(bytes);
         const VkDevice device = context_->device();
 
         advance_camera_inertia_locked();
@@ -1939,18 +1946,41 @@ int HeadlessRenderKernel::render_rgba(
             0, 0, nullptr, 0, nullptr, 1, &barrier
         );
 
-        VkBufferImageCopy region{};
-        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        region.imageSubresource.layerCount = 1;
-        region.imageExtent = VkExtent3D{w, h, 1};
-        vkCmdCopyImageToBuffer(
-            frame_command_,
-            framebuffer_.color_image(),
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            staging_buffer_,
-            1,
-            &region
-        );
+        if (to_host) {
+            VkBufferImageCopy region{};
+            region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.layerCount = 1;
+            region.imageExtent = VkExtent3D{w, h, 1};
+            vkCmdCopyImageToBuffer(
+                frame_command_,
+                framebuffer_.color_image(),
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                staging_buffer_,
+                1,
+                &region
+            );
+        } else {
+            /*
+             * 零拷贝：同一帧内容直接进共享纹理。设备侧拷字节，不经过主机，
+             * 而且和上面的渲染录在同一条命令缓冲里——仍然只提交一次。
+             */
+            external_target_.prepare_destination(
+                frame_command_, VK_PIPELINE_STAGE_TRANSFER_BIT
+            );
+            VkImageCopy region{};
+            region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.extent = {w, h, 1};
+            vkCmdCopyImage(
+                frame_command_,
+                framebuffer_.color_image(),
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                external_target,
+                external_target_.layout(),
+                1,
+                &region
+            );
+        }
 
         // 保持 OffscreenFramebuffer 对外的只读布局约定。
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
@@ -1961,13 +1991,15 @@ int HeadlessRenderKernel::render_rgba(
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
             0, 0, nullptr, 0, nullptr, 1, &barrier);
 
-        VkMemoryBarrier host_barrier{};
-        host_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-        host_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        host_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-        vkCmdPipelineBarrier(frame_command_, VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_HOST_BIT,
-            0, 1, &host_barrier, 0, nullptr, 0, nullptr);
+        if (to_host) {
+            VkMemoryBarrier host_barrier{};
+            host_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+            host_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            host_barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            vkCmdPipelineBarrier(frame_command_, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_HOST_BIT,
+                0, 1, &host_barrier, 0, nullptr, 0, nullptr);
+        }
 
         check_vk(vkEndCommandBuffer(frame_command_), "end cmd");
 
@@ -1995,14 +2027,18 @@ int HeadlessRenderKernel::render_rgba(
         const auto copied_at = std::chrono::steady_clock::now();
 
         // staging 缓冲常驻映射：省掉每帧 map/unmap 的驱动往返。
-        std::memcpy(out_rgba, staging_mapped_, bytes);
+        // 零拷贝通路没有 staging 内容（staging_mapped_ 可能为空），跳过。
+        if (to_host) {
+            std::memcpy(out_rgba, staging_mapped_, bytes);
+        }
         const auto read_done = std::chrono::steady_clock::now();
 
         /*
          * 不再每帧拷一份自留副本（见 has_frame_ 注释）。计时区间保留：
          * 基准靠 copy_keep_ms 接近 0 来发现「有人又把每帧自留副本加回来」。
          */
-        has_frame_ = true;
+        // 只有回读到主机才有一份可截图的帧；零拷贝通路不冒充「有像素」。
+        has_frame_ = to_host;
         ++frames_rendered_;
         /*
          * 本帧已把当前场景画完，对齐 epoch，下一帧无变化才可跳过。
@@ -2017,7 +2053,7 @@ int HeadlessRenderKernel::render_rgba(
         copy_keep_ms_ =
             std::chrono::duration<float, std::milli>(copy_done - read_done).count();
         copy_out_ms_ = copy_read_ms_ + copy_keep_ms_;
-        readback_bytes_ = bytes;
+        readback_bytes_ = to_host ? bytes : 0;
         last_w_ = w;
         last_h_ = h;
         track_frame_timing_locked();

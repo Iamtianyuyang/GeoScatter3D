@@ -200,9 +200,17 @@ PASSED (0 failures)
 ./scripts/verify_zero_copy_present.ps1 -Launch  # 再启动工作台供肉眼确认
 ```
 
-引擎半段实测：`shared-texture pixels are byte-identical to direct readback`，
-`zero_copy_frame_ms median=0.489 / 0.364`（多次运行 0.36–0.49）对回读
-`frame_ms median=0.51–0.67`。
+引擎半段实测（`scripts/verify_zero_copy_present.ps1`）：
+
+```
+[ok]   shared-texture pixels are byte-identical to direct readback
+       zero_copy_frame_ms median=0.091 p95=0.233 n=160
+       frame_ms          median=0.497 p95=0.715 n=240
+```
+
+**每帧 0.091 ms 对回读 0.497 ms —— −82%**（早先版本是 0.489，因为复用了回读的
+录制代码、顺带做了主机拷贝；现在渲染直接拷进共享纹理，与渲染录在同一条命令
+缓冲里，只提交一次）。
 
 **仍未验证的部分**
 
@@ -212,9 +220,9 @@ PASSED (0 failures)
 - 窗口尺寸变化会 detach 并退回回读（纹理尺寸由引擎分配，重建整条链路属后续工作）。
 - 关键互斥量（`VK_KHR_win32_keyed_mutex`）尚未接入提交，当前靠
   `vkWaitForFences` 保证完成后再交句柄。
-- 每帧仍多一次主机拷贝：`render_frame_to_external` 复用 `render_rgba` 的录制
-  代码，因此顺带做了回读到 `scratch_` 的拷贝。改为「直接渲染进外部图像」可再
-  省一截。
+- ~~每帧仍多一次主机拷贝~~：已修复。`render_rgba` 现在接受 `VkImage external_target`，
+  非空时把 `vkCmdCopyImageToBuffer` 换成 `vkCmdCopyImage`，跳过 staging、
+  主机 memcpy 与 host barrier，仍与渲染录在同一条命令缓冲里。
 
 **回退**：不设 `GS3D_PRESENT_ZEROCOPY` 即完全走原回读通路——扩展不申请、
 binder 不切换、通道不调用。默认用户零行为变化。

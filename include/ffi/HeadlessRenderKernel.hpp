@@ -249,8 +249,16 @@ public:
     int export_dataset(const std::string& path, const std::string& format);
 
     // 渲染一帧离屏；out_rgba 需 w*h*4 字节。返回 0 成功。
+    /*
+     * 出帧并回读到主机。
+     *
+     * external_target 非空时改为**直接拷进那块图像**（零拷贝呈现通路）：
+     * 不建 staging、不回读、不做主机拷贝，而且与渲染录在同一条命令缓冲里，
+     * 仍然只提交一次、只等一次栅栏。此时 out_rgba 可为 nullptr 且不被写入。
+     */
     int render_rgba(std::uint8_t* out_rgba, std::uint32_t max_bytes,
-                    std::uint32_t* out_w, std::uint32_t* out_h);
+                    std::uint32_t* out_w, std::uint32_t* out_h,
+                    VkImage external_target = VK_NULL_HANDLE);
 
     // 将最近一帧编码为 PNG（RGBA→内置编码）。out 需足够大；成功写 out_len。
     int encode_last_frame_png(std::uint8_t* out, std::uint32_t max_bytes,
@@ -327,6 +335,10 @@ public:
 
     /// 把最近一帧（离屏 framebuffer 的颜色附件）拷进共享纹理。
     int copy_frame_to_external_target();
+
+    /// 共享纹理的 VkImage；未创建时为 VK_NULL_HANDLE。
+    /// 供 EngineHost 把渲染直接录进去，省掉 staging 与主机拷贝。
+    [[nodiscard]] VkImage external_present_image() const noexcept;
 
     /// 共享纹理的信息（JSON：ok / shared_handle / width / height / format）。
     [[nodiscard]] const std::string& external_present_info_json();

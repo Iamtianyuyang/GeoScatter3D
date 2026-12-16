@@ -311,18 +311,20 @@ int EngineHost::render_frame_to_external() {
         if (viewport.width == 0 || viewport.height == 0) {
             return -2;
         }
-        const std::size_t bytes =
-            static_cast<std::size_t>(viewport.width) * viewport.height * 4u;
-        if (scratch_.size() < bytes) {
-            scratch_.resize(bytes);
-        }
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         const auto started = std::chrono::steady_clock::now();
-        if (kernel.render_rgba(
-                scratch_.data(), static_cast<std::uint32_t>(scratch_.size()),
-                &width, &height
-            ) != 0) {
+        /*
+         * 直接拷进共享纹理：不建 staging、不回读、不做主机拷贝，而且与渲染
+         * 录在同一条命令缓冲里——每帧仍然只提交一次、只等一次栅栏。
+         * 这一步省掉的正是整条通路里最贵的那 2.8 MB 主机往返。
+         */
+        const VkImage external = kernel.external_present_image();
+        if (external == VK_NULL_HANDLE) {
+            set_error("external present image unavailable");
+            return -3;
+        }
+        if (kernel.render_rgba(nullptr, 0, &width, &height, external) != 0) {
             set_error(kernel.last_error());
             return -3;
         }
@@ -331,10 +333,6 @@ int EngineHost::render_frame_to_external() {
                 std::chrono::steady_clock::now() - started
             ).count()
         );
-        if (kernel.copy_frame_to_external_target() != 0) {
-            set_error(kernel.last_error());
-            return -3;
-        }
         // 共享纹理内容在 copy 时已随 GPU 拷贝更新；标记新帧。
         ++external_frame_sequence_;
         published_revision_ = revision;

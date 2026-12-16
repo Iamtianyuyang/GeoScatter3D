@@ -307,6 +307,34 @@ bool ExternalPresentTarget::copy_from(
     return true;
 }
 
+void ExternalPresentTarget::prepare_destination(
+    VkCommandBuffer command,
+    VkPipelineStageFlags source_stage
+) noexcept {
+    if (!valid() || command == VK_NULL_HANDLE) {
+        return;
+    }
+    // 已经是 TRANSFER_DST 就不必重复屏障：连续两帧之间布局不会凭空变化。
+    if (layout_ == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+        return;
+    }
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask =
+        layout_ == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.oldLayout = layout_;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image_;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(
+        command, source_stage, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+        nullptr, 1, &barrier
+    );
+    layout_ = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+}
 bool ExternalPresentTarget::read_back(
     const VulkanContext& context,
     VkCommandPool command_pool,
@@ -434,11 +462,16 @@ bool ExternalPresentTarget::create(
     return false;
 }
 
+void ExternalPresentTarget::prepare_destination(
+    VkCommandBuffer, VkPipelineStageFlags
+) noexcept {}
+
 bool ExternalPresentTarget::copy_from(
     const VulkanContext&, VkCommandPool, VkImage, VkExtent2D
 ) {
     return false;
 }
+
 
 bool ExternalPresentTarget::read_back(
     const VulkanContext&, VkCommandPool, std::uint8_t*, std::size_t
