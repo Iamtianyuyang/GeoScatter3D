@@ -22,6 +22,7 @@
 #include "data/CsvChunkReader.hpp"
 #include "data/CsvNumber.hpp"
 #include "data/CsvSniffer.hpp"
+#include "data/Gs3dDataset.hpp"
 #include "data/PointBlockIndex.hpp"
 #include "data/RegionStats.hpp"
 #include "ffi/LodBuilder.hpp"
@@ -295,12 +296,55 @@ void bench_stats(int rounds) {
                 static_cast<unsigned long long>(full_out.histogram[4]));
 }
 
+// ── open：GS3D 数据包打开（尾部延迟比中位数更能毁体验）──────────────
+void bench_open(const std::filesystem::path& bundle, int rounds) {
+    const std::filesystem::path source =
+        std::filesystem::is_directory(bundle) ? bundle / "source.gs3d" : bundle;
+    if (!std::filesystem::exists(source)) {
+        std::printf("gs3d_read.error=missing %s\n", source.string().c_str());
+        return;
+    }
+    std::string sidecars;
+    if (std::filesystem::is_directory(bundle)) {
+        for (const char* name :
+             {"lod.gs3dlod", "tiles.gs3dtiles", "tiles.gs3dtiles.index"}) {
+            if (std::filesystem::exists(bundle / name)) {
+                sidecars += std::string(sidecars.empty() ? "" : ",") + name;
+            }
+        }
+    }
+
+    std::vector<double> open_ms;
+    std::uint64_t points = 0;
+    for (int round = 0; round < rounds; ++round) {
+        const auto started = Clock::now();
+        auto dataset = gs3d::data::Gs3dDatasetLoader::load(source);
+        open_ms.push_back(ms_since(started));
+        points = dataset.point_count();
+    }
+    std::sort(open_ms.begin(), open_ms.end());
+    std::printf(
+        "gs3d_read.median_ms=%.3f gs3d_read.p95_ms=%.3f gs3d_read.min_ms=%.3f gs3d_read.max_ms=%.3f n=%zu\n",
+        open_ms[open_ms.size() / 2], open_ms[(open_ms.size() * 95) / 100],
+        open_ms.front(), open_ms.back(), open_ms.size()
+    );
+    std::printf("gs3d_read.points=%llu gs3d_read.sidecars=%s\n",
+                static_cast<unsigned long long>(points),
+                sidecars.empty() ? "(none)" : sidecars.c_str());
+    std::printf("gs3d_read.samples=");
+    for (std::size_t i = 0; i < open_ms.size(); ++i) {
+        std::printf("%s%.1f", i == 0 ? "" : ",", open_ms[i]);
+    }
+    std::printf("\n");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     std::string mode = "all";
     int rounds = kDefaultRounds;
     std::filesystem::path csv = "tmp/perf-bench/surface.csv";
+    std::filesystem::path bundle = "tmp/bench-bundle-1m";
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--mode" && i + 1 < argc) {
@@ -309,6 +353,8 @@ int main(int argc, char** argv) {
             rounds = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--csv" && i + 1 < argc) {
             csv = argv[++i];
+        } else if (arg == "--bundle" && i + 1 < argc) {
+            bundle = argv[++i];
         }
     }
 
@@ -323,5 +369,14 @@ int main(int argc, char** argv) {
     if (need_csv) bench_csv(csv, rounds);
     if (mode == "all" || mode == "lod") bench_lod(rounds);
     if (mode == "all" || mode == "stats") bench_stats(rounds);
+    // open 需要真实数据包；不存在时静默跳过（干净克隆里不一定有）。
+    const bool want_open = mode == "open" || mode == "all";
+    if (want_open &&
+        std::filesystem::exists(
+            std::filesystem::is_directory(bundle) ? bundle / "source.gs3d" : bundle)) {
+        bench_open(bundle, std::max(rounds, 20));
+    } else if (want_open) {
+        std::printf("gs3d_read.skipped=missing %s\n", bundle.string().c_str());
+    }
     return 0;
 }

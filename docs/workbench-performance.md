@@ -180,6 +180,29 @@ cd ui_flutter; flutter test --no-pub test/frame_decode_cost_test.dart
 这推翻了一个此前的判断：**回读通路从来不是「不流畅」的主因**。真正的原因是**延迟**（旧实现「本帧请求、下帧才读」白送 1–2 个垂直同步）和**缺动效**（松手即停、无惯性），两者都已修。
 
 注意两段口径不同：原生侧是 Release 原生二进制，Dart 侧跑在 `flutter_tester` 的软件光栅器里，绝对值低于真机。但「量级」判断成立——两者相加仍在 60 Hz 预算的个位数百分比。
+## GS3D 数据包打开（实测）
+
+旧报告记录「中位数 195 ms、P95 383 ms」。本轮同数据重测，**尾部不可复现**：
+
+| 场景 | 中位数 | P95 | 拆分 |
+|---|---:|---:|---|
+| 有序包（46 MB sidecar） | **59.2 ms** | **61.4 ms** | 源文件 5.3 + 其余（索引校验 / LOD 读入 / GPU 上传 14） |
+| 乱序包（运行时建链） | **60.9 ms** | **63.2 ms** | 源文件 + 建链 38.9 + 上传 4 |
+
+P95 只在中位数上方 3–5%，分布是平的（20 次采样：4.9, 5.0, …, 5.8 ms 的源文件读取；FFI 全路径 57.7–61.4 ms）。旧数字来自一台同时跑构建与模拟器的机器——那份报告自己就写了「系统后台负载未隔离」。
+
+**GPU 上传占 24%**：sidecar 有 6 层、合计 388 万点（62 MB）全部预上传。这是有意的取舍——预上传换的是缩放时不出现「先粗后细」的卡顿。惰性上传需要异步上传 + 首帧降级，属行为变更，未做。
+
+复现（两个口径不同，别混用）：
+
+```powershell
+# 只测源文件读取（不含 LOD/上传）→ gs3d_read.*
+& ./tmp/build-win/src/Release/gs3d_perf_bench.exe --mode open --rounds 20
+
+# FFI 全路径（含 LOD 与 GPU 上传）→ load_ms
+$env:GS3D_PROBE_BUNDLE = (Resolve-Path tmp/bench-bundle-1m).Path
+& ./tmp/build-win/src/Release/gs3d_ffi_probe.exe
+```
 ## Windows 零拷贝呈现：能力探测
 
 `gs3d_engine_present_capabilities` 返回驱动对 Vulkan↔D3D11 互操作的支持情况（扩展名用字面量，避免 `VK_USE_PLATFORM_WIN32_KHR` 污染内核编译单元）：

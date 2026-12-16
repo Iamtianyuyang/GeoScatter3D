@@ -40,7 +40,7 @@ try {
     # ── 纯 CPU：CSV 解析 / LOD 建链 / 区域统计 ────────────────────────
     Write-Host "== gs3d_perf_bench ==" -ForegroundColor Cyan
     $cpuLines = & $bench --mode all --rounds $Rounds 2>&1
-    $cpuLines | Where-Object { $_ -match "^(csv|lod|stats)\." } | ForEach-Object {
+    $cpuLines | Where-Object { $_ -match "^(csv|lod|stats|gs3d_read)\." } | ForEach-Object {
         Write-Host "  $_"
         foreach ($match in [regex]::Matches($_, '([a-z_]+\.[a-z_]+)=([0-9.]+)')) {
             $metrics[$match.Groups[1].Value] = [double]$match.Groups[2].Value

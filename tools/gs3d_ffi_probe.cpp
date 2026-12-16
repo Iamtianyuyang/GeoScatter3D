@@ -29,6 +29,7 @@ using CreateSimple = void* (*)(std::uint32_t, std::uint32_t);
 using Destroy = void (*)(void*);
 using LoadSynthetic = std::int32_t (*)(void*, std::uint64_t);
 using LoadDataset = std::int32_t (*)(void*, const char*);
+using UnloadDataset = std::int32_t (*)(void*);
 using PresentCapabilities = const char* (*)(void*);
 using RenderFrameSync = std::int32_t (*)(void*);
 using ReadFrameRgba = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t,
@@ -79,6 +80,7 @@ int main() {
     const auto camera_input = bind<CameraInput>(dll, "gs3d_engine_camera_input");
     const auto sequence_of = bind<FrameSequence>(dll, "gs3d_engine_frame_sequence");
     const auto last_error = bind<LastError>(dll, "gs3d_engine_last_error");
+    const auto unload_dataset = bind<UnloadDataset>(dll, "gs3d_engine_unload_dataset");
     const auto present_caps =
         bind<PresentCapabilities>(dll, "gs3d_engine_present_capabilities");
     if (create == nullptr || destroy == nullptr || render_sync == nullptr) {
@@ -111,9 +113,31 @@ int main() {
         return 1;
     }
 
-    const std::int32_t load_rc = probe_bundle != nullptr
-        ? load_dataset(engine, probe_bundle)
-        : load_synthetic(engine, 200000u);
+    /*
+     * 打开耗时单独计时：这是用户等待的第一段时间，也是 P2 要查的 P95 尾部所在。
+     * 拆成「一次冷开 + 若干次热开」，才能看出尾部是磁盘冷启动还是别的原因。
+     */
+    LARGE_INTEGER load_freq{};
+    QueryPerformanceFrequency(&load_freq);
+    std::vector<double> load_ms;
+    std::int32_t load_rc = -1;
+    for (int i = 0; i < 6; ++i) {
+        if (i != 0) unload_dataset(engine);
+        LARGE_INTEGER a{};
+        LARGE_INTEGER b{};
+        QueryPerformanceCounter(&a);
+        load_rc = probe_bundle != nullptr ? load_dataset(engine, probe_bundle)
+                                          : load_synthetic(engine, 200000u);
+        QueryPerformanceCounter(&b);
+        load_ms.push_back(
+            1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) /
+            static_cast<double>(load_freq.QuadPart)
+        );
+    }
+    std::sort(load_ms.begin(), load_ms.end());
+    std::printf("load_ms median=%.1f p95=%.1f min=%.1f max=%.1f n=%zu\n",
+                load_ms[load_ms.size() / 2], load_ms[(load_ms.size() * 95) / 100],
+                load_ms.front(), load_ms.back(), load_ms.size());
     check(load_rc == 0, "dataset loaded");
 
     // 零拷贝呈现的前提：驱动是否支持 Vulkan↔D3D11 外部内存与跨 API 同步。
