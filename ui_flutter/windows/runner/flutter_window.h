@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "win32_window.h"
+#include "zero_copy_texture.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -33,6 +34,10 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+  /// 零拷贝呈现的纹理注册（Windows 可选通路；默认不启用，见类注释）。
+  std::unique_ptr<ZeroCopyTexture> zero_copy_texture_;
+  /// ZeroCopyTexture 借用的注册器，必须活得比它久。
+  std::unique_ptr<flutter::PluginRegistrarWindows> zero_copy_registrar_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -287,6 +287,61 @@ int EngineHost::render_frame_sync() {
     return invoke([this](HeadlessRenderKernel&) { return publish_frame(); });
 }
 
+int EngineHost::render_frame_to_external() {
+    if (!running()) {
+        return -2;
+    }
+    /*
+     * 零拷贝通路的每帧入口：在同一次渲染线程调用里「出帧 + 拷进共享纹理」。
+     *
+     * 为什么不复用 render_frame_sync + copy 两次调用：两者都落在渲染线程上，
+     * 分开就等于每帧多一次跨线程排队与唤醒，而这条通路本身就是为了省搬运。
+     *
+     * 静止跳过（返回 1）时**不重传**：画面没变，Flutter 那边继续用上一帧的
+     * 纹理内容即可。这与回读通路的停表语义一致。
+     */
+    return invoke([this](HeadlessRenderKernel& kernel) {
+        if (!kernel.has_dataset()) return -2;
+        const auto revision = kernel.output_revision();
+        if (revision != 0 && published_revision_ == revision &&
+            !kernel.has_pending_motion()) {
+            return 1;  // 画面无变化
+        }
+        const auto viewport = kernel.viewport_state();
+        if (viewport.width == 0 || viewport.height == 0) {
+            return -2;
+        }
+        const std::size_t bytes =
+            static_cast<std::size_t>(viewport.width) * viewport.height * 4u;
+        if (scratch_.size() < bytes) {
+            scratch_.resize(bytes);
+        }
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        const auto started = std::chrono::steady_clock::now();
+        if (kernel.render_rgba(
+                scratch_.data(), static_cast<std::uint32_t>(scratch_.size()),
+                &width, &height
+            ) != 0) {
+            set_error(kernel.last_error());
+            return -3;
+        }
+        last_render_us_.store(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - started
+            ).count()
+        );
+        if (kernel.copy_frame_to_external_target() != 0) {
+            set_error(kernel.last_error());
+            return -3;
+        }
+        // 共享纹理内容在 copy 时已随 GPU 拷贝更新；标记新帧。
+        ++external_frame_sequence_;
+        published_revision_ = revision;
+        return 0;
+    });
+}
+
 int EngineHost::read_frame_rgba(
     std::uint8_t* out,
     std::uint32_t max_bytes,

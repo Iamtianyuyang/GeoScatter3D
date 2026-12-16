@@ -220,6 +220,10 @@ GS3D_FFI_API int32_t gs3d_engine_external_present_enable(gs3d_engine* e);
 /// 把最近一帧的颜色附件拷进共享纹理（提交并等待完成）。
 GS3D_FFI_API int32_t gs3d_engine_external_present_copy(gs3d_engine* e);
 
+/// 零拷贝通路的每帧入口：一次调用里「出帧 + 拷进共享纹理」。
+/// 返回 0 = 已写入；1 = 静止跳过（画面无变化，不必重传）；负值 = 失败。
+GS3D_FFI_API int32_t gs3d_engine_render_frame_external(gs3d_engine* e);
+
 /// 共享纹理信息：{"ok":true,"width","height","format","shared_handle"}。
 /// 文本由调用线程持有，下次同类调用即失效；调用方不得释放。
 GS3D_FFI_API const char* gs3d_engine_external_present_info(gs3d_engine* e);

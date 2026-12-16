@@ -83,6 +83,8 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   int _lastSequence = 0;
   int _sceneVersion = 0;
   int? _textureId;
+  /// 纹理走的是 Windows 零拷贝（引擎写共享纹理 + 平台标记新帧）。
+  bool _zeroCopyExternal = false;
   int _presentWidth = 0;
   int _presentHeight = 0;
 
@@ -617,6 +619,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
   void _dropTextureAfterPlatformLoss(Gs3dEngine engine) {
     final hadTexture = _textureId != null;
     _textureId = null;
+    _zeroCopyExternal = false;
     _presentWidth = 0;
     _presentHeight = 0;
     _presentAttemptedExtent = null;
@@ -658,10 +661,29 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     if (switchViewport) _applyViewport(engine, physical, pixelRatio);
     try {
       _attachInFlight = true;
+      /*
+       * Windows 零拷贝：先让引擎建可导出图像并取 NT 共享句柄，再把它交给平台
+       * 注册成 Flutter 纹理。Android 走原来的 SurfaceProducer 路径（不传句柄）。
+       *
+       * 拿不到句柄就返回 null，服务层保持回读通路——这是可选优化，不是必须。
+       */
+      int? sharedHandle;
+      if (_presentBinder is WindowsPresentSurfaceBinder) {
+        try {
+          engine.enableExternalPresent();
+          final info = engine.externalPresentInfo();
+          final raw = info['shared_handle'];
+          if (raw is num && raw != 0) sharedHandle = raw.toInt();
+        } catch (error) {
+          debugPrint('[GS3D] 零拷贝纹理建立失败，保持 RGBA 回读: $error');
+          return;
+        }
+      }
       final id = await _presentBinder.attach(
         engineHandle: engine.nativeHandle,
         width: width,
         height: height,
+        dxgiSharedHandle: sharedHandle,
       );
       _attachInFlight = false;
       if (_disposed || id == null) {
@@ -686,6 +708,12 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
       _textureId = id;
       _presentWidth = width;
       _presentHeight = height;
+      /*
+       * 记录这条纹理走的是哪条通路：Windows 零拷贝由**引擎**出帧并写进共享
+       * 纹理，每帧必须由平台标记新帧；Android 是引擎自己 present 到
+       * SurfaceProducer，不需要标记。
+       */
+      _zeroCopyExternal = sharedHandle != null;
       _resizeFailures = 0;
       _telemetry.resetPresentTicks();
       debugPrint('[GS3D] 零拷贝呈现已接管: texture=$id ${width}x$height');
@@ -960,7 +988,24 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
         // 同一渲染队列按序执行。先读已完成帧，避免同步诊断等待刚入队的 present。
         final refresh = _telemetry.onPresentTick();
         if (refresh) _refreshDiagnosticsSnapshot(_engine!, present: true);
-        _engine!.requestFrame();
+        if (_zeroCopyExternal) {
+          /*
+           * Windows 零拷贝：引擎出帧并直接写进共享纹理，然后必须由平台标记
+           * 新帧，否则合成器一直显示第一帧。失败即退回回读通路，不能崩。
+           */
+          try {
+            if (_engine!.renderFrameExternal()) {
+              _presentBinder.markFrame(textureId);
+            }
+          } catch (error) {
+            debugPrint('[GS3D] 零拷贝出帧失败，退回 RGBA 回读: $error');
+            _zeroCopyExternal = false;
+            _fallbackToReadback(_engine!, '零拷贝出帧失败: $error');
+            return;
+          }
+        } else {
+          _engine!.requestFrame();
+        }
         if (refresh) {
           _frameNumber++;
           notifyListeners();
@@ -1315,6 +1360,7 @@ class GeoScatter3dService extends ChangeNotifier implements ViewportController {
     _frame = null;
     final textureId = _textureId;
     _textureId = null;
+    _zeroCopyExternal = false;
     unawaited(_surfaceEvents?.cancel());
     _surfaceEvents = null;
     if (_attachInFlight) {

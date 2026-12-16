@@ -25,6 +25,16 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  /*
+   * 零拷贝呈现的纹理注册通道。**默认不会注册任何纹理**——只有 Dart 侧在
+   * GS3D_PRESENT_ZEROCOPY=1 时才会调用 attach。这条通路的失败不能影响可用性，
+   * 因此这里只挂通道，不做任何探测。
+   */
+  zero_copy_registrar_ = std::make_unique<flutter::PluginRegistrarWindows>(
+      flutter_controller_->engine()->GetRegistrarForPlugin(
+          "GeoScatter3DZeroCopy"));
+  zero_copy_texture_ = std::make_unique<ZeroCopyTexture>(
+      zero_copy_registrar_.get(), flutter_controller_->engine()->messenger());
   using Value = flutter::EncodableValue;
   window_channel_ = std::make_unique<flutter::MethodChannel<Value>>(
       flutter_controller_->engine()->messenger(),

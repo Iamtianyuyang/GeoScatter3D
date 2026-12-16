@@ -7,7 +7,8 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
-  "flutter_window.cpp"
+"flutter_window.cpp"
+"zero_copy_texture.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -33,6 +34,9 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
+# PluginRegistrar / TextureRegistrar 的 C++ 封现在 flutter_wrapper_plugin 里；
+# 零拷贝纹理注册要用到它（runner 默认只链 wrapper_app）。
+target_link_libraries(${BINARY_NAME} PRIVATE flutter_wrapper_plugin)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 

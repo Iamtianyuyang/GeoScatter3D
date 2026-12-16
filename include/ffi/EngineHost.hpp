@@ -64,6 +64,14 @@ public:
      */
     int render_frame_sync();
 
+    /**
+     * 零拷贝通路的每帧入口：一次渲染线程调用里「出帧 + 拷进共享纹理」。
+     *
+     * 返回 0 = 已写入共享纹理；1 = 静止跳过（画面无变化，不必重传）；
+     * 负值 = 失败（调用方退回回读通路）。
+     */
+    int render_frame_to_external();
+
     /// 读取最近完成帧（不触发 Vulkan）。0 成功、-1 容量不足、-2 尚无帧。
     int read_frame_rgba(
         std::uint8_t* out,
@@ -126,6 +134,8 @@ private:
     // 仅渲染线程读写，截图和同步回读不能冒充已发布给前端的帧。
     std::uint64_t published_revision_ = 0;
     std::atomic<bool> frame_in_flight_{false};
+    /// 零拷贝通路已发布的帧数（仅诊断用）。
+    std::uint64_t external_frame_sequence_ = 0;
     std::atomic<std::int64_t> last_render_us_{0};
     std::atomic<std::int64_t> last_publish_us_{0};
     /// 在 const 的 read_frame_rgba 里更新，所以是 mutable 原子量。

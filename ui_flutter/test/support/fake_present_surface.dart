@@ -73,6 +73,7 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
     required int engineHandle,
     required int width,
     required int height,
+    int? dxgiSharedHandle,
   }) async {
     attachCount++;
     engineHandles.add(engineHandle);
@@ -121,5 +122,14 @@ class FakePresentSurfaceBinder implements PresentSurfaceBinder {
       callLog.add('detach-fail');
       throw StateError('surface detach fixture failure');
     }
+  }
+
+  /// 逐帧标记的调用流水（Windows 零拷贝通路每帧一次）。
+  final List<int> markedFrames = <int>[];
+
+  @override
+  bool markFrame(int textureId) {
+    markedFrames.add(textureId);
+    return true;
   }
 }

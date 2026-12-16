@@ -428,6 +428,42 @@ class Gs3dEngine {
     return rc == 0;
   }
 
+  /*
+   * 零拷贝呈现（Windows，可选，默认关闭）。
+   *
+   * 三步：enable 建可导出图像 → info 取 NT 共享句柄交给平台注册纹理 →
+   * 每帧 renderFrameExternal 出帧并直接写进共享纹理。任何一步失败都抛
+   * [StateError]，调用方必须退回 RGBA 回读通路。
+   */
+  void enableExternalPresent() {
+    _checkDisposed();
+    final rc = _bindings.externalPresentEnable(_ptr);
+    if (rc != 0) {
+      throw StateError('零拷贝呈现不可用 (rc=$rc): $lastError');
+    }
+  }
+
+  /// 共享纹理信息：`{ok, width, height, format, shared_handle}`。
+  Map<String, dynamic> externalPresentInfo() {
+    _checkDisposed();
+    return _decodeEnvelope(
+      _bindings.externalPresentInfo(_ptr).toDartString(),
+    );
+  }
+
+  /// 零拷贝通路的每帧入口（出帧 + 写进共享纹理）。
+  ///
+  /// 返回 true 表示共享纹理已更新；false 表示画面无变化（静止跳帧），
+  /// 不必通知合成器重采样。
+  bool renderFrameExternal() {
+    _checkDisposed();
+    final rc = _bindings.renderFrameExternal(_ptr);
+    if (rc < 0) {
+      throw StateError('零拷贝出帧失败 (rc=$rc): $lastError');
+    }
+    return rc == 0;
+  }
+
   /// 读取最近完成帧并转码为 ui.Image；尚无帧时返回 null。
   ///
   /// 该调用不触发 Vulkan、也不等待渲染线程，等待代价上限是一次 memcpy。

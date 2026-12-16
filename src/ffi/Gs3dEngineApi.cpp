@@ -479,6 +479,11 @@ int32_t gs3d_engine_external_present_copy(gs3d_engine* e) {
     );
 }
 
+int32_t gs3d_engine_render_frame_external(gs3d_engine* e) {
+    if (e == nullptr) return -1;
+    return e->host.render_frame_to_external();
+}
+
 const char* gs3d_engine_external_present_info(gs3d_engine* e) {
     if (e == nullptr) return R"({"ok":false,"error":"null engine"})";
     static thread_local std::string buffer;

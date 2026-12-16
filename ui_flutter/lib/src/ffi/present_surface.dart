@@ -78,6 +78,7 @@ abstract class PresentSurfaceBinder {
     required int engineHandle,
     required int width,
     required int height,
+    int? dxgiSharedHandle,
   });
 
   /// 视口尺寸变化（旋转/分屏）；实现方负责让底层 Surface 与交换链跟上。
@@ -97,6 +98,15 @@ abstract class PresentSurfaceBinder {
   /// 必须是 **broadcast** 流（多处订阅不会互相偷事件）；
   /// 没有这条通路的平台（桌面/测试）返回空流，订阅它应是无害的。
   Stream<PresentSurfaceEvent> get surfaceEvents;
+
+  /// 通知 Flutter「共享纹理有新内容」（Windows 零拷贝通路每帧一次）。
+  ///
+  /// 与 [attach] 的方向相反：Android 是平台建 Surface 交给引擎，引擎自己
+  /// present；Windows 是引擎建可导出图像，由平台标记新帧后合成器才会重采样，
+  /// 不标记就会一直显示第一帧。
+  ///
+  /// 返回 false 表示本通路不需要/不支持标记（Android 走 present 语义）。
+  bool markFrame(int textureId) => true;
 }
 
 /// Android 实现：走 `com.geoscatter3d.ui_flutter/surface` 通道。
@@ -141,6 +151,7 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
     required int engineHandle,
     required int width,
     required int height,
+    int? dxgiSharedHandle,  // Android 走 SurfaceProducer，不需要 DXGI 句柄。
   }) async {
     _ensureHandler();
     final result = await _channel.invokeMapMethod<Object?, Object?>('attach', {
@@ -176,6 +187,10 @@ class PlatformPresentSurfaceBinder implements PresentSurfaceBinder {
     _ensureHandler();
     return _events.stream;
   }
+
+  /// Android：引擎自己 present 到 SurfaceProducer，不需要逐帧标记。
+  @override
+  bool markFrame(int textureId) => true;
 }
 
 /// 桌面/测试等没有 Flutter Texture 通路的平台：始终不可用。
@@ -187,6 +202,7 @@ class UnsupportedPresentSurfaceBinder implements PresentSurfaceBinder {
     required int engineHandle,
     required int width,
     required int height,
+    int? dxgiSharedHandle,
   }) async => null;
 
   @override
@@ -203,12 +219,94 @@ class UnsupportedPresentSurfaceBinder implements PresentSurfaceBinder {
   @override
   Stream<PresentSurfaceEvent> get surfaceEvents =>
       const Stream<PresentSurfaceEvent>.empty();
+
+  /// 没有纹理，标记必然失败——如实返回 false，不假装成功。
+  @override
+  bool markFrame(int textureId) => false;
 }
 
 /// 按平台选择默认绑定。
 PresentSurfaceBinder defaultPresentSurfaceBinder() {
   if (kIsWeb) return const UnsupportedPresentSurfaceBinder();
-  return Platform.isAndroid
-      ? const PlatformPresentSurfaceBinder()
-      : const UnsupportedPresentSurfaceBinder();
+  if (Platform.isAndroid) return const PlatformPresentSurfaceBinder();
+  /*
+   * Windows 零拷贝：引擎导出 NT 共享句柄，平台只把它注册成 Flutter 纹理。
+   *
+   * 默认关闭（GS3D_PRESENT_ZEROCOPY=1 才启用）。这条通路依赖一组可选
+   * Vulkan 扩展，失败形态是黑屏/撕裂而不是优雅降级，因此默认必须走
+   * 久经验证的 RGBA 回读。
+   */
+  if (Platform.isWindows && zeroCopyPresentRequested()) {
+    return const WindowsPresentSurfaceBinder();
+  }
+  return const UnsupportedPresentSurfaceBinder();
+}
+
+/// 零拷贝呈现是否被显式要求（`GS3D_PRESENT_ZEROCOPY=1`）。
+bool zeroCopyPresentRequested() {
+  final raw = Platform.environment['GS3D_PRESENT_ZEROCOPY'];
+  return raw == '1' || raw == 'true';
+}
+
+/// Windows 实现：引擎导出 NT 共享句柄，这里交给 Flutter 的 TextureRegistrar。
+///
+/// 方向与 Android 相反。Android：平台建 Surface → 交给引擎 → 引擎自己 present。
+/// Windows：引擎建可导出图像 → 导出 NT 句柄 → 平台注册成 Flutter 纹理，并且
+/// **每帧**标记新帧，否则合成器一直显示第一帧。
+///
+/// 已知限制：窗口尺寸变化会 detach 并退回 RGBA 回读通路（见 [resize]）。
+/// 纹理尺寸由引擎侧分配，改尺寸必须重建整条链路，属后续工作；静默拉伸是更糟
+/// 的行为。
+class WindowsPresentSurfaceBinder implements PresentSurfaceBinder {
+  const WindowsPresentSurfaceBinder();
+
+  static const MethodChannel _channel = MethodChannel(
+    'com.geoscatter3d.ui_flutter/surface',
+  );
+
+  @override
+  Future<int?> attach({
+    required int engineHandle,
+    required int width,
+    required int height,
+    int? dxgiSharedHandle,
+  }) async {
+    if (dxgiSharedHandle == null || dxgiSharedHandle == 0) return null;
+    final result = await _channel.invokeMapMethod<Object?, Object?>('attach', {
+      'engineHandle': engineHandle,
+      'width': width,
+      'height': height,
+      'dxgiSharedHandle': dxgiSharedHandle,
+    });
+    final id = result?['textureId'];
+    if (id is! num) return null;
+    return id.toInt();
+  }
+
+  /// 不支持原地改尺寸：抛出让服务层 detach 并退回回读通路。
+  @override
+  Future<void> resize({
+    required int textureId,
+    required int width,
+    required int height,
+  }) async {
+    throw UnsupportedError('Windows 零拷贝纹理不支持原地改尺寸，请 detach 后重建');
+  }
+
+  @override
+  Future<void> detach({required int textureId}) async {
+    await _channel.invokeMethod<void>('detach', {'textureId': textureId});
+  }
+
+  @override
+  bool markFrame(int textureId) {
+    // 每帧必须标记。不 await：单向通知，等它就是给帧链路加一次往返。
+    unawaited(_channel.invokeMethod<void>('markFrame', {'textureId': textureId}));
+    return true;
+  }
+
+  /// 零拷贝纹理的生命周期由引擎持有，平台侧不上报失效事件。
+  @override
+  Stream<PresentSurfaceEvent> get surfaceEvents =>
+      const Stream<PresentSurfaceEvent>.empty();
 }

@@ -35,6 +35,7 @@ using ExternalPresentEnable = std::int32_t (*)(void*);
 using ExternalPresentCopy = std::int32_t (*)(void*);
 using ExternalPresentInfo = const char* (*)(void*);
 using ExternalPresentReadBack = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t);
+using RenderFrameExternal = std::int32_t (*)(void*);
 using RenderFrameSync = std::int32_t (*)(void*);
 using ReadFrameRgba = std::int32_t (*)(void*, std::uint8_t*, std::uint32_t,
                                        std::uint32_t*, std::uint32_t*,
@@ -95,6 +96,8 @@ int main() {
         bind<ExternalPresentInfo>(dll, "gs3d_engine_external_present_info");
     const auto external_read_back =
         bind<ExternalPresentReadBack>(dll, "gs3d_engine_external_present_read_back");
+    const auto render_external =
+        bind<RenderFrameExternal>(dll, "gs3d_engine_render_frame_external");
     if (create == nullptr || destroy == nullptr || render_sync == nullptr) {
         return 1;
     }
@@ -402,10 +405,11 @@ int main() {
                         LARGE_INTEGER a{};
                         LARGE_INTEGER b{};
                         QueryPerformanceCounter(&a);
-                        if (render_sync(zc) != 0) continue;
-                        const std::int32_t copy_rc2 = external_copy(zc);
-                        QueryPerformanceCounter(&b);
+                        // 零拷贝通路的生产入口：一次调用完成「出帧 + 进共享纹理」。
+                        const std::int32_t copy_rc2 =
+                            render_external != nullptr ? render_external(zc) : -1;
                         if (copy_rc2 != 0) continue;
+                        QueryPerformanceCounter(&b);
                         if (i < 60) continue;  // 预热
                         zc_samples[zc_taken++] =
                             1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) /

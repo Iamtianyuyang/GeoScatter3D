@@ -179,14 +179,45 @@ PASSED (0 failures)
 
 **收益（诚实口径）**：原生侧只从 0.470 降到 0.437 ms（−7%）——因为自检路径仍有一次 `vkQueueSubmit` + `vkWaitForFences`，而且做了一次 GPU 直拷。真正的收益在**省掉 2.8 MB 主机拷贝与 Dart 侧 0.427 ms 解码**，端到端约 0.90 → 0.44 ms（−51%，约 0.46 ms/帧 = 60 Hz 预算的 2.8%）。
 
-**未完成**
+**宿主半段（Flutter 侧注册）— 已完成，但只有编译级验证**
 
-- Flutter 侧注册：`FlutterDesktopTextureRegistrarRegisterExternalTexture` +
-  `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle`，在 `ui_flutter/windows/runner` 里接方法通道。
-- 生产路径应「直接渲染进外部图像」而不是「渲染到离屏再直拷」，可省掉那次 blit 与同步。
-- 关键互斥量（`VK_KHR_win32_keyed_mutex`）尚未接入提交——当前靠 `vkWaitForFences` 保证 GPU 完成后才把句柄交给 Flutter，正确但每帧一次全同步。
+- `ui_flutter/windows/runner/zero_copy_texture.{h,cpp}`：在
+  `com.geoscatter3d.ui_flutter/surface` 通道上实现
+  `attach`/`detach`/`markFrame`，用
+  `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle` 把引擎导出的 NT 句柄注册成
+  Flutter 纹理。runner 需要额外链接 `flutter_wrapper_plugin`（`PluginRegistrar`
+  的实现在那里）。
+- Dart 侧：`WindowsPresentSurfaceBinder` + 服务层接线。**默认不启用**——
+  `GS3D_PRESENT_ZEROCOPY=1` 且 `Platform.isWindows` 时才换 binder，否则完全走
+  原来的回读通路（零行为变化，已实测 409 项 Flutter 测试全绿）。
+- 每帧由 `gs3d_engine_render_frame_external` 一次调用完成「出帧 + 写进共享
+  纹理」，再由平台标记新帧。失败自动 `_fallbackToReadback`。
 
-**回退**：不设 `GS3D_PRESENT_ZEROCOPY` 即完全走原回读通路，扩展不申请、代码不执行。
+**验证**
+
+```powershell
+./scripts/verify_zero_copy_present.ps1          # 引擎半段，可自动判定
+./scripts/verify_zero_copy_present.ps1 -Launch  # 再启动工作台供肉眼确认
+```
+
+引擎半段实测：`shared-texture pixels are byte-identical to direct readback`，
+`zero_copy_frame_ms median=0.489 / 0.364`（多次运行 0.36–0.49）对回读
+`frame_ms median=0.51–0.67`。
+
+**仍未验证的部分**
+
+- 宿主半段**只有编译级证据**：本环境无法启动 GUI 进程，所以「纹理注册成功、
+  每帧标记送达、画面正确」需要你在有显示器的机器上跑一次
+  `-Launch`，看诊断读数是否显示「零拷贝纹理」。
+- 窗口尺寸变化会 detach 并退回回读（纹理尺寸由引擎分配，重建整条链路属后续工作）。
+- 关键互斥量（`VK_KHR_win32_keyed_mutex`）尚未接入提交，当前靠
+  `vkWaitForFences` 保证完成后再交句柄。
+- 每帧仍多一次主机拷贝：`render_frame_to_external` 复用 `render_rgba` 的录制
+  代码，因此顺带做了回读到 `scratch_` 的拷贝。改为「直接渲染进外部图像」可再
+  省一截。
+
+**回退**：不设 `GS3D_PRESENT_ZEROCOPY` 即完全走原回读通路——扩展不申请、
+binder 不切换、通道不调用。默认用户零行为变化。
 
 ---
 ## P5 · Android 真机（需设备，1 轮）

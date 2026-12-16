@@ -173,6 +173,15 @@ typedef DartControlStop = void Function(Gs3dEnginePtr e);
 typedef CRequestFrame = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartRequestFrame = int Function(Gs3dEnginePtr e);
 
+typedef CExternalPresentEnable = ffi.Int32 Function(Gs3dEnginePtr e);
+typedef DartExternalPresentEnable = int Function(Gs3dEnginePtr e);
+
+typedef CExternalPresentInfo = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
+typedef DartExternalPresentInfo = ffi.Pointer<Utf8> Function(Gs3dEnginePtr e);
+
+typedef CRenderFrameExternal = ffi.Int32 Function(Gs3dEnginePtr e);
+typedef DartRenderFrameExternal = int Function(Gs3dEnginePtr e);
+
 typedef CRenderFrameSync = ffi.Int32 Function(Gs3dEnginePtr e);
 typedef DartRenderFrameSync = int Function(Gs3dEnginePtr e);
 
@@ -237,6 +246,9 @@ class Gs3dBindings {
   late final DartRenderRgba renderRgba;
   late final DartRequestFrame requestFrame;
   late final DartRenderFrameSync renderFrameSync;
+  late final DartExternalPresentEnable externalPresentEnable;
+  late final DartExternalPresentInfo externalPresentInfo;
+  late final DartRenderFrameExternal renderFrameExternal;
   late final DartReadFrameRgba readFrameRgba;
   late final DartFrameSequence frameSequence;
   late final DartLastRenderMs lastRenderMs;
@@ -310,6 +322,12 @@ class Gs3dBindings {
     renderFrameSync = lib.lookupFunction<CRenderFrameSync, DartRenderFrameSync>(
       'gs3d_engine_render_frame_sync',
     );
+    externalPresentEnable = lib.lookupFunction<CExternalPresentEnable,
+        DartExternalPresentEnable>('gs3d_engine_external_present_enable');
+    externalPresentInfo = lib.lookupFunction<CExternalPresentInfo,
+        DartExternalPresentInfo>('gs3d_engine_external_present_info');
+    renderFrameExternal = lib.lookupFunction<CRenderFrameExternal,
+        DartRenderFrameExternal>('gs3d_engine_render_frame_external');
     readFrameRgba = lib.lookupFunction<CReadFrameRgba, DartReadFrameRgba>(
       'gs3d_engine_read_frame_rgba',
     );
