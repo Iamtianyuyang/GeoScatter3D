@@ -42,7 +42,13 @@ try {
     $cpuLines = & $bench --mode all --rounds $Rounds 2>&1
     $cpuLines | Where-Object { $_ -match "^(csv|lod|stats|gs3d_read)\." } | ForEach-Object {
         Write-Host "  $_"
-        foreach ($match in [regex]::Matches($_, '([a-z_]+\.[a-z_]+)=([0-9.]+)')) {
+        # CPU 基准的格式是 "csv.read_ms median=27.6 min=... n=5"（键与值之间是空格），
+        # 与 FFI 探针的 "key=value" 不同，两种都要认。只收耗时项。
+        $medianMatch = [regex]::Match($_, '^\s*([a-zA-Z][a-zA-Z0-9_.]*_ms)\s+median=([0-9.]+)')
+        if ($medianMatch.Success) {
+            $metrics[$medianMatch.Groups[1].Value] = [double]$medianMatch.Groups[2].Value
+        }
+        foreach ($match in [regex]::Matches($_, '([a-zA-Z][a-zA-Z0-9_.]*_ms)=([0-9.]+)')) {
             $metrics[$match.Groups[1].Value] = [double]$match.Groups[2].Value
         }
     }
@@ -97,7 +103,8 @@ try {
         if (-not (Test-Path $Compare)) { throw "找不到对比基线 $Compare" }
         $baseline = Get-Content $Compare -Raw | ConvertFrom-Json
         Write-Host ""
-        Write-Host ("{0,-26} {1,>10} {2,>10} {3,>10}" -f "指标", "基线", "本次", "变化")
+        # .NET 复合格式只接受 {index,alignment:format}，对齐值不带 '>'。
+        Write-Host ("{0,-26} {1,10} {2,10} {3,10}" -f "指标", "基线", "本次", "变化")
         Write-Host ("-" * 60)
         $regressions = 0
         foreach ($name in $metrics.Keys) {
@@ -107,8 +114,10 @@ try {
             $before = [double]$before
             if ($before -le 0) { continue }
             $delta = ($now / $before - 1.0) * 100.0
-            # 变快是负；超过 +5% 视为回退（噪声门槛）
-            if ($delta -gt 5.0) { $regressions++ }
+                        # 变快是负。判回退要同时满足两条：
+            #   1) 相对变化 > 5%（滤掉正常抖动）；
+            #   2) 绝对变化 > 0.05 ms（否则 0.11 -> 0.12 ms 这种亚毫秒项
+            #      会以 12% 的「回退」刷屏，那不是信号）。            if ($delta -gt 5.0 -and ($now - $before) -gt 0.05) { $regressions++ }
             Write-Host ("{0,-26} {1,10:F3} {2,10:F3} {3,9:F1}%" -f $name, $before, $now, $delta)
         }
         Write-Host ""
